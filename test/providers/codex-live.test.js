@@ -110,6 +110,11 @@ test('Codex live: reads the limits and the resets that can be used, soonest to e
   assert.deepEqual(status.resets.credits.map(credit => credit.id), ['sooner', 'later'])
   assert.equal(status.resets.credits[0].title, 'Usage reset')
 
+  /** A status whose resets came without their details. */
+  const countOnly = await readLiveStatus(async () => ({ rateLimitResetCredits: { availableCount: 3, credits: null } }))
+
+  assert.deepEqual(countOnly.resets, { availableCount: 3, credits: null })
+
   /** A status with neither window nor resets. */
   const empty = await readLiveStatus(async () => ({}))
 
@@ -145,13 +150,14 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
   assert.match((await consumeReset(answer('mystery'), 'sooner')).message, /mystery/)
 })
 
-test('Codex live: the poller shares a read in flight, logs a new failure once, and skips reads while Codex is off', async () => {
-  /** How many requests and changes there were, the warnings, and whether Codex is on and requests fail. */
+test('Codex live: the poller shares a read in flight, logs a new failure once, keeps the last reset details, and skips reads while Codex is off', async () => {
+  /** How many requests and changes there were, the warnings, whether Codex is on and requests fail, and the answer. */
   let requests = 0
   let changes = 0
   const warnings = []
   let isOn = true
   let isFailing = false
+  let answer = rateLimitsResult
 
   /**
    * Count a request, then answer it or fail.
@@ -160,7 +166,7 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, a
   const request = async () => {
     requests += 1
     if (isFailing) throw new Error('offline')
-    return rateLimitsResult
+    return answer
   }
 
   /** The poller under test. */
@@ -206,6 +212,17 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, a
   assert.equal(warnings.length, 1)
   assert.match(warnings[0], /offline/)
   assert.equal(poller.latest().resets.availableCount, 2)
+
+  isFailing = false
+  answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
+  await poller.read()
+
+  assert.deepEqual(poller.latest().resets.credits.map(credit => credit.id), ['sooner', 'later'])
+
+  answer = { rateLimitResetCredits: { availableCount: 0, credits: null } }
+  await poller.read()
+
+  assert.equal(poller.latest().resets.credits, null)
 
   isOn = false
   await poller.read()

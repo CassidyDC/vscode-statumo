@@ -21,6 +21,12 @@ const codexExtensionId = 'openai.chatgpt'
 const focusReadAgeMs = 60_000
 
 /**
+ * How many times using a reset reads the status while the app server leaves out the reset details.
+ * @type {number}
+ */
+const detailReadAttempts = 3
+
+/**
  * Create the Codex live status poller and the command that uses a usage reset.
  * @param {object} options - Where settings come from, and what to tell.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
@@ -82,23 +88,42 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
       return
     }
 
-    /** The current status. */
+    /** The current status, read again while the app server leaves out the reset details. */
     const status = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Reading Codex usage resets…' },
-      () => poller.read(),
+      async () => {
+        /** The latest status. */
+        let latest = null
+
+        for (let attempt = 0; attempt < detailReadAttempts; attempt += 1) {
+          latest = await poller.read()
+          if (!latest?.resets || latest.resets.availableCount === 0 || latest.resets.credits?.length) break
+        }
+
+        return latest
+      },
     )
 
-    /** The reset that expires soonest. */
-    const credit = status?.resets?.credits[0]
+    /** The account's resets, and the one that expires soonest. */
+    const resets = status?.resets ?? null
+    const credit = resets?.credits?.[0]
 
     if (!credit) {
-      void vscode.window.showInformationMessage(status?.resets ? 'No Codex usage resets are available.' : 'Couldn’t read Codex usage resets. See the Statumo output for details.')
+      /** Why no reset can be used. */
+      const reason = !resets
+        ? 'Couldn’t read Codex usage resets. See the Statumo output for details.'
+        : resets.availableCount === 0
+          ? 'No Codex usage resets are available.'
+          : `Codex reports ${resets.availableCount} usage resets, but didn’t send their details, which using one needs. This happens when Codex can’t reach OpenAI in time. Try again in a moment.`
+
+      void vscode.window.showWarningMessage(reason)
+
       return
     }
 
     /** When the reset expires, and how many are left after it. */
     const expires = credit.expiresAt ? ` It expires ${formatReset(credit.expiresAt, new Date(), { timeFormat: readSettings().timeFormat })}.` : ''
-    const left = Math.max(0, status.resets.availableCount - 1)
+    const left = Math.max(0, resets.availableCount - 1)
 
     /** The confirm button's label. */
     const confirm = 'Use Reset'

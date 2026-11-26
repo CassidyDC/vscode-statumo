@@ -238,4 +238,10 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(spentTooltip, /<h2>0 /)
   assert.doesNotMatch(spentTooltip, /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Usage Resets/)
+
+  /** The tooltip of resets that came without their details. */
+  const countOnly = buildTooltip('Codex', makeUsage({ resets: { availableCount: 3, credits: null } }), thresholds, now)
+
+  assert.match(countOnly, /command:statumo\.useCodexReset/)
+  assert.doesNotMatch(countOnly, /Next:/)
 })

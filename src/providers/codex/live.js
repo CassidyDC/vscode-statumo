@@ -18,7 +18,7 @@ import { emptyLimits, finiteOrNull, makeLimit } from '../../usage/model.js'
  * The account's usage resets.
  * @typedef {object} ResetCredits
  * @property {number} availableCount - How many resets the account has.
- * @property {ResetCredit[]} credits - The resets, soonest to expire first.
+ * @property {ResetCredit[] | null} credits - The resets, soonest to expire first, or null when the app server left out their details.
  */
 
 /**
@@ -72,6 +72,7 @@ function toLiveLimits(rateLimits) {
 
 /**
  * Turn the app server's reset credits into the resets that can be used, soonest to expire first.
+ * The app server sends only the count when it couldn't fetch the details, such as on a slow connection.
  * @param {any} summary - The result's `rateLimitResetCredits`.
  * @returns {ResetCredits | null} The resets, or null when not reported.
  */
@@ -81,8 +82,10 @@ function toResetCredits(summary) {
 
   if (availableCount === null) return null
 
+  if (!Array.isArray(summary.credits)) return { availableCount, credits: null }
+
   /** The resets that can still be used. */
-  const credits = (Array.isArray(summary.credits) ? summary.credits : [])
+  const credits = summary.credits
     .filter(credit => typeof credit?.id === 'string' && credit.id && (credit.status ?? 'available') === 'available')
     .map(credit => ({
       id: credit.id,
@@ -156,7 +159,16 @@ function createLivePoller({ getRequest, isWanted, onChange, warn, intervalMs = 5
       }
 
       try {
-        status = await readLiveStatus(request)
+        /** The new status, and the last reset details read. */
+        const next = await readLiveStatus(request)
+        const lastCredits = status?.resets?.credits ?? null
+
+        // A read without the details keeps the last ones, while the account still has resets.
+        if (next.resets && !next.resets.credits && lastCredits && next.resets.availableCount > 0) {
+          next.resets = { ...next.resets, credits: lastCredits }
+        }
+
+        status = next
         lastError = null
         onChange()
       } catch (error) {

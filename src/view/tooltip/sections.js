@@ -72,7 +72,7 @@ const useResetCommand = 'statumo.useCodexReset'
 function resetSection(resets, now) {
   /** The section's label, the reset that would be used next, and the link that uses it. */
   const label = sectionLabel('debug-restart', 'Usage Resets')
-  const next = resets.credits[0] ?? null
+  const next = resets.credits?.[0] ?? null
   const link = resets.availableCount > 0 ? commandLink(useResetCommand, 'Use reset') : null
 
   /** What the next reset resets, and when it expires. */
