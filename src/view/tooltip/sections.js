@@ -1,14 +1,14 @@
 /**
  * Tooltip sections.
- * @file Build the tooltip's context, rate-limit, and footer sections from a tool's readings.
+ * @file Build the tooltip's context, rate-limit, usage reset, and footer sections from a tool's readings.
  */
 
 import { tildify, truncatePath } from '../../files/paths.js'
 import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js'
-import { formatAge, formatReset, formatTokens } from '../format.js'
+import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context.
@@ -54,6 +54,30 @@ function limitSection(key, limit, settings, now) {
   const used = percentUsed(limit)
   const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { ...settings, showDay: key !== 'fiveHour' })}` : null
   return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)))
+}
+
+/**
+ * The command that uses a Codex usage reset, which the tooltip's link runs.
+ * @type {string}
+ */
+const useResetCommand = 'statumo.useCodexReset'
+
+/**
+ * Build the tooltip section for the account's usage resets: how many there are, what the next one
+ * resets and when it expires, and a link that uses it.
+ * @param {import('../../providers/codex/live.js').ResetCredits} resets - The account's resets.
+ * @param {Date} now - The current time.
+ * @returns {string} The section's HTML.
+ */
+function resetSection(resets, now) {
+  /** The section's label, the reset that would be used next, and the link that uses it. */
+  const label = sectionLabel('debug-restart', 'Usage Resets')
+  const next = resets.credits[0] ?? null
+  const link = resets.availableCount > 0 ? commandLink(useResetCommand, 'Use reset') : null
+
+  /** What the next reset resets, and when it expires. */
+  const detail = next ? `Next: ${next.title}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
+  return actionSection(label, link, `${countAmount(resets.availableCount, 'available')}${detail ? `<p>${dim(escapeHtml(detail))}</p>` : ''}`)
 }
 
 /**
@@ -108,4 +132,4 @@ function footerSection(usage, now) {
   return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 }
 
-export { contextSection, footerSection, limitSection, planLabel }
+export { contextSection, footerSection, limitSection, planLabel, resetSection, useResetCommand }

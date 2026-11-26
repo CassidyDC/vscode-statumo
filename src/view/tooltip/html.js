@@ -162,6 +162,35 @@ function sectionLabel(icon, text) {
 }
 
 /**
+ * Dim and escape a section's note.
+ * @param {string | null} note - The note, unescaped, or null for none.
+ * @returns {string | null} The note's HTML, or null.
+ */
+function dimNote(note) {
+  return note ? dim(escapeHtml(note)) : null
+}
+
+/**
+ * Build a link that runs a command when clicked. The hover only runs commands it's trusted to run.
+ * @param {string} command - The command's id.
+ * @param {string} text - The link's text, unescaped.
+ * @returns {string} The link's HTML.
+ */
+function commandLink(command, text) {
+  return `<a href="command:${command}">${escapeHtml(text)}</a>`
+}
+
+/**
+ * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller twice.
+ * @param {number} count - The count.
+ * @param {string} word - What is counted, such as `available`, unescaped.
+ * @returns {string} The count's HTML.
+ */
+function countAmount(count, word) {
+  return `<h2>${count} ${dim(`<small><small>${escapeHtml(word)}</small></small>`)}</h2>`
+}
+
+/**
  * Build a section's table: an empty row that spaces it from the rule above, a bold label with an
  * optional dimmed note aligned to the right edge, then the content across the full width.
  *
@@ -169,7 +198,7 @@ function sectionLabel(icon, text) {
  * where the bar ends. The content sits in the table too, so it has the same inset as the label and
  * note, since the sanitizer won't let table cells lose their default padding and spacing.
  * @param {string} label - The section's label, as HTML.
- * @param {string | null} note - The note across from the label, unescaped, or null for none.
+ * @param {string | null} note - The note across from the label, as HTML, or null for none.
  * @param {string} content - The section's content, as HTML.
  * @param {number} contentGap - How many pixels tall the empty row above the content is, or 0 for none.
  * @returns {string} The section's HTML.
@@ -177,7 +206,7 @@ function sectionLabel(icon, text) {
 function sectionTable(label, note, content, contentGap) {
   /** How many columns the table has, and the note's table cell. */
   const columns = note ? 2 : 1
-  const noteCell = note ? `<td align="right">${dim(escapeHtml(note))}</td>` : ''
+  const noteCell = note ? `<td align="right">${note}</td>` : ''
 
   /** The row that holds the label and note, the empty row above the content, and the content's row. */
   const heading = `<tr><td><b>${label}</b></td>${noteCell}</tr>`
@@ -195,7 +224,18 @@ function sectionTable(label, note, content, contentGap) {
  * @returns {string} The section's HTML.
  */
 function tooltipSection(label, note, value, bar) {
-  return sectionTable(label, note, `${value}${bar ?? ''}`, 0)
+  return sectionTable(label, dimNote(note), `${value}${bar ?? ''}`, 0)
+}
+
+/**
+ * Build one tooltip section with a command link across from its label in place of a note.
+ * @param {string} label - The section's label, as HTML.
+ * @param {string | null} link - The link, as HTML, or null for none.
+ * @param {string} content - The section's content, as HTML.
+ * @returns {string} The section's HTML.
+ */
+function actionSection(label, link, content) {
+  return sectionTable(label, link, content, 0)
 }
 
 /**
@@ -208,7 +248,7 @@ function tooltipSection(label, note, value, bar) {
  * @returns {string} The section's HTML.
  */
 function statusSection(label, note, text, bar) {
-  return sectionTable(label, note, `<p>${dim(escapeHtml(text))}</p>${bar ?? ''}`, statusGap)
+  return sectionTable(label, dimNote(note), `<p>${dim(escapeHtml(text))}</p>${bar ?? ''}`, statusGap)
 }
 
 /**
@@ -221,4 +261,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { amount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }

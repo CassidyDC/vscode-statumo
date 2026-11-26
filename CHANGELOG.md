@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm.
+- Read Codex's current limits from the Codex app server every few minutes, and show them when they're newer than the session logs' limits.
+
 ### Changed
 
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.

@@ -4,6 +4,7 @@
  */
 
 import * as vscode from 'vscode'
+import { createCodexResets } from './codex-resets.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
 import { startRefreshLoop } from './refresh.js'
@@ -29,9 +30,29 @@ const pruneIntervalMs = 86_400_000
  * @returns {void}
  */
 function activate(context) {
-  /** The Statumo output channel, the tools, and each tool's item. */
+  /** The Statumo output channel. */
   const log = vscode.window.createOutputChannel('Statumo', { log: true })
-  const tools = createTools()
+
+  /** The Codex app server's live status and usage resets, which redraw the items after each read. */
+  const codexResets = createCodexResets({
+    readSettings,
+
+    /**
+     * Whether this window has focus.
+     * @returns {boolean} True when focused.
+     */
+    isFocused: () => vscode.window.state.focused,
+
+    /**
+     * Redraw the items with the new live status.
+     * @returns {void}
+     */
+    onChange: () => void loop.refresh(),
+    log,
+  })
+
+  /** The tools, and each tool's item. */
+  const tools = createTools({ getCodexLive: codexResets.latest })
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
 
   /** The refresh loop. */
@@ -79,6 +100,7 @@ function activate(context) {
     log,
     ...items.values(),
     loop,
+    codexResets,
     {
       /**
        * Stop pruning old Claude session files.
@@ -87,18 +109,26 @@ function activate(context) {
       dispose: () => clearInterval(pruneTimer),
     },
     vscode.commands.registerCommand('statumo.refresh', () => loop.refresh()),
+    vscode.commands.registerCommand('statumo.useCodexReset', () => codexResets.useReset()),
     vscode.commands.registerCommand('statumo.installClaudeMod', () => installClaudeMod(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('statumo')) void loop.refresh()
+      if (!event.affectsConfiguration('statumo')) return
+
+      void loop.refresh()
+      void codexResets.read()
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh()),
     vscode.window.onDidChangeWindowState(state => {
-      if (state.focused) void loop.refresh()
+      if (!state.focused) return
+
+      void loop.refresh()
+      codexResets.readIfOld()
     }),
   )
 
   void prune()
   void loop.refresh()
+  void codexResets.read()
   void offerClaudeMod(context, log)
 }
 

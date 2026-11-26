@@ -110,4 +110,4 @@ function formatAge(date, now) {
   return minutes ? `${formatDuration(minutes)} ago` : 'Just now'
 }
 
-export { formatAge, formatClock, formatDuration, formatReset, formatTokens }
+export { formatAge, formatClock, formatDay, formatDuration, formatReset, formatTokens }

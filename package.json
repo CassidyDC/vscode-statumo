@@ -55,6 +55,11 @@
         "category": "Statumo"
       },
       {
+        "command": "statumo.useCodexReset",
+        "title": "Use a Codex Usage Reset",
+        "category": "Statumo"
+      },
+      {
         "command": "statumo.installClaudeMod",
         "title": "Install or Update the Usage Mod for Claude Code",
         "category": "Statumo"

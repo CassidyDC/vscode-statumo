@@ -214,3 +214,28 @@ test('draws an empty bar as the track alone and a full bar as the fill alone', (
   assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;">\u00a0{260}<\/span>/)
   assert.match(tooltip, /border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;">\u00a0{260}<\/span><\/span>/)
 })
+
+test('shows the usage resets with a link that uses the next one, and no link when none are left', () => {
+  /** Usage with two resets. */
+  const usage = makeUsage({
+    resets: {
+      availableCount: 2,
+      credits: [{ id: 'sooner', title: 'Full reset (Weekly + 5 hr)', expiresAt: new Date(2026, 11, 2, 3, 59) }],
+    },
+  })
+
+  /** Usage with no resets left. */
+  const spent = makeUsage({ resets: { availableCount: 0, credits: [] } })
+
+  /** The tooltips. */
+  const tooltip = buildTooltip('Codex', usage, thresholds, now)
+  const spentTooltip = buildTooltip('Codex', spent, thresholds, now)
+
+  assert.match(tooltip, /codicon-debug-restart"><\/span>\u00a0Usage Resets/)
+  assert.match(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
+  assert.match(tooltip, /<h2>2 .*available.*<\/h2>/)
+  assert.match(tooltip, /Next: Full reset \(Weekly \+ 5 hr\), expires Dec 2/)
+  assert.match(spentTooltip, /<h2>0 /)
+  assert.doesNotMatch(spentTooltip, /command:/)
+  assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Usage Resets/)
+})

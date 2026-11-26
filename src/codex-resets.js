@@ -1,0 +1,139 @@
+/**
+ * Codex usage resets.
+ * @file Keep the Codex app server's live status current, and use a usage reset after asking first.
+ */
+
+import * as vscode from 'vscode'
+import { findCodexProgram, requestAppServer } from './providers/codex/app-server.js'
+import { consumeReset, createLivePoller } from './providers/codex/live.js'
+import { formatReset } from './view/format.js'
+
+/**
+ * The Codex extension's id, whose folder holds the Codex program.
+ * @type {string}
+ */
+const codexExtensionId = 'openai.chatgpt'
+
+/**
+ * How old the live status may be when the window gets focus before it's read again, in milliseconds.
+ * @type {number}
+ */
+const focusReadAgeMs = 60_000
+
+/**
+ * Create the Codex live status poller and the command that uses a usage reset.
+ * @param {object} options - Where settings come from, and what to tell.
+ * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
+ * @param {() => boolean} options.isFocused - Whether the window has focus.
+ * @param {() => void} options.onChange - Called after each live read, to redraw the items.
+ * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
+ * @returns {{ latest: () => import('./providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, useReset: () => Promise<void>, dispose: () => void }} The poller and command.
+ */
+function createCodexResets({ readSettings, isFocused, onChange, log }) {
+  /**
+   * Give a sender of app server requests, or null while the Codex item is off.
+   * @returns {import('./providers/codex/live.js').AppServerRequest | null} The sender.
+   */
+  const getRequest = () => {
+    /** The current settings. */
+    const settings = readSettings()
+    if (!settings.tools.codex.enabled) return null
+
+    /** The Codex program. */
+    const program = findCodexProgram(vscode.extensions.getExtension(codexExtensionId)?.extensionPath)
+
+    return (method, params) => requestAppServer({ program, codexHome: settings.codexDirectory, method, params })
+  }
+
+  /** The live status poller. */
+  const poller = createLivePoller({
+    getRequest,
+    isWanted: isFocused,
+    onChange,
+
+    /**
+     * Log a failure to read the live status.
+     * @param {string} message - The failure's message.
+     * @returns {void}
+     */
+    warn: message => log.warn(message),
+  })
+
+  /**
+   * Read the live status again when it's missing or older than a minute.
+   * @returns {void}
+   */
+  const readIfOld = () => {
+    /** The latest status. */
+    const status = poller.latest()
+    if (!status || Date.now() - status.readAt.getTime() > focusReadAgeMs) void poller.read()
+  }
+
+  /**
+   * Use the Codex usage reset that expires soonest, after asking to confirm.
+   * @returns {Promise<void>} Resolves once the reset is used, declined, or fails.
+   */
+  async function useReset() {
+    /** The request sender. */
+    const request = getRequest()
+
+    if (!request) {
+      void vscode.window.showInformationMessage('Turn on the Codex item to use a Codex usage reset.')
+      return
+    }
+
+    /** The current status. */
+    const status = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'Reading Codex usage resets…' },
+      () => poller.read(),
+    )
+
+    /** The reset that expires soonest. */
+    const credit = status?.resets?.credits[0]
+
+    if (!credit) {
+      void vscode.window.showInformationMessage(status?.resets ? 'No Codex usage resets are available.' : 'Couldn’t read Codex usage resets. See the Statumo output for details.')
+      return
+    }
+
+    /** When the reset expires, and how many are left after it. */
+    const expires = credit.expiresAt ? ` It expires ${formatReset(credit.expiresAt, new Date(), { timeFormat: readSettings().timeFormat })}.` : ''
+    const left = Math.max(0, status.resets.availableCount - 1)
+
+    /** The confirm button's label. */
+    const confirm = 'Use Reset'
+
+    /** The choice made. */
+    const choice = await vscode.window.showWarningMessage(
+      'Use a Codex usage reset?',
+      {
+        modal: true,
+        detail: `This uses “${credit.title}” to reset your Codex usage limits now, and can’t be undone.${expires} You’ll have ${left} left.`,
+      },
+      confirm,
+    )
+
+    if (choice !== confirm) return
+
+    try {
+      /** What using the reset did. */
+      const { outcome, message } = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Resetting Codex usage…' },
+        () => consumeReset(request, credit.id),
+      )
+
+      log.info(`Used Codex usage reset ${credit.id}: ${outcome}`)
+
+      if (outcome === 'reset') void vscode.window.showInformationMessage(message)
+      else void vscode.window.showWarningMessage(message)
+    } catch (error) {
+      void vscode.window.showErrorMessage(`Couldn’t reset Codex usage: ${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    await poller.read()
+  }
+
+  return { latest: poller.latest, readIfOld, read: poller.read, useReset, dispose: poller.dispose }
+}
+
+export { createCodexResets }
