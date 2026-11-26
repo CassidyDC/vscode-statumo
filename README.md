@@ -20,7 +20,7 @@ Hover over an item for the full breakdown, with a progress bar for context and e
 - **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring.
 - **Rate limits** belong to your account, so they come from the most recent reading in any session. For Claude Code, that's whichever is newer: the Usage mod's reading or the usage Claude Code itself last fetched. The Fable limit only comes from the latter.
 - When a window's reset time passes with no newer reading, it shows 0%, and its hover section says when it reset, until the tool reports again. Use on another app, such as claude.ai or ChatGPT, counts against the same limits and shows up at the next reading. A window the tool hasn't reported yet shows just an empty ring.
-- An item's text and icons turn the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
+- An item turns the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
 
 A tool's item stays hidden until it has written any usage on this machine.
 
@@ -56,8 +56,8 @@ Codex needs no setup. Statumo reads the session logs Codex already writes under 
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item's text and icons use the warning color. |
-| `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item's text and icons use the error color. |
+| `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
+| `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.showTimeUntilReset` | `false` | Add how long until each limit resets after its reset time in the hover, such as `(4h 30m)`. |
 | `statumo.claude.enabled` | `true` | Show the Claude Code item. |

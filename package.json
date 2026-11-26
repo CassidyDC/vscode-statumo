@@ -686,14 +686,14 @@
           "default": 25,
           "minimum": 0,
           "maximum": 100,
-          "markdownDescription": "Color an item's text and icons with the warning color when any rate-limit window has this percent or less left."
+          "markdownDescription": "Show an item with the warning background when any rate-limit window has this percent or less left."
         },
         "statumo.errorThreshold": {
           "type": "number",
           "default": 10,
           "minimum": 0,
           "maximum": 100,
-          "markdownDescription": "Color an item's text and icons with the error color when any rate-limit window has this percent or less left."
+          "markdownDescription": "Show an item with the error background when any rate-limit window has this percent or less left."
         },
         "statumo.timeFormat": {
           "type": "string",

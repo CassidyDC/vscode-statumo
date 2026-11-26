@@ -15,16 +15,6 @@ import { buildItemView } from './item-view.js'
  */
 
 /**
- * Theme colors for an item's text and icons, by warning level: the same warning and error colors as
- * the hover's progress bars.
- * @type {Record<'warning' | 'error', string>}
- */
-const levelColors = {
-  warning: 'editorWarning.foreground',
-  error: 'editorError.foreground',
-}
-
-/**
  * Wrap tooltip Markdown so it renders the sanitized HTML of its progress bars, without running commands.
  * @param {string} markdown - The tooltip's Markdown.
  * @returns {vscode.MarkdownString} The tooltip.
@@ -94,7 +84,8 @@ function createStatusItem(tool) {
     if (view.tooltip !== last.view?.tooltip) item.tooltip = toTooltip(view.tooltip)
 
     if (!last.view || view.level !== last.view.level) {
-      item.color = view.level ? new vscode.ThemeColor(levelColors[view.level]) : undefined
+      item.backgroundColor = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
+      item.color = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
     }
 
     if (view.label !== last.view?.label) item.accessibilityInformation = { label: view.label }
