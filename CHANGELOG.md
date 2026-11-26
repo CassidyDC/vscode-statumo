@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Color a low tool's text and icons with the warning or error color instead of filling its background.
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
 
 ## [0.1.0] - 2026-11-23
