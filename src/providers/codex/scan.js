@@ -1,6 +1,7 @@
 /**
  * Codex log scanning.
- * @file Fold the token count events of a Codex session log into its latest context use and rate limits.
+ * @file Fold the token count events of a Codex session log into its latest context use and rate limits,
+ * counting a usage-limit error after the latest limits as the fullest window running out.
  */
 
 import { parseJson } from '../../files/files.js'
@@ -58,6 +59,31 @@ function toLimits(rateLimits) {
 }
 
 /**
+ * Whether a log event is a turn that Codex ended because the account hit a usage limit.
+ * @param {any} event - The parsed event.
+ * @returns {boolean} True for a usage-limit error.
+ */
+function isUsageLimitError(event) {
+  return event?.type === 'event_msg' && event.payload?.error?.codex_error_info === 'usage_limit_exceeded'
+}
+
+/**
+ * Mark the fullest window as fully used, since Codex stops before it logs the reading that reaches 100%.
+ * @param {import('../../usage/model.js').Limits} limits - The latest limits.
+ * @returns {import('../../usage/model.js').Limits} The limits with the fullest window at 100%.
+ */
+function markFullestUsed(limits) {
+  /** The windows that have readings, the fullest first. */
+  const keys = ['fiveHour', 'sevenDay']
+    .filter(key => limits[key])
+    .sort((a, b) => limits[b].percentUsed - limits[a].percentUsed)
+
+  if (!keys.length) return limits
+
+  return { ...limits, [keys[0]]: { ...limits[keys[0]], percentUsed: 100 } }
+}
+
+/**
  * Format a plan type such as `plus` as `Plus`.
  * @param {unknown} plan - The plan type.
  * @returns {string | null} The plan's name, or null.
@@ -67,7 +93,8 @@ function formatPlan(plan) {
 }
 
 /**
- * Fold log lines into a scan, newer lines replacing older readings.
+ * Fold log lines into a scan, newer lines replacing older readings. A usage-limit error newer than
+ * the latest limits marks the fullest window as fully used, dated by the error.
  * @param {string[]} lines - Log lines, oldest first.
  * @param {LogScan} scan - The scan so far.
  * @returns {LogScan} The updated scan.
@@ -78,9 +105,25 @@ function foldTokenCounts(lines, scan) {
   let hasNewContext = false
   let hasNewLimits = false
 
+  /** Whether Codex stopped a turn at a usage limit after the latest limits, and when. */
+  let isLimitHit = false
+  let limitHitAt = null
+
   for (let index = lines.length - 1; index >= 0 && !(hasNewContext && hasNewLimits); index -= 1) {
     /** The line being read. */
     const line = lines[index]
+
+    if (!hasNewLimits && !isLimitHit && line.includes('"usage_limit_exceeded"')) {
+      /** The line's event. */
+      const event = parseJson(line)
+
+      if (isUsageLimitError(event)) {
+        isLimitHit = true
+        limitHitAt = dateOrNull(event.timestamp)
+      }
+
+      continue
+    }
 
     if (!line.includes('"token_count"')) continue
 
@@ -112,6 +155,11 @@ function foldTokenCounts(lines, scan) {
       plan = formatPlan(payload.rate_limits?.plan_type)
       hasNewLimits = true
     }
+  }
+
+  if (isLimitHit && limits) {
+    limits = markFullestUsed(limits)
+    limitsAt = limitHitAt ?? limitsAt
   }
 
   return { context, limits, limitsAt, plan }

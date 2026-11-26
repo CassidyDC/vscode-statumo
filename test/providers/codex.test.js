@@ -179,3 +179,68 @@ test('Codex: skips a window that does not give its length, and appends new sessi
 
   assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.title, 'Renamed')
 })
+
+test('Codex: counts a usage-limit error after the latest limits as the fullest window running out', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's id. */
+  const homeDirectory = path.join(root, 'codex-limit-hit')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const id = '03c400c0-4500-7642-bd37-dc1c8bda390f'
+
+  /** The session's log, and when its windows reset in epoch seconds. */
+  const logPath = path.join(day, `rollout-2026-11-22T09-00-00-${id}.jsonl`)
+  const resetsAt = Math.floor(now.getTime() / 1000) + 3600
+
+  /** A turn that Codex ended at a usage limit. */
+  const limitError = JSON.stringify({
+    timestamp: '2026-11-22T09:02:00.000Z',
+    type: 'event_msg',
+    payload: {
+      type: 'task_complete',
+      error: { message: 'You’ve hit your usage limit.', codex_error_info: 'usage_limit_exceeded' },
+    },
+  })
+
+  /** A tool's output that only mentions the error code. */
+  const mention = JSON.stringify({
+    timestamp: '2026-11-22T09:01:30.000Z',
+    type: 'response_item',
+    payload: { type: 'function_call_output', output: '"codex_error_info":"usage_limit_exceeded"' },
+  })
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    tokenCount({
+      timestamp: '2026-11-22T09:01:00.000Z',
+      tokens: 40_000,
+      primary: { used_percent: 98, window_minutes: 300, resets_at: resetsAt },
+      secondary: { used_percent: 71, window_minutes: 10_080, resets_at: resetsAt + 86_400 },
+    }),
+    mention,
+  ].join('\n')}\n`)
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).limits.fiveHour.percentUsed, 98)
+
+  await fs.appendFile(logPath, `${limitError}\n`)
+
+  /** The reading after the error. */
+  const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  assert.equal(usage.limits.fiveHour.percentUsed, 100)
+  assert.equal(usage.limits.fiveHour.resetsAt.getTime(), resetsAt * 1000)
+  assert.equal(usage.limits.sevenDay.percentUsed, 71)
+  assert.equal(usage.limitsUpdatedAt.toISOString(), '2026-11-22T09:02:00.000Z')
+
+  await fs.appendFile(logPath, `${tokenCount({
+    timestamp: '2026-11-22T14:00:00.000Z',
+    tokens: 10_000,
+    primary: { used_percent: 4, window_minutes: 300, resets_at: resetsAt + 18_000 },
+    secondary: { used_percent: 72, window_minutes: 10_080, resets_at: resetsAt + 86_400 },
+  })}\n`)
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).limits.fiveHour.percentUsed, 4)
+})

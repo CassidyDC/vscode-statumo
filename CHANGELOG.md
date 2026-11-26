@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
 
+### Fixed
+
+- Show Codex's fullest limit at 100% once Codex stops a turn at a usage limit, instead of the last reading it logged, such as 98%.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

@@ -52,6 +52,8 @@ claude plugin install usage@statumo --scope user
 
 Codex needs no setup. Statumo reads the session logs Codex already writes under `~/.codex/sessions/`, along with session titles from `~/.codex/session_index.jsonl` and, from `~/.codex/auth.json`, only whether you sign in with ChatGPT or an API key.
 
+Codex stops a turn at a usage limit without logging a reading of 100%, so when its latest log ends with a usage-limit error, Statumo shows the fullest window as 100% used.
+
 ## Settings
 
 | Setting | Default | Description |
