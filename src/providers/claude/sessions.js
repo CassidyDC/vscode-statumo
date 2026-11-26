@@ -15,6 +15,7 @@ import { finiteOrNull } from '../../usage/model.js'
  * @property {string | null} cwd - The session's project root.
  * @property {string | null} transcriptPath - The session's transcript, or null when it keeps none.
  * @property {import('../../usage/model.js').ContextReading | null} context - The session's context use.
+ * @property {'working' | 'idle' | null} activity - Whether a turn was running when the mod last wrote, or null from a mod too old to say.
  * @property {Date} updatedAt - When the mod last wrote the file.
  */
 
@@ -46,6 +47,7 @@ function toSession(data) {
       window: finiteOrNull(context.window),
       percent: finiteOrNull(context.percent),
     },
+    activity: data.activity === 'working' || data.activity === 'idle' ? data.activity : null,
   }
 }
 

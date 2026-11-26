@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Show whether the Claude Code session the item follows is working or idle with an icon after the Claude name: a spinner during a turn and a check mark otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
+
 - Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm.
 - Read Codex's current limits from the Codex app server every few minutes, and show them when they're newer than the session logs' limits.
 

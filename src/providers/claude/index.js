@@ -76,7 +76,7 @@ function createClaudeReader() {
     const picked = pickLimits(modLimits, account.usage)
 
     return {
-      session: session && { title, cwd: session.cwd, context: session.context, updatedAt: session.updatedAt },
+      session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, updatedAt: session.updatedAt },
       ...picked,
       plan: account.plan,
       // Claude Code reports rate limits only on a subscription, so limits stand in when the account file doesn't say.

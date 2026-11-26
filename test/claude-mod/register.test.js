@@ -261,3 +261,87 @@ test('a failed report still passes the event on', async () => {
   assert.equal(measured.result, 'next result')
   assert.equal(started.result, 'next result')
 })
+
+test('marks the session working while a main-loop turn runs, with a heartbeat, and idle once it ends', async () => {
+  /** The config folder and the fake runtime. */
+  const configDirectory = path.join(root, 'activity')
+  const { $, writes } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-i'), id: 'session-i' })
+
+  /** The heartbeats started, each with whether it was cancelled. */
+  const timers = []
+
+  $.clock = {
+    /**
+     * Record a repeating timer instead of starting one.
+     * @param {number} ms - The period.
+     * @param {() => void} fn - What runs each period.
+     * @returns {{ cancel: () => void }} The timer.
+     */
+    every: (ms, fn) => {
+      /** The recorded timer. */
+      const timer = {
+        ms,
+        fn,
+        isCancelled: false,
+
+        /**
+         * Mark the timer cancelled.
+         * @returns {boolean} True.
+         */
+        cancel: () => (timer.isCancelled = true),
+      }
+
+      timers.push(timer)
+
+      return timer
+    },
+  }
+
+  /**
+   * Read the activity Statumo sees in the session file.
+   * @returns {Promise<string | null>} The activity.
+   */
+  const readActivity = async () => (await createSessionReader()(configDirectory))[0].activity
+
+  /** A subagent's start, which leaves the session as it was. */
+  const subagent = await runHook('turn.start', $, { agentId: 'agent-1', turnId: 't0', text: '' })
+
+  assert.equal(subagent.result, 'next result')
+  assert.deepEqual(writes, [])
+
+  await runHook('turn.start', $, { turnId: 't1', text: 'hi' })
+
+  assert.equal(await readActivity(), 'working')
+  assert.equal(timers.length, 1)
+  assert.equal(timers[0].ms, 60_000)
+
+  await runHook('session.measure', $, { context: { percent: 3 } })
+
+  assert.equal(await readActivity(), 'working')
+
+  timers[0].fn()
+
+  while (writes.length < 3) await new Promise(resolve => setImmediate(resolve))
+
+  assert.equal(writes.length, 3)
+
+  await runHook('turn.complete', $, { turnId: 't1', reason: 'aborted' })
+
+  assert.equal(await readActivity(), 'idle')
+  assert.equal(timers[0].isCancelled, true)
+  assert.equal(timers.length, 1)
+})
+
+test('marks the session idle when it ends', async () => {
+  /** The config folder and the fake runtime, without a clock. */
+  const configDirectory = path.join(root, 'end')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-j'), id: 'session-j' })
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' })
+
+  /** The end hook's result. */
+  const ended = await runHook('session.end', $, { reason: 'exit', sessionId: 'session-j' })
+
+  assert.equal(ended.result, 'next result')
+  assert.equal((await createSessionReader()(configDirectory))[0].activity, 'idle')
+})

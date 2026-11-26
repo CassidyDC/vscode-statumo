@@ -32,6 +32,7 @@
  * @property {string | null} title - The session's title.
  * @property {string | null} cwd - The session's working folder.
  * @property {ContextReading | null} context - The session's context use.
+ * @property {'working' | 'idle' | null} [activity] - Whether a turn was running at the last reading, when the tool reports it.
  * @property {Date} updatedAt - When the session last changed.
  */
 

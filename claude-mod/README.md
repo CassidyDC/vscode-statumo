@@ -1,6 +1,6 @@
 # Usage mod for Claude Code
 
-**Usage** is the Claude Code mod that passes the two readings only Claude Code has, each session's context use and the account's rate limits, to Statumo in small JSON files. See the [Statumo README](../README.md#claude-code) to install it.
+**Usage** is the Claude Code mod that passes the readings only Claude Code has, each session's context use and whether it's working, and the account's rate limits, to Statumo in small JSON files. See the [Statumo README](../README.md#claude-code) to install it.
 
 The mod writes to `~/.claude/statumo/`, or to `statumo/` in your `CLAUDE_CONFIG_DIR` when you set one. It finds that folder from the session's transcript path, so it never reads the environment.
 
@@ -12,11 +12,12 @@ One file per session, named by the session's id:
 {
   "cwd": "/path/to/project",
   "transcriptPath": "/Users/you/.claude/projects/-path-to-project/8f0c….jsonl",
-  "context": { "tokens": 48300, "window": 1000000, "percent": 5 }
+  "context": { "tokens": 48300, "window": 1000000, "percent": 5 },
+  "activity": "working"
 }
 ```
 
-The mod rewrites it after each turn, when a rate-limit window moves a whole point, and when a session starts, clears, resumes, or compacts, so a new session shows up before its first turn. A context value Claude hasn't reported yet is `null`. Statumo follows the newest session whose `cwd` is in the open workspace, and reads the chat title from the end of its `transcriptPath`. The mod can't delete files, so Statumo deletes session files that haven't changed in 30 days.
+The mod rewrites it after each turn, when a rate-limit window moves a whole point, and when a session starts, clears, resumes, or compacts, so a new session shows up before its first turn. `activity` is `working` from the start of a main-conversation turn until it ends, however it ends, and `idle` otherwise; subagents' turns don't change it. While a turn runs, the mod also rewrites the file every minute, so Statumo counts a `working` file that hasn't changed in 3 minutes as idle, which covers a session killed mid-turn. A context value Claude hasn't reported yet is `null`. Statumo follows the newest session whose `cwd` is in the open workspace, and reads the chat title from the end of its `transcriptPath`. The mod can't delete files, so Statumo deletes session files that haven't changed in 30 days.
 
 ## `limits.json`
 
