@@ -78,7 +78,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 ## Commands
 
-- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds while the window has focus or a logo is animating, so an animation stops once its session goes idle, and whenever the window regains focus.
+- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds while the window has focus or a logo is animating, so an animation stops once its session goes idle, and whenever the window regains focus. Most of those refreshes check only the Codex logs likely to have changed; every recent Codex log is checked every 2 minutes, when the window regains focus, and when you run this command.
 - **Statumo: Fetch Claude Code Usage Now** has Claude Code fetch your account's usage right away, which updates every limit, including the weekly Fable limit. The refresh icon at the right of the Claude hover's title runs it too.
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.

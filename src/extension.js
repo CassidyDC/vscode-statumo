@@ -125,7 +125,7 @@ function activate(context) {
        */
       dispose: () => clearInterval(pruneTimer),
     },
-    vscode.commands.registerCommand(commandIds.refresh, () => loop.refresh()),
+    vscode.commands.registerCommand(commandIds.refresh, () => loop.refresh({ full: true })),
     vscode.commands.registerCommand(commandIds.useCodexReset, () => codexResets.useReset()),
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
@@ -133,14 +133,14 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
-      void loop.refresh()
+      void loop.refresh({ full: true })
       void codexResets.read()
     }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh({ full: true })),
     vscode.window.onDidChangeWindowState(state => {
       if (!state.focused) return
 
-      void loop.refresh()
+      void loop.refresh({ full: true })
       codexResets.readIfOld()
     }),
   )

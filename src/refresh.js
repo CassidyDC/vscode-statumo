@@ -12,7 +12,7 @@ const refreshIntervalMs = 3000
 /**
  * A running refresh loop.
  * @typedef {object} RefreshLoop
- * @property {() => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass, and resolves once the items show what was asked for.
+ * @property {(options?: { full?: boolean }) => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass, and resolves once the items show what was asked for.
  * @property {() => void} dispose - Stops the timer and any pass that's running, so nothing is redrawn afterward.
  */
 
@@ -35,9 +35,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
   /** The last failure message of each tool, by tool id. */
   const lastErrors = new Map()
 
-  /** The passes running, whether another was asked for meanwhile, and whether the loop was disposed. */
+  /** The passes running, whether another was asked for meanwhile, whether the next pass reads in full, and whether the loop was disposed. */
   let running = null
   let isRefreshQueued = false
+  let isFullQueued = false
   let isDisposed = false
 
   /**
@@ -46,9 +47,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
    * @param {import('./settings.js').Settings} settings - The current settings.
    * @param {string[]} folders - The workspace folders' paths.
    * @param {Date} now - The current time.
+   * @param {boolean} full - Whether the tool checks every file, not only the ones likely to have changed.
    * @returns {Promise<void>} Resolves once the item is redrawn or the failure logged.
    */
-  async function refreshTool(tool, settings, folders, now) {
+  async function refreshTool(tool, settings, folders, now, full) {
     /** The tool's item. */
     const item = items.get(tool.id)
 
@@ -59,7 +61,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
 
     try {
       /** The tool's usage. */
-      const usage = await tool.read(settings, folders, now)
+      const usage = await tool.read(settings, folders, now, { full })
 
       // A read that finishes after the loop was disposed draws nothing, since the item is gone.
       if (isDisposed) return
@@ -76,10 +78,14 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
 
   /**
    * Re-read every tool's usage and redraw its item, folding overlapping calls into one more pass.
+   * @param {object} [options] - How thoroughly to read.
+   * @param {boolean} [options.full] - Whether the tools check every file, such as when the window gets focus.
    * @returns {Promise<void>} Resolves once the items are redrawn, including the pass a call made while one ran asked for.
    */
-  function refresh() {
+  function refresh({ full = false } = {}) {
     if (isDisposed) return Promise.resolve()
+
+    if (full) isFullQueued = true
 
     if (running) {
       isRefreshQueued = true
@@ -91,12 +97,15 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
         do {
           isRefreshQueued = false
 
-          /** The settings, workspace folders, and time this pass reads with. */
+          /** Whether this pass reads in full, and the settings, workspace folders, and time it reads with. */
+          const isFull = isFullQueued
           const settings = readSettings()
           const folders = readFolders()
           const now = new Date()
 
-          await Promise.all(tools.map(tool => refreshTool(tool, settings, folders, now)))
+          isFullQueued = false
+
+          await Promise.all(tools.map(tool => refreshTool(tool, settings, folders, now, isFull)))
         } while (isRefreshQueued && !isDisposed)
       } finally {
         running = null
@@ -114,7 +123,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
 
   /** The refresh timer, which skips passes while another window has focus, unless an item is animating. */
   const timer = setInterval(() => {
-    if (isFocused() || isAnimating()) void refresh()
+    if (isFocused() || isAnimating()) void refresh({ full: false })
   }, refreshIntervalMs)
 
   return {

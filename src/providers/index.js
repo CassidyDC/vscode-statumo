@@ -15,7 +15,7 @@ import { claudeIconIds, codexIconIds } from '../view/rings.js'
  * @property {{ idle: string, working: string[] }} [icons] - The tool's logo icons, which start its item in place of its name: still while idle, and a frame each of its animation while working.
  * @property {string} name - The tool's full name.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
- * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage.
+ * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
  */
 
 /**
@@ -84,9 +84,11 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
        * @param {import('../settings.js').Settings} settings - The current settings.
        * @param {readonly string[]} folders - The workspace folders' paths.
        * @param {Date} now - The current time.
+       * @param {object} [options] - How thoroughly to read.
+       * @param {boolean} [options.full] - Whether to stat every recent log.
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
-      read: (settings, folders, now) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: getCodexLive() }),
+      read: (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: getCodexLive(), full }),
     },
   ]
 }

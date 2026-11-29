@@ -8,7 +8,7 @@ import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
 import { emptyLimits } from '../../usage/model.js'
 import { createAccessReader } from './account.js'
-import { createHeadReader, listLogs } from './logs.js'
+import { createHeadReader, createLogIndex } from './logs.js'
 import { createLogScanner } from './scan.js'
 import { createTitleReader } from './titles.js'
 
@@ -45,10 +45,13 @@ function limitsTime(scan) {
 
 /**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
- * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
+ * @param {object} [options] - How to read the file system.
+ * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
+ * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
-function createCodexReader() {
-  /** The log head reader, the log scanner, the title reader, and the access reader. */
+function createCodexReader({ stat } = {}) {
+  /** The log index, the log head reader, the log scanner, the title reader, and the access reader. */
+  const index = createLogIndex({ stat })
   const heads = createHeadReader()
   const scanner = createLogScanner()
   const readTitles = createTitleReader()
@@ -61,15 +64,24 @@ function createCodexReader() {
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {Date} options.now - The current time.
    * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read.
+   * @param {boolean} [options.full] - Whether to stat every recent log, not only the ones likely to have changed.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
    */
-  async function readCodexUsage({ homeDirectory, folders, now, live = null }) {
-    /** The recent logs, newest first, and their paths. */
-    const logs = await listLogs(path.join(homeDirectory, 'sessions'), now)
+  async function readCodexUsage({ homeDirectory, folders, now, live = null, full = false }) {
+    /** The recent logs, newest first, whether every recent log was stat-ed, and the logs' paths. */
+    const { logs, isFull } = await index.list(path.join(homeDirectory, 'sessions'), now, { full })
     const filePaths = logs.map(log => log.filePath)
 
     heads.retain(filePaths)
     scanner.retain(filePaths)
+
+    // After a full pass, every refresh stats the workspace's logs, so reopening an older session here shows at once.
+    if (isFull) {
+      /** Each log's head. */
+      const logHeads = await Promise.all(logs.map(log => heads.read(log.filePath, log.size)))
+
+      index.track(logs.filter((_, position) => isInWorkspace(logHeads[position].cwd, folders)).map(log => log.filePath))
+    }
 
     if (!logs.length && !live?.limits && !live?.resets) return null
 

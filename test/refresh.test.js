@@ -12,7 +12,7 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
  * @param {object} [options] - How the fake tool behaves.
  * @param {() => boolean} [options.isFocused] - Whether the window has focus.
  * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
- * @param {() => Promise<object | null>} [options.read] - Reads the tool's usage.
+ * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
  * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and counters of what it did.
  */
 function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = {}) {
@@ -28,11 +28,12 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
 
     /**
      * Count the read, then read.
+     * @param {...any} args - What the loop reads with.
      * @returns {Promise<object | null>} The usage.
      */
-    read: async () => {
+    read: async (...args) => {
       reads[0] += 1
-      return read ? read() : {}
+      return read ? read(...args) : {}
     },
   }
 
@@ -167,6 +168,42 @@ test('draws nothing after it is disposed, even for a read already running', asyn
 
   assert.equal(renders[0], 0)
   assert.equal(reads[0], 1)
+})
+
+test('passes a full read to the tools, including to a pass queued while one runs', async () => {
+  /** Resolves the first read, the first read's usage, which waits until then, and whether each read was full. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+  const fulls = []
+
+  /** A loop whose first read waits until released. */
+  const { loop } = fakeLoop({
+    /**
+     * Record whether the read is full, waiting on the first read only.
+     * @param {object} settings - The settings.
+     * @param {string[]} folders - The workspace folders.
+     * @param {Date} now - The current time.
+     * @param {{ full: boolean }} options - How thoroughly to read.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: (settings, folders, now, options) => {
+      fulls.push(options.full)
+      return fulls.length === 1 ? firstUsage : {}
+    },
+  })
+
+  /** A plain pass, and a full one asked for while it runs. */
+  const first = loop.refresh()
+  const queued = loop.refresh({ full: true })
+
+  release({})
+  await Promise.all([first, queued])
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(fulls, [false, true, false])
 })
 
 test('logs a repeated read failure once', async () => {

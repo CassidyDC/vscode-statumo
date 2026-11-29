@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Check only the Codex logs likely to have changed on most refreshes: new logs, logs changed in the last hour, and this workspace's logs. Every recent log is checked every 2 minutes, when the window gets focus, and on **Statumo: Refresh Usage**.
 - Leave out Codex limits from session logs that haven't changed in more than a week, since every window they report has reset, and stop scanning those logs for them.
 - Start the Claude Code item with the Claude logo in place of the name Claude, and the Codex item with the Codex logo in place of the name Codex.
 - Mark the hover's **Usage Resets** section with a gift icon instead of a restart icon, which looked like a button.
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keep following a resumed Codex session whose log is filed under a day more than 30 days ago, instead of dropping it.
 - Find the workspace of a Codex session whose log Statumo first read before Codex wrote its first line, instead of never matching it to the workspace.
 - Read a Codex log again when it's rewritten at the same size, instead of keeping its earlier readings.
 - Read and run Claude Code with the same profile. When `statumo.claude.configDirectory` names `~/.claude` while VS Code inherits a `CLAUDE_CONFIG_DIR` that points elsewhere, Statumo now runs Claude Code without that variable, instead of fetching usage and installing the Usage mod in the other profile. An inherited `CLAUDE_CONFIG_DIR` that names `~/.claude` now reads the account from the folder's own `.claude.json`, where Claude Code keeps it then.
