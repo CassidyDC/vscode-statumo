@@ -282,3 +282,44 @@ test('Codex: marks the session working from a turn start until the turn complete
 
   assert.equal(await readActivity(), 'idle')
 })
+
+test('Codex: shows the limits logged last, whichever log was modified last', async () => {
+  /** The Codex home folder, the current time, today's log folder, and three hours ago. */
+  const homeDirectory = path.join(root, 'codex-limits-order')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const start = now.getTime() - 3 * 3_600_000
+
+  /** An earlier log at 20%, and a later one at 80%. */
+  const earlier = path.join(day, 'rollout-2026-11-22T08-00-00-05e600e0-4500-7642-bd37-dc1c8bda390f.jsonl')
+  const later = path.join(day, 'rollout-2026-11-22T10-00-00-06f700f0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(earlier, `${tokenCount({ timestamp: new Date(start).toISOString(), primary: { used_percent: 20, window_minutes: 300 } })}\n`)
+  await fs.writeFile(later, `${tokenCount({ timestamp: new Date(start + 2 * 3_600_000).toISOString(), primary: { used_percent: 80, window_minutes: 300 } })}\n`)
+  await fs.utimes(later, new Date(start + 2 * 3_600_000), new Date(start + 2 * 3_600_000))
+  await fs.utimes(earlier, new Date(start + 3 * 3_600_000), new Date(start + 3 * 3_600_000))
+
+  assert.equal((await createCodexReader()({ homeDirectory, folders: [], now })).limits.fiveHour.percentUsed, 80)
+})
+
+test('Codex: leaves out limits from logs that last changed more than a week ago', async () => {
+  /** The Codex home folder, the current time, today's log folder, and eight days ago. */
+  const homeDirectory = path.join(root, 'codex-limits-age')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const old = new Date(now.getTime() - 8 * 86_400_000)
+
+  /** A log with limits that last changed eight days ago. */
+  const logPath = path.join(day, 'rollout-2026-11-21T08-00-00-07a800a0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${tokenCount({ timestamp: old.toISOString(), primary: { used_percent: 40, window_minutes: 300 } })}\n`)
+  await fs.utimes(logPath, old, old)
+
+  /** The reading. */
+  const usage = await createCodexReader()({ homeDirectory, folders: [], now })
+
+  assert.equal(usage.limits.fiveHour, null)
+  assert.equal(usage.limitsUpdatedAt, null)
+})

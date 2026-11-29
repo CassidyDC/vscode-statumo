@@ -21,6 +21,29 @@ import { createTitleReader } from './titles.js'
 const codexWorkingStaleMs = 10 * 60_000
 
 /**
+ * How long ago a log may last have changed and still give the account's limits, in milliseconds:
+ * the longest window, past which any reading it holds has reset.
+ * @type {number}
+ */
+const limitsMaxAgeMs = 7 * 86_400_000
+
+/**
+ * How far a log's modified time may trail the time its events carry, in milliseconds, since some
+ * file systems keep modified times to the second or coarser.
+ * @type {number}
+ */
+const timestampSlackMs = 2000
+
+/**
+ * When a scan's limits were logged, for comparing scans.
+ * @param {import('./scan.js').LogScan} scan - The scan.
+ * @returns {number} The time in epoch milliseconds, or -Infinity when the limits carry no time.
+ */
+function limitsTime(scan) {
+  return scan.limitsAt?.getTime() ?? -Infinity
+}
+
+/**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
  * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
@@ -50,18 +73,26 @@ function createCodexReader() {
 
     if (!logs.length) return null
 
-    /** The workspace's session, and the newest scan that has limits. */
+    /** The workspace's session, the scan with the newest limits, and the oldest modified time a log can have to hold limits worth showing. */
     let session = null
     let limitsScan = null
+    const limitsCutoff = now.getTime() - limitsMaxAgeMs
 
     for (const log of logs) {
-      if (session && limitsScan) break
+      /**
+       * Whether the log can hold a newer limits reading than the newest so far. A log's events are
+       * logged before it was last modified, and the logs come newest first, so once one can't,
+       * no later one can either.
+       */
+      const canHoldNewerLimits = log.mtimeMs >= limitsCutoff && (!limitsScan || log.mtimeMs + timestampSlackMs >= limitsTime(limitsScan))
+
+      if (session && !canHoldNewerLimits) break
 
       /** The log's head, and whether it's the newest log in the workspace. */
       const head = await heads.read(log.filePath)
       const isWorkspaceLog = !session && isInWorkspace(head.cwd, folders)
 
-      if (!isWorkspaceLog && limitsScan) continue
+      if (!isWorkspaceLog && !canHoldNewerLimits) continue
 
       /** The log's latest token counts. */
       const scan = await scanner.scan(log.filePath, log)
@@ -80,7 +111,7 @@ function createCodexReader() {
         }
       }
 
-      if (!limitsScan && scan.limits) limitsScan = scan
+      if (canHoldNewerLimits && scan.limits && (!limitsScan || limitsTime(scan) > limitsTime(limitsScan))) limitsScan = scan
     }
 
     /** Whether the live limits are newer than the logs' latest limits. */

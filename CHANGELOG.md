@@ -18,12 +18,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Leave out Codex limits from session logs that haven't changed in more than a week, since every window they report has reset, and stop scanning those logs for them.
 - Start the Claude Code item with the Claude logo in place of the name Claude, and the Codex item with the Codex logo in place of the name Codex.
 - Mark the hover's **Usage Resets** section with a gift icon instead of a restart icon, which looked like a button.
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
 
 ### Fixed
 
+- Show the Codex limits logged most recently, by the time each reading was logged, instead of the first reading in the most recently modified log, which could be older.
 - Show Codex's fullest limit at 100% once Codex stops a turn at a usage limit, instead of the last reading it logged, such as 98%.
 
 ## [0.1.0] - 2026-11-23
