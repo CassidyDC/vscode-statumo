@@ -27,6 +27,19 @@ const sessionFileMaxAgeMs = 30 * 86_400_000
 const pruneIntervalMs = 86_400_000
 
 /**
+ * Have Claude Code fetch its usage now, showing progress in the status bar and a warning when it fails.
+ * @param {import('./providers/claude/usage-fetch.js').UsageFetcher} fetcher - The usage fetcher.
+ * @returns {Promise<void>} Resolves once the fetch finishes or fails.
+ */
+async function fetchClaudeUsageNow(fetcher) {
+  try {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Fetching Claude Code usage' }, () => fetcher.fetchNow())
+  } catch {
+    void vscode.window.showWarningMessage('Couldn’t have Claude Code fetch its usage. See the Statumo output for details.')
+  }
+}
+
+/**
  * Activate the extension: create the items, then refresh them on a timer and on changes.
  * @param {vscode.ExtensionContext} context - The extension's context.
  * @returns {void}
@@ -54,7 +67,7 @@ function activate(context) {
   })
 
   /** The fetcher that has Claude Code fetch its usage again once its cache is old. */
-  const fetchClaudeUsageIfDue = createUsageFetcher({
+  const claudeUsageFetcher = createUsageFetcher({
     /**
      * Find Claude Code's command line and have it fetch the usage.
      * @returns {Promise<void>} Resolves once the usage is fetched.
@@ -95,7 +108,7 @@ function activate(context) {
      * @returns {void}
      */
     onClaudeCache: (state, settings, now) => {
-      if (vscode.window.state.focused) fetchClaudeUsageIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes))
+      if (vscode.window.state.focused) claudeUsageFetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes))
     },
   })
 
@@ -157,6 +170,7 @@ function activate(context) {
     },
     vscode.commands.registerCommand('statumo.refresh', () => loop.refresh()),
     vscode.commands.registerCommand('statumo.useCodexReset', () => codexResets.useReset()),
+    vscode.commands.registerCommand('statumo.fetchClaudeUsage', () => fetchClaudeUsageNow(claudeUsageFetcher)),
     vscode.commands.registerCommand('statumo.installClaudeMod', () => installClaudeMod(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return

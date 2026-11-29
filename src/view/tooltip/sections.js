@@ -11,6 +11,18 @@ import { windowNames, windowRings } from '../segments.js'
 import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
+ * The command that uses a Codex usage reset, which the tooltip's link runs.
+ * @type {string}
+ */
+const useResetCommand = 'statumo.useCodexReset'
+
+/**
+ * The command that has Claude Code fetch its usage now, which the Fable section's link runs.
+ * @type {string}
+ */
+const fetchClaudeUsageCommand = 'statumo.fetchClaudeUsage'
+
+/**
  * Build the tooltip section for the session's context.
  * @param {import('../../usage/model.js').SessionReading | null} session - The workspace's session.
  * @returns {string} The section's HTML.
@@ -42,25 +54,37 @@ function limitSection(key, limit, settings, now) {
   /** The window's name, capitalized and led by its symbol. */
   const label = sectionLabel(symbolIconId(windowRings[key]), windowNames[key].replace(/^./, letter => letter.toUpperCase()))
 
+  /** The link that has Claude Code fetch the Fable limit again, which only the Fable window has. */
+  const link = key === 'sevenDayFable' ? commandLink(fetchClaudeUsageCommand, 'Refresh') : null
+
   if (!limit) return statusSection(label, null, 'Not reported yet', null)
 
   if (isLimitStale(limit, now)) {
     /** When the window reset. */
     const reset = `Last reset ${formatReset(limit.resetsAt, now, { timeFormat: settings.timeFormat })}`
-    return tooltipSection(label, reset, amount(0, 'used'), progressBar(0))
+    return linkedSection(label, reset, link, amount(0, 'used'), progressBar(0))
   }
 
   /** The rounded percent used, and when the window resets; the 5-hour window always resets within a day, so it skips the day. */
   const used = percentUsed(limit)
   const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { ...settings, showDay: key !== 'fiveHour' })}` : null
-  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)))
+  return linkedSection(label, note, link, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)))
 }
 
 /**
- * The command that uses a Codex usage reset, which the tooltip's link runs.
- * @type {string}
+ * Build a limit's section, with a link after its note when it has one.
+ * @param {string} label - The section's label, as HTML.
+ * @param {string | null} note - The note across from the label, unescaped, or null for none.
+ * @param {string | null} link - The link, as HTML, or null for none.
+ * @param {string} value - The section's amount, as HTML.
+ * @param {string} bar - The section's progress bar.
+ * @returns {string} The section's HTML.
  */
-const useResetCommand = 'statumo.useCodexReset'
+function linkedSection(label, note, link, value, bar) {
+  if (!link) return tooltipSection(label, note, value, bar)
+  return actionSection(label, note ? `${dim(escapeHtml(note))}${dim(' · ')}${link}` : link, `${value}${bar}`)
+}
+
 
 /**
  * Build the tooltip section for the account's usage resets: how many there are, what the next one
@@ -132,4 +156,4 @@ function footerSection(usage, now) {
   return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 }
 
-export { contextSection, footerSection, limitSection, planLabel, resetSection, useResetCommand }
+export { contextSection, fetchClaudeUsageCommand, footerSection, limitSection, planLabel, resetSection, useResetCommand }

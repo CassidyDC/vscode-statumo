@@ -57,7 +57,7 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
   let settle = null
 
   /** The fetcher under test. */
-  const fetchIfDue = createUsageFetcher({
+  const { fetchIfDue, fetchNow } = createUsageFetcher({
     /**
      * Record the fetch and wait to be settled.
      * @returns {Promise<void>} Settles when the test says.
@@ -107,4 +107,14 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(calls.length, 3)
   assert.equal(redraws.length, 1)
+
+  /** Two asks to fetch now, made while the first runs. */
+  const first = fetchNow()
+  const second = fetchNow()
+
+  assert.equal(first, second, 'a second ask joins the running fetch')
+  assert.equal(calls.length, 4, 'fetching now skips the interval')
+  settle.reject(new Error('timed out'))
+  await assert.rejects(first, /timed out/)
+  assert.equal(warnings.at(-1), 'Couldn\'t have Claude Code fetch its usage: timed out')
 })

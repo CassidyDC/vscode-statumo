@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode'
 import { buildItemView } from './item-view.js'
-import { useResetCommand } from './tooltip/sections.js'
+import { fetchClaudeUsageCommand, useResetCommand } from './tooltip/sections.js'
 
 /**
  * A tool's status bar item.
@@ -16,14 +16,14 @@ import { useResetCommand } from './tooltip/sections.js'
  */
 
 /**
- * Wrap tooltip Markdown so it renders the sanitized HTML of its progress bars, running only the usage reset command.
+ * Wrap tooltip Markdown so it renders the sanitized HTML of its progress bars, running only the usage reset and usage fetch commands.
  * @param {string} markdown - The tooltip's Markdown.
  * @returns {vscode.MarkdownString} The tooltip.
  */
 function toTooltip(markdown) {
   /** The tooltip. */
   const tooltip = new vscode.MarkdownString(markdown)
-  tooltip.isTrusted = { enabledCommands: [useResetCommand] }
+  tooltip.isTrusted = { enabledCommands: [useResetCommand, fetchClaudeUsageCommand] }
   tooltip.supportHtml = true
   return tooltip
 }

@@ -41,33 +41,37 @@ function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs) {
 }
 
 /**
- * Create a fetcher that runs Claude Code's usage fetch when it's due, one at a time and at most once per interval.
+ * A fetcher of Claude Code's usage, which runs one fetch at a time.
+ * @typedef {object} UsageFetcher
+ * @property {(state: CacheState, now: Date, intervalMs: number) => void} fetchIfDue - Starts a fetch when one is due and none ran within the interval.
+ * @property {() => Promise<void>} fetchNow - Fetches now, or joins the fetch already running; rejects when it fails.
+ */
+
+/**
+ * Create a fetcher that runs Claude Code's usage fetch when it's due, or when asked, one at a time and at most once per interval when due.
  * @param {object} options - How to fetch, and what to tell.
  * @param {() => Promise<void>} options.fetch - Has Claude Code fetch the usage.
  * @param {() => void} options.onFetched - Called after a fetch succeeds, to redraw the items.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
- * @returns {(state: CacheState, now: Date, intervalMs: number) => void} Starts a fetch when one is due.
+ * @returns {UsageFetcher} The fetcher.
  */
 function createUsageFetcher({ fetch, onFetched, warn }) {
-  /** Whether a fetch is running, when the last one started, and the last failure message. */
-  let isFetching = false
+  /** The running fetch, when the last one started, and the last failure message. */
+  let running = null
   let lastStartedAt = 0
   let lastError = null
 
   /**
-   * Start a fetch when one is due and none ran within the interval.
-   * @param {CacheState} state - What the reader saw.
+   * Start a fetch, or join the one running, logging a new failure message once.
    * @param {Date} now - The current time.
-   * @param {number} intervalMs - The time between fetches.
-   * @returns {void}
+   * @returns {Promise<void>} Resolves once the usage is fetched; rejects when the fetch fails.
    */
-  function fetchIfDue(state, now, intervalMs) {
-    if (isFetching || now.getTime() - lastStartedAt < intervalMs || !isFetchDue(state, now, intervalMs)) return
+  function start(now) {
+    if (running) return running
 
-    isFetching = true
     lastStartedAt = now.getTime()
 
-    fetch()
+    running = fetch()
       .then(() => {
         lastError = null
         onFetched()
@@ -77,13 +81,35 @@ function createUsageFetcher({ fetch, onFetched, warn }) {
         const message = error instanceof Error ? error.message : String(error)
         if (message !== lastError) warn(`Couldn't have Claude Code fetch its usage: ${message}`)
         lastError = message
+        throw error
       })
       .finally(() => {
-        isFetching = false
+        running = null
       })
+
+    return running
   }
 
-  return fetchIfDue
+  return {
+    /**
+     * Start a fetch when one is due and none ran within the interval.
+     * @param {CacheState} state - What the reader saw.
+     * @param {Date} now - The current time.
+     * @param {number} intervalMs - The time between fetches.
+     * @returns {void}
+     */
+    fetchIfDue: (state, now, intervalMs) => {
+      if (running || now.getTime() - lastStartedAt < intervalMs || !isFetchDue(state, now, intervalMs)) return
+
+      start(now).catch(() => {})
+    },
+
+    /**
+     * Fetch now, or join the fetch already running.
+     * @returns {Promise<void>} Resolves once the usage is fetched; rejects when the fetch fails.
+     */
+    fetchNow: () => start(new Date()),
+  }
 }
 
 export { createUsageFetcher, fetchIntervalMs, isFetchDue }

@@ -60,6 +60,11 @@
         "category": "Statumo"
       },
       {
+        "command": "statumo.fetchClaudeUsage",
+        "title": "Fetch Claude Code Usage Now",
+        "category": "Statumo"
+      },
+      {
         "command": "statumo.installClaudeMod",
         "title": "Install or Update the Usage Mod for Claude Code",
         "category": "Statumo"
