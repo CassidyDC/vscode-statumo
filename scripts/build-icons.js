@@ -3,6 +3,7 @@
  * @file Build the ring glyphs into the icon font the status bar items use, and register its icons in the manifest.
  */
 
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -18,10 +19,38 @@ import { collectGlyphs } from './icons/glyphs.js'
 const root = path.join(import.meta.dirname, '..')
 
 /**
- * The built font's path.
+ * The folder the built font goes in.
  * @type {string}
  */
-const output = path.join(root, 'images', 'statumo-icons.woff')
+const imagesFolder = path.join(root, 'images')
+
+/**
+ * Matches a built font's file name, which ends with a hash of its contents.
+ * @type {RegExp}
+ */
+const fontNamePattern = /^statumo-icons(?:-[0-9a-f]+)?\.woff$/
+
+/**
+ * Name the font file after a hash of its contents, so a changed font gets a new path that VS Code
+ * hasn't cached. VS Code keeps a font it loaded from a path, so new glyphs in a font at the same path
+ * draw as blanks until it fully restarts.
+ * @param {Buffer} woff - The font's contents.
+ * @returns {string} The font's path.
+ */
+function fontPathFor(woff) {
+  return path.join(imagesFolder, `statumo-icons-${createHash('sha256').update(woff).digest('hex').slice(0, 8)}.woff`)
+}
+
+/**
+ * Delete every built font but the current one.
+ * @param {string} output - The current font's path.
+ * @returns {void}
+ */
+function removeOldFonts(output) {
+  for (const name of fs.readdirSync(imagesFolder)) {
+    if (fontNamePattern.test(name) && name !== path.basename(output)) fs.rmSync(path.join(imagesFolder, name))
+  }
+}
 
 /**
  * The extension manifest, whose `contributes.icons` this script rewrites.
@@ -76,9 +105,10 @@ async function buildSvgFont(glyphs) {
 /**
  * Point `contributes.icons` in `package.json` at the glyphs.
  * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
+ * @param {string} output - The font's path.
  * @returns {void}
  */
-function writeManifestIcons(glyphs) {
+function writeManifestIcons(glyphs, output) {
   /** The manifest, and the font's path relative to it. */
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   const fontPath = `./${path.relative(root, output)}`
@@ -96,12 +126,18 @@ function writeManifestIcons(glyphs) {
  * @returns {Promise<void>} Resolves once the font and manifest are written.
  */
 async function main() {
-  /** The glyphs, and the font built from them as TrueType and as WOFF. */
+  /** The glyphs, and the font built from them as TrueType and as WOFF, raw and as a buffer. */
   const glyphs = collectGlyphs()
   const ttf = svg2ttf(await buildSvgFont(glyphs), { ts: 0 })
-  const woff = ttf2woff(Buffer.from(ttf.buffer))
-  fs.writeFileSync(output, Buffer.from(woff.buffer ?? woff))
-  writeManifestIcons(glyphs)
+  const converted = ttf2woff(Buffer.from(ttf.buffer))
+  const woff = Buffer.from(converted.buffer ?? converted)
+
+  /** Where the font goes. */
+  const output = fontPathFor(woff)
+
+  fs.writeFileSync(output, woff)
+  removeOldFonts(output)
+  writeManifestIcons(glyphs, output)
   console.log(`Wrote ${path.relative(root, output)} with ${glyphs.length} glyphs and updated package.json icons.`)
 }
 
