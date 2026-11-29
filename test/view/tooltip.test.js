@@ -83,7 +83,7 @@ test('adds a Weekly Fable limit section only once it is reported', () => {
 
   assert.equal(sections.length, 6)
   assert.match(sections[4], /<b><span class="codicon codicon-statumo-fable-symbol"><\/span>\u00a0Weekly Fable limit<\/b>.*Resets Nov 24 at 2:00 AM<.*<\/tr><tr><td colspan="2"><h2>3% .*used/)
-  assert.match(sections[4], /Resets Nov 24 at 2:00 AM<.* · .*<a href="command:statumo\.fetchClaudeUsage">Refresh<\/a><\/td>/)
+  assert.match(sections[4], /Resets Nov 24 at 2:00 AM<\/span>\u00a0\u00a0<a href="command:statumo\.fetchClaudeUsage" title="Fetch the Fable limit now"><span class="codicon codicon-refresh"><\/span><\/a><\/td>/)
   assert.doesNotMatch(sections[3], /fetchClaudeUsage/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Fable/)
 })

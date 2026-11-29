@@ -8,7 +8,7 @@ import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { actionSection, amount, commandIconLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * The command that uses a Codex usage reset, which the tooltip's link runs.
@@ -55,7 +55,7 @@ function limitSection(key, limit, settings, now) {
   const label = sectionLabel(symbolIconId(windowRings[key]), windowNames[key].replace(/^./, letter => letter.toUpperCase()))
 
   /** The link that has Claude Code fetch the Fable limit again, which only the Fable window has. */
-  const link = key === 'sevenDayFable' ? commandLink(fetchClaudeUsageCommand, 'Refresh') : null
+  const link = key === 'sevenDayFable' ? commandIconLink(fetchClaudeUsageCommand, 'refresh', 'Fetch the Fable limit now') : null
 
   if (!limit) return statusSection(label, null, 'Not reported yet', null)
 
@@ -82,7 +82,7 @@ function limitSection(key, limit, settings, now) {
  */
 function linkedSection(label, note, link, value, bar) {
   if (!link) return tooltipSection(label, note, value, bar)
-  return actionSection(label, note ? `${dim(escapeHtml(note))}${dim(' · ')}${link}` : link, `${value}${bar}`)
+  return actionSection(label, note ? `${dim(escapeHtml(note))}\u00a0\u00a0${link}` : link, `${value}${bar}`)
 }
 
 

@@ -181,6 +181,17 @@ function commandLink(command, text) {
 }
 
 /**
+ * Build a link drawn as an icon that runs a command when clicked, with a title that names what it does on hover.
+ * @param {string} command - The command's id.
+ * @param {string} icon - The codicon id, such as `refresh`.
+ * @param {string} title - What the link does, unescaped.
+ * @returns {string} The link's HTML.
+ */
+function commandIconLink(command, icon, title) {
+  return `<a href="command:${command}" title="${escapeHtml(title)}"><span class="codicon codicon-${icon}"></span></a>`
+}
+
+/**
  * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller twice.
  * @param {number} count - The count.
  * @param {string} word - What is counted, such as `available`, unescaped.
@@ -261,4 +272,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { actionSection, amount, commandIconLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
