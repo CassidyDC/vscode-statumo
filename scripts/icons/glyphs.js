@@ -113,6 +113,23 @@ const ringOuterRadius = 7.85
 const ringInnerRadius = 6.15
 
 /**
+ * Each symbol's bounding circle, found once, since every fill step draws the symbol the same way.
+ * @type {Map<SymbolName, { x: number, y: number, radius: number }>}
+ */
+const symbolBounds = new Map()
+
+/**
+ * Find the circle around a symbol, the first time only.
+ * @param {SymbolName} symbol - The symbol.
+ * @returns {{ x: number, y: number, radius: number }} The circle's center and radius.
+ */
+function symbolBoundingCircle(symbol) {
+  if (!symbolBounds.has(symbol)) symbolBounds.set(symbol, boundingCircle(outlinePoints(symbols[symbol])))
+
+  return symbolBounds.get(symbol)
+}
+
+/**
  * Draw one ring glyph: a thin track and the filled arc over it, filling the whole 16-unit box, with
  * the kind's symbol inside, grown until the gap between the arc and the symbol's nearest point
  * matches the arc's thickness.
@@ -130,7 +147,7 @@ function ringSvg(symbol, step) {
   const symbolRadius = innerRadius - thickness
 
   /** The circle around the symbol, and how much to scale the symbol by to fill the space inside the gap. */
-  const bounds = boundingCircle(outlinePoints(symbols[symbol]))
+  const bounds = symbolBoundingCircle(symbol)
   const symbolK = symbolRadius / bounds.radius
 
   /** The ring, scaled around the center, then the symbol, centered on its circle. */

@@ -11,6 +11,7 @@ import svg2ttf from 'svg2ttf'
 import { SVGIcons2SVGFontStream } from 'svgicons2svgfont'
 import ttf2woff from 'ttf2woff'
 import { collectGlyphs } from './icons/glyphs.js'
+import { createTerminalProgress } from './terminal-progress.js'
 
 /**
  * The repository's root folder.
@@ -126,18 +127,36 @@ function writeManifestIcons(glyphs, output) {
  * @returns {Promise<void>} Resolves once the font and manifest are written.
  */
 async function main() {
-  /** The glyphs, and the font built from them as TrueType and as WOFF, raw and as a buffer. */
-  const glyphs = collectGlyphs()
-  const ttf = svg2ttf(await buildSvgFont(glyphs), { ts: 0 })
-  const converted = ttf2woff(Buffer.from(ttf.buffer))
-  const woff = Buffer.from(converted.buffer ?? converted)
+  /** The build's progress, shown until the result is printed. */
+  const progress = createTerminalProgress('Drawing the glyphs')
 
-  /** Where the font goes. */
-  const output = fontPathFor(woff)
+  /** The glyphs, and the font's path. */
+  let glyphs
+  let output
 
-  fs.writeFileSync(output, woff)
-  removeOldFonts(output)
-  writeManifestIcons(glyphs, output)
+  try {
+    glyphs = collectGlyphs()
+    progress.update('Building the SVG font')
+
+    /** The SVG font. */
+    const svgFont = await buildSvgFont(glyphs)
+
+    progress.update('Converting the font to TrueType and WOFF')
+
+    /** The font as TrueType and as WOFF, raw and as a buffer. */
+    const ttf = svg2ttf(svgFont, { ts: 0 })
+    const converted = ttf2woff(Buffer.from(ttf.buffer))
+    const woff = Buffer.from(converted.buffer ?? converted)
+
+    output = fontPathFor(woff)
+    progress.update('Writing the font and package.json icons')
+    fs.writeFileSync(output, woff)
+    removeOldFonts(output)
+    writeManifestIcons(glyphs, output)
+  } finally {
+    progress.stop()
+  }
+
   console.log(`Wrote ${path.relative(root, output)} with ${glyphs.length} glyphs and updated package.json icons.`)
 }
 
