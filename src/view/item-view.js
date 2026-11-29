@@ -24,7 +24,7 @@ const workingStaleMs = 3 * 60_000
  * The icon after the tool's name for a working or idle session.
  * @type {Record<'working' | 'idle', string>}
  */
-const activityIcons = { working: '$(loading~spin)', idle: '$(check)' }
+const activityIcons = { working: '$(loading~spin)', idle: '$(coffee)' }
 
 /**
  * Tell whether the session is working or idle, counting a working session gone quiet as idle.

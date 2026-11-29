@@ -82,7 +82,7 @@ test('follows the tool name with a working or idle icon, and counts a quiet work
 
   assert.equal(viewFor('working', 1).text, 'Claude $(loading~spin) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('working', 1).label, 'Claude Code working, no context yet, 5-hour limit not reported yet, weekly limit not reported yet')
-  assert.equal(viewFor('idle', 1).text, 'Claude $(check) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
-  assert.equal(viewFor('working', 4).text, 'Claude $(check) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+  assert.equal(viewFor('idle', 1).text, 'Claude $(coffee) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+  assert.equal(viewFor('working', 4).text, 'Claude $(coffee) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor(null, 1).text, 'Claude $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
 })
