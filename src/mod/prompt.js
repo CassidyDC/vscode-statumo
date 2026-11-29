@@ -6,15 +6,9 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as vscode from 'vscode'
-import { readSettings } from '../settings.js'
-import { findClaudeCli, runClaudeJson } from './cli.js'
+import { runClaudeJson } from './cli.js'
+import { locateClaudeCli } from './locate.js'
 import { findInstalledMod, findMarketplaceFolder, isMarketplaceStale, modId, planModAction } from './plan.js'
-
-/**
- * The Claude Code extension's id.
- * @type {string}
- */
-const claudeExtensionId = 'anthropic.claude-code'
 
 /**
  * The global state key that records the user asked not to be offered the mod again.
@@ -46,17 +40,6 @@ const offerIntervalMs = 86_400_000
  */
 
 /**
- * The environment to run Claude Code in: VS Code's own, pointed at the Claude config folder set in
- * Statumo's settings when there is one, so the mod goes where Statumo reads from.
- * @returns {NodeJS.ProcessEnv} The environment.
- */
-function claudeEnv() {
-  /** Whether Statumo's settings name a Claude config folder. */
-  const isSet = String(vscode.workspace.getConfiguration('statumo').get('claude.configDirectory', '') ?? '').trim() !== ''
-  return isSet ? { ...process.env, CLAUDE_CONFIG_DIR: readSettings().claudeDirectory } : { ...process.env }
-}
-
-/**
  * Find the folder of the Usage mod that ships with Statumo, which is also the `statumo` marketplace.
  * @param {vscode.ExtensionContext} context - Statumo's context.
  * @returns {string} The folder.
@@ -82,11 +65,13 @@ async function readBundledVersion(folder) {
  * @returns {Promise<ModState | null>} What Statumo found, or null when there's no Claude Code command line.
  */
 async function inspectMod(context) {
-  /** The environment to run Claude Code in, and its command line. */
-  const env = claudeEnv()
-  const cli = await findClaudeCli({ extensionPath: vscode.extensions.getExtension(claudeExtensionId)?.extensionPath, env })
+  /** Claude Code's command line and its environment. */
+  const located = await locateClaudeCli()
 
-  if (!cli) return null
+  if (!located) return null
+
+  /** The command line, and the environment to run it in. */
+  const { cli, env } = located
 
   /** The version that ships with Statumo, the installed mod, and the folder the marketplace reads from. */
   const bundledVersion = await readBundledVersion(modFolder(context))
@@ -255,4 +240,4 @@ async function installClaudeMod(context, log) {
   await applyModAction(context, state, log)
 }
 
-export { claudeEnv, claudeExtensionId, installClaudeMod, offerClaudeMod }
+export { installClaudeMod, offerClaudeMod }

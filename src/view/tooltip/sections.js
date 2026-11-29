@@ -3,24 +3,13 @@
  * @file Build the tooltip's context, rate-limit, usage reset, and footer sections from a tool's readings.
  */
 
+import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
 import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
 import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
-
-/**
- * The command that uses a Codex usage reset, which the tooltip's link runs.
- * @type {string}
- */
-const useResetCommand = 'statumo.useCodexReset'
-
-/**
- * The commands that fetch each tool's usage now, which the refresh icon on the tooltip's title runs.
- * @type {{ claude: string, codex: string }}
- */
-const fetchUsageCommands = { claude: 'statumo.fetchClaudeUsage', codex: 'statumo.fetchCodexUsage' }
 
 /**
  * Build the tooltip section for the session's context.
@@ -79,7 +68,7 @@ function resetSection(resets, now) {
   /** The section's label, the reset that would be used next, and the link that uses it. */
   const label = sectionLabel('debug-restart', 'Usage Resets')
   const next = resets.credits?.[0] ?? null
-  const link = resets.availableCount > 0 ? commandLink(useResetCommand, 'Use reset') : null
+  const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 
   /** What the next reset resets, and when it expires. */
   const detail = next ? `Next: ${next.title}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
@@ -138,4 +127,4 @@ function footerSection(usage, now) {
   return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 }
 
-export { contextSection, fetchUsageCommands, footerSection, limitSection, planLabel, resetSection, useResetCommand }
+export { contextSection, footerSection, limitSection, planLabel, resetSection }

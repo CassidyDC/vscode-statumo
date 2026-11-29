@@ -199,20 +199,30 @@ const claudeArcGap = 0.75
 const claudeArcFraction = 0.3
 
 /**
- * Draw the Claude logo glyph, centered, with an arc around it at one frame of its turn while a session
- * works. The logo is the same size either way, so the item doesn't jump between them.
- * @param {number | null} frame - Which frame of the arc's turn to draw, or null for the logo alone.
- * @returns {string} The glyph's SVG.
+ * Fit the Claude logo inside the arc's gap, centered on the grid, so the arc turns around it.
+ * @returns {string} The logo's path data, in the 16-unit grid.
  */
-function claudeSvg(frame) {
+function fitClaudeLogo() {
   /** The logo's outline, the circle around it, and how much to scale it by to fit inside the arc's gap. */
   const logo = absolutePath(claudeLogo)
   const bounds = boundingCircle(outlinePoints(logo))
   const k = (claudeArcOuter - claudeArcThickness - claudeArcGap) / bounds.radius
+  return fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
+}
 
-  /** The arc at this frame, when there is one, then the logo, centered on its circle. */
+/**
+ * Draw the Claude logo glyph, centered, with an arc around it at one frame of its turn while a session
+ * works. The logo is the same size either way, so the item doesn't jump between them.
+ * @param {number | null} frame - Which frame of the arc's turn to draw, or null for the logo alone.
+ * @param {string} logo - The logo's path data, fitted inside the arc by `fitClaudeLogo`.
+ * @returns {string} The glyph's SVG.
+ */
+function claudeSvg(frame, logo) {
+  /** The arc at this frame, when there is one. */
   const arc = frame === null ? '' : arcSegment(claudeArcOuter, claudeArcOuter - claudeArcThickness, frame / claudeIconIds.working.length, claudeArcFraction)
-  const d = arc + fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
+
+  /** The arc, then the logo. */
+  const d = arc + logo
   return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
 }
 
@@ -423,6 +433,9 @@ function symbolSvg(symbol) {
  * @returns {Glyph[]} The glyphs.
  */
 function collectGlyphs() {
+  /** The Claude logo, fitted once for every Claude glyph. */
+  const logo = fitClaudeLogo()
+
   return [
     ...ringKinds.flatMap(({ kind, symbol, description }, kindIndex) => ringSteps.map((step, stepIndex) => ({
       id: ringIconId(kind, step),
@@ -436,12 +449,12 @@ function collectGlyphs() {
       codePoint: symbolCodePointBase + kindIndex,
       svg: Buffer.from(symbolSvg(symbol)),
     })),
-    { id: claudeIconIds.idle, description: 'Claude logo', codePoint: claudeCodePointBase, svg: Buffer.from(claudeSvg(null)) },
+    { id: claudeIconIds.idle, description: 'Claude logo', codePoint: claudeCodePointBase, svg: Buffer.from(claudeSvg(null, logo)) },
     ...claudeIconIds.working.map((id, frame) => ({
       id,
       description: `Claude logo with its working arc at frame ${frame + 1}`,
       codePoint: claudeCodePointBase + 1 + frame,
-      svg: Buffer.from(claudeSvg(frame)),
+      svg: Buffer.from(claudeSvg(frame, logo)),
     })),
   ]
 }

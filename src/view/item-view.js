@@ -3,6 +3,7 @@
  * @file Build what a tool's status bar item shows: its text, tooltip, warning level, and screen reader label.
  */
 
+import { fetchUsageCommandIds } from '../commands.js'
 import { getToolLevel } from '../usage/levels.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
@@ -61,7 +62,7 @@ function toolMarks(tool, activity) {
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
  * and its tooltip has the full breakdown.
- * @param {{ label: string, name: string, icons?: { idle: string, working: string[] }, refreshCommand?: string }} tool - The tool's short and full names, its logo icons when it has them, and the command its tooltip's refresh icon runs.
+ * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string[] } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
@@ -88,7 +89,7 @@ function buildItemView(tool, usage, settings, now) {
   return {
     text: frames[0],
     frames: frames.length > 1 ? frames : null,
-    tooltip: buildTooltip(tool.name, usage, settings, now, tool.refreshCommand ?? null),
+    tooltip: buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null),
     level: getToolLevel(usage.limits, settings, now),
     label: `${tool.name} ${parts.join(', ')}`,
   }

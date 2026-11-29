@@ -4,8 +4,8 @@
  */
 
 import * as vscode from 'vscode'
+import { hoverCommandIds } from '../commands.js'
 import { buildItemView } from './item-view.js'
-import { fetchUsageCommands, useResetCommand } from './tooltip/sections.js'
 
 /**
  * A tool's status bar item.
@@ -16,14 +16,14 @@ import { fetchUsageCommands, useResetCommand } from './tooltip/sections.js'
  */
 
 /**
- * Wrap tooltip Markdown so it renders the sanitized HTML of its progress bars, running only the usage reset and usage fetch commands.
+ * Wrap tooltip Markdown so it renders the sanitized HTML of its progress bars, running only the commands its links use.
  * @param {string} markdown - The tooltip's Markdown.
  * @returns {vscode.MarkdownString} The tooltip.
  */
 function toTooltip(markdown) {
   /** The tooltip. */
   const tooltip = new vscode.MarkdownString(markdown)
-  tooltip.isTrusted = { enabledCommands: [useResetCommand, ...Object.values(fetchUsageCommands)] }
+  tooltip.isTrusted = { enabledCommands: hoverCommandIds }
   tooltip.supportHtml = true
   return tooltip
 }
@@ -108,8 +108,8 @@ function createStatusItem(tool) {
   /**
    * Draw the tool's usage on the item, or hide it when there's nothing to show or it's turned off.
    *
-   * Only the parts that changed are assigned, since each assignment redraws the item and would
-   * rebuild an open tooltip.
+   * Only the parts that changed are assigned, since each assignment redraws the item. The tooltip is
+   * only assigned when its Markdown changes, so an open tooltip isn't rebuilt by a new frame of the logo.
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's usage.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @param {Date} now - The current time.

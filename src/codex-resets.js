@@ -27,13 +27,13 @@ const focusReadAgeMs = 60_000
 const detailReadAttempts = 3
 
 /**
- * Create the Codex live status poller and the command that uses a usage reset.
+ * Create the Codex live status poller, and the commands that read it now and use a usage reset.
  * @param {object} options - Where settings come from, and what to tell.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
  * @param {() => void} options.onChange - Called after each live read, to redraw the items.
  * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
- * @returns {{ latest: () => import('./providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, useReset: () => Promise<void>, dispose: () => void }} The poller and command.
+ * @returns {{ latest: () => import('./providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
  */
 function createCodexResets({ readSettings, isFocused, onChange, log }) {
   /**
@@ -158,7 +158,18 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
     await poller.read()
   }
 
-  return { latest: poller.latest, readIfOld, read: poller.read, useReset, dispose: poller.dispose }
+  /**
+   * Read the live status now, showing progress in the status bar and a warning when it fails.
+   * @returns {Promise<void>} Resolves once the read finishes or fails.
+   */
+  async function fetchNow() {
+    /** The status read, or null when it couldn't be read. */
+    const status = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Reading Codex usage' }, () => poller.read())
+
+    if (!status) void vscode.window.showWarningMessage('Couldn’t read Codex usage. See the Statumo output for details.')
+  }
+
+  return { latest: poller.latest, readIfOld, read: poller.read, fetchNow, useReset, dispose: poller.dispose }
 }
 
 export { createCodexResets }
