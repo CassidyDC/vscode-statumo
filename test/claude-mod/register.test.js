@@ -35,7 +35,7 @@ after(async () => {
 })
 
 /**
- * Create a fake mod runtime for one session, which writes files to disk and records their paths.
+ * Create a fake mod runtime for one session, which writes files to disk and records each path once written.
  * @param {object} session - The session the runtime reports.
  * @param {string | undefined} session.transcriptPath - The session's transcript path.
  * @param {string | null} session.id - The session's id.
@@ -76,15 +76,16 @@ function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {} }
     },
     fs: {
       /**
-       * Write a file, creating its folder, and record its path.
+       * Write a file, creating its folder, and record its path once it's written, so a test that waits
+       * for a write it didn't await, such as a heartbeat's, never reads the file half-written.
        * @param {string} filePath - The file.
        * @param {string} text - The file's text.
        * @returns {Promise<void>} Resolves once written.
        */
       write: async (filePath, text) => {
-        writes.push(filePath)
         await fs.mkdir(path.dirname(filePath), { recursive: true })
         await fs.writeFile(filePath, text)
+        writes.push(filePath)
       },
     },
   }
