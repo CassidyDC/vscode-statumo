@@ -61,7 +61,7 @@ function createCodexReader() {
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {Date} options.now - The current time.
    * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read.
-   * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs.
+   * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
    */
   async function readCodexUsage({ homeDirectory, folders, now, live = null }) {
     /** The recent logs, newest first, and their paths. */
@@ -71,7 +71,7 @@ function createCodexReader() {
     heads.retain(filePaths)
     scanner.retain(filePaths)
 
-    if (!logs.length) return null
+    if (!logs.length && !live?.limits && !live?.resets) return null
 
     /** The workspace's session, the scan with the newest limits, and the oldest modified time a log can have to hold limits worth showing. */
     let session = null
@@ -122,8 +122,8 @@ function createCodexReader() {
       limits: (isLiveNewer ? live.limits : limitsScan?.limits) ?? emptyLimits(),
       limitsUpdatedAt: (isLiveNewer ? live.readAt : limitsScan?.limitsAt) ?? null,
       plan: limitsScan?.plan ?? null,
-      // Only a ChatGPT sign-in reports a plan, so one stands in when the auth file doesn't say.
-      access: (await readAccess(homeDirectory)) ?? (limitsScan?.plan ? 'subscription' : null),
+      // Only a ChatGPT sign-in reports a plan or live limits, so either stands in when the auth file doesn't say.
+      access: (await readAccess(homeDirectory)) ?? (limitsScan?.plan || live?.limits ? 'subscription' : null),
       resets: live?.resets ?? null,
     }
   }

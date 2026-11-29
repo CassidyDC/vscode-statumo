@@ -330,3 +330,26 @@ test('Codex live: the reader prefers live limits read after the logs, and adds t
   assert.equal(withNewer.plan, 'Plus')
   assert.equal((await readCodexUsage({ homeDirectory, folders: [], now })).resets, null)
 })
+
+test('Codex live: the reader shows live limits and resets before Codex has written a log', async () => {
+  /** A Codex home folder with no session logs. */
+  const homeDirectory = path.join(root, 'codex-empty')
+
+  /** A live status at 64% with one reset. */
+  const live = await readLiveStatus(async () => ({
+    rateLimits: { primary: { usedPercent: 64, windowDurationMins: 300 } },
+    rateLimitResetCredits: { availableCount: 1, credits: [{ id: 'only', status: 'available' }] },
+  }), new Date())
+
+  await fs.mkdir(path.join(homeDirectory, 'sessions'), { recursive: true })
+
+  /** The reader under test, and its reading. */
+  const readCodexUsage = createCodexReader()
+  const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now: new Date(), live })
+
+  assert.equal(usage.session, null)
+  assert.equal(usage.limits.fiveHour.percentUsed, 64)
+  assert.equal(usage.resets.availableCount, 1)
+  assert.equal(usage.access, 'subscription')
+  assert.equal(await readCodexUsage({ homeDirectory, folders: [], now: new Date() }), null)
+})

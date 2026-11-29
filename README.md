@@ -26,7 +26,7 @@ Hover over an item for the full breakdown, with a progress bar for context and e
 - When a window's reset time passes with no newer reading, it shows 0%, and its hover section says when it reset, until the tool reports again. Use on another app, such as claude.ai or ChatGPT, counts against the same limits and shows up at the next reading. A window the tool hasn't reported yet shows just an empty ring.
 - An item turns the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
 
-A tool's item stays hidden until it has written any usage on this machine.
+A tool's item stays hidden until it has written any usage on this machine, or, for Codex, until the Codex app server reports the account's limits or usage resets.
 
 ## Requirements
 
