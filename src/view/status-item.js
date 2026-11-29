@@ -12,6 +12,7 @@ import { buildItemView } from './item-view.js'
  * @typedef {object} StatusItem
  * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, or hides the item when there's none.
  * @property {() => void} hide - Hides the item.
+ * @property {() => boolean} isAnimating - Whether the item is animating its logo while a session works.
  * @property {() => void} dispose - Removes the item.
  */
 
@@ -70,12 +71,12 @@ function createStatusItem(tool) {
   }
 
   /**
-   * Show the next frame of the logo's turning arc. Frames wait while another window has focus, since the
-   * refresh loop pauses there too and couldn't stop a session that went quiet.
+   * Show the next frame of the logo's animation. It goes on while another window has focus, since the
+   * refresh loop keeps reading while an item animates, and stops it once the session goes idle.
    * @returns {void}
    */
   function advanceFrame() {
-    if (!last.view?.frames || !vscode.window.state.focused) return
+    if (!last.view?.frames) return
 
     shown.frame = (shown.frame + 1) % last.view.frames.length
     showText(last.view.frames[shown.frame])
@@ -155,6 +156,12 @@ function createStatusItem(tool) {
   return {
     render,
     hide,
+
+    /**
+     * Whether the item is animating its logo.
+     * @returns {boolean} True while a session works.
+     */
+    isAnimating: () => shown.timer !== null,
 
     /**
      * Remove the item.

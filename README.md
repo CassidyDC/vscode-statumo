@@ -11,9 +11,9 @@ Each tool is one status bar item that starts with its logo, Claude's or Codex's,
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
 - **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude only gets this fourth ring once Claude Code reports a Fable limit for your account.
 
-The Claude logo shows whether the session the item follows is working: an arc turns around it during a turn, and it stands alone otherwise. The arc pauses while another window has focus. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The arc needs Usage 0.4.0 or later.
+The Claude logo shows whether the session the item follows is working: an arc turns around it during a turn, and it stands alone otherwise. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The arc needs Usage 0.4.0 or later.
 
-The Codex logo turns while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write. Like the arc, it pauses while another window has focus.
+The Codex logo turns while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write.
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
 
@@ -78,7 +78,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 ## Commands
 
-- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds while the window has focus, and whenever the window regains focus.
+- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds while the window has focus or a logo is animating, so an animation stops once its session goes idle, and whenever the window regains focus.
 - **Statumo: Fetch Claude Code Usage Now** has Claude Code fetch your account's usage right away, which updates every limit, including the weekly Fable limit. The refresh icon at the right of the Claude hover's title runs it too.
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.

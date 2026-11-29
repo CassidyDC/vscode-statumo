@@ -11,10 +11,11 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
  * Build a loop over one fake tool whose reads wait until released.
  * @param {object} [options] - How the fake tool behaves.
  * @param {() => boolean} [options.isFocused] - Whether the window has focus.
+ * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
  * @param {() => Promise<object | null>} [options.read] - Reads the tool's usage.
  * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and counters of what it did.
  */
-function fakeLoop({ isFocused = () => true, read } = {}) {
+function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = {}) {
   /** How many reads and renders ran, and the warnings logged. */
   const reads = [0]
   const renders = [0]
@@ -50,6 +51,7 @@ function fakeLoop({ isFocused = () => true, read } = {}) {
      * @returns {void}
      */
     hide: () => {},
+    isAnimating,
   }
 
   /** The loop under test. */
@@ -151,6 +153,41 @@ test('skips timer passes while the window is unfocused', async t => {
   assert.equal(reads[0], 0)
 
   isFocused = true
+  mock.timers.tick(refreshIntervalMs)
+  await Promise.resolve()
+  loop.dispose()
+
+  assert.equal(reads[0], 1)
+})
+
+test('keeps timer passes going without focus while an item animates', async t => {
+  t.after(() => mock.timers.reset())
+  mock.timers.enable({ apis: ['setInterval'] })
+
+  /** Whether the item animates. */
+  let isAnimating = true
+
+  /** An unfocused loop whose item animates until the test stops it. */
+  const { loop, reads } = fakeLoop({
+    /**
+     * Whether the window has focus.
+     * @returns {boolean} Never.
+     */
+    isFocused: () => false,
+
+    /**
+     * Whether the item animates.
+     * @returns {boolean} What the test sets.
+     */
+    isAnimating: () => isAnimating,
+  })
+
+  mock.timers.tick(refreshIntervalMs)
+  await Promise.resolve()
+
+  assert.equal(reads[0], 1)
+
+  isAnimating = false
   mock.timers.tick(refreshIntervalMs)
   await Promise.resolve()
   loop.dispose()

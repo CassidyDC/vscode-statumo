@@ -26,7 +26,7 @@ const refreshIntervalMs = 3000
  * @param {Map<string, import('./view/status-item.js').StatusItem>} options.items - Each tool's item, by tool id.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
- * @param {() => boolean} options.isFocused - Whether the window has focus; timer passes are skipped without it.
+ * @param {() => boolean} options.isFocused - Whether the window has focus; timer passes are skipped without it, unless an item is animating.
  * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
  * @returns {RefreshLoop} The loop.
  */
@@ -94,9 +94,15 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
     }
   }
 
-  /** The refresh timer, which skips passes while another window has focus. */
+  /**
+   * Whether any item is animating its logo, which needs passes to go on so it stops once the session goes idle.
+   * @returns {boolean} True while an item animates.
+   */
+  const isAnimating = () => [...items.values()].some(item => item.isAnimating?.())
+
+  /** The refresh timer, which skips passes while another window has focus, unless an item is animating. */
   const timer = setInterval(() => {
-    if (isFocused()) void refresh()
+    if (isFocused() || isAnimating()) void refresh()
   }, refreshIntervalMs)
 
   return {
