@@ -20,11 +20,6 @@ const gap = ' '
  */
 const workingStaleMs = 3 * 60_000
 
-/**
- * The icon after the tool's name for a working or idle session.
- * @type {Record<'working' | 'idle', string>}
- */
-const activityIcons = { working: '$(loading~spin)', idle: '$(coffee)' }
 
 /**
  * Tell whether the session is working or idle, counting a working session gone quiet as idle.
@@ -42,9 +37,20 @@ function getActivity(session, now) {
 }
 
 /**
+ * The part that starts a tool's item: its logo when it has one, spinning while a session works, or else its name.
+ * @param {{ label: string, icons?: { idle: string, working: string } }} tool - The tool's short name and logo icons.
+ * @param {'working' | 'idle' | null} activity - Whether the session is working or idle.
+ * @returns {string} The part's text.
+ */
+function toolMark(tool, activity) {
+  if (!tool.icons) return tool.label
+  return activity === 'working' ? `$(${tool.icons.working}~spin)` : `$(${tool.icons.idle})`
+}
+
+/**
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
- * @property {string} text - The item's text: the tool's name and, when reported, its working or idle icon, then context and each window.
+ * @property {string} text - The item's text: the tool's logo, spinning while a session works, or else its name, then context and each window.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
  * @property {string} label - The screen reader label.
@@ -53,7 +59,7 @@ function getActivity(session, now) {
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
  * and its tooltip has the full breakdown.
- * @param {{ label: string, name: string }} tool - The tool's short and full names.
+ * @param {{ label: string, name: string, icons?: { idle: string, working: string } }} tool - The tool's short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
@@ -74,7 +80,7 @@ function buildItemView(tool, usage, settings, now) {
   ]
 
   return {
-    text: [tool.label, ...(activity ? [activityIcons[activity]] : []), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
+    text: [toolMark(tool, activity), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
     tooltip: buildTooltip(tool.name, usage, settings, now),
     level: getToolLevel(usage.limits, settings, now),
     label: `${tool.name} ${parts.join(', ')}`,

@@ -3,7 +3,7 @@
  * @file Draw each ring kind at each step as an SVG glyph, with the symbol that marks its kind inside.
  */
 
-import { ringIconId, ringKinds, ringSteps, symbolIconId } from '../../src/view/rings.js'
+import { claudeIconIds, ringIconId, ringKinds, ringSteps, symbolIconId } from '../../src/view/rings.js'
 import { annulus, arcBand, bar, polygon, roundedRect, strokedFigure } from './shapes.js'
 
 /**
@@ -93,6 +93,134 @@ const symbols = {
   })),
   diamond: diamondSymbol(),
 }
+
+/**
+ * The Claude logo, as the Claude Code extension's `claude-logo.svg` draws it on a 24-unit grid.
+ * @type {string}
+ */
+const claudeLogo = 'M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z'
+
+/**
+ * Rewrite path data that may use relative and shorthand line commands as absolute `M`, `L`, `A`, and `Z`
+ * commands, which the other path helpers read.
+ * @param {string} d - The path data, made of `M`, `L`, `H`, `V`, `A`, and `Z` commands in either case.
+ * @returns {string} The absolute path data.
+ */
+function absolutePath(d) {
+  /** The path's commands and the numbers after each, with an arc's one-digit flags split apart. */
+  const tokens = [...d.matchAll(/([MLHVAZmlhvaz])([^MLHVAZmlhvaz]*)/g)]
+
+  /** The output, the current point, and where the current subpath started. */
+  const out = []
+  let [x, y] = [0, 0]
+  let [startX, startY] = [0, 0]
+
+  for (const [, command, args] of tokens) {
+    /** Whether the command is relative, its absolute letter, and its numbers. */
+    const isRelative = command === command.toLowerCase()
+    const letter = command.toUpperCase()
+    const values = letter === 'A' ? arcNumbers(args) : (args.match(/-?(?:\d+\.?\d*|\.\d+)/g) ?? []).map(Number)
+
+    if (letter === 'Z') {
+      out.push('Z')
+      x = startX
+      y = startY
+
+      continue
+    }
+
+    /** How many numbers each repeat of the command takes. */
+    const size = { M: 2, L: 2, H: 1, V: 1, A: 7 }[letter]
+
+    for (let index = 0; index < values.length; index += size) {
+      /** This repeat's numbers. */
+      const group = values.slice(index, index + size)
+
+      if (letter === 'H') x = isRelative ? x + group[0] : group[0]
+      else if (letter === 'V') y = isRelative ? y + group[0] : group[0]
+      else {
+        /** The repeat's end point. */
+        const [endX, endY] = group.slice(-2)
+        x = isRelative ? x + endX : endX
+        y = isRelative ? y + endY : endY
+      }
+
+      /** Whether this repeat starts a subpath; a move's later pairs are lines. */
+      const isMove = letter === 'M' && index === 0
+
+      if (isMove) [startX, startY] = [x, y]
+
+      out.push(letter === 'A' ? `A${[...group.slice(0, 5), x, y].join(' ')}` : `${isMove ? 'M' : 'L'}${x} ${y}`)
+    }
+  }
+
+  return out.join('')
+}
+
+/**
+ * Read an arc command's numbers, whose large-arc and sweep flags may be single digits run together, as in `0 01-.104-.729`.
+ * @param {string} args - The command's numbers as written.
+ * @returns {number[]} The numbers, seven per arc.
+ */
+function arcNumbers(args) {
+  /** The numbers so far, and what's left to read. */
+  const values = []
+  let rest = args
+
+  while (rest.trim()) {
+    /** Where in its arc the next number falls; the fourth and fifth are flags. */
+    const position = values.length % 7
+
+    /** The next number. */
+    const match = position === 3 || position === 4 ? /^[\s,]*([01])/.exec(rest) : /^[\s,]*(-?(?:\d+\.?\d*|\.\d+))/.exec(rest)
+
+    if (!match) break
+
+    values.push(Number(match[1]))
+    rest = rest.slice(match[0].length)
+  }
+
+  return values
+}
+
+/**
+ * The outer radius and thickness of the arc that spins around the Claude logo while a session works,
+ * and the gap between it and the logo.
+ * @type {number}
+ */
+const claudeArcOuter = 8
+const claudeArcThickness = 1.1
+const claudeArcGap = 0.75
+
+/**
+ * How much of a turn the spinning arc covers.
+ * @type {number}
+ */
+const claudeArcFraction = 0.3
+
+/**
+ * Draw the Claude logo glyph, centered so it turns in place when it spins, with an arc around it while
+ * a session works. The logo is the same size either way, so the item doesn't jump between them.
+ * @param {boolean} isWorking - Whether to draw the arc.
+ * @returns {string} The glyph's SVG.
+ */
+function claudeSvg(isWorking) {
+  /** The logo's outline, the circle around it, and how much to scale it by to fit inside the arc's gap. */
+  const logo = absolutePath(claudeLogo)
+  const bounds = boundingCircle(outlinePoints(logo))
+  const k = (claudeArcOuter - claudeArcThickness - claudeArcGap) / bounds.radius
+
+  /** The arc, when the session works, then the logo, centered on its circle. */
+  const arc = isWorking ? arcBand(claudeArcOuter, claudeArcOuter - claudeArcThickness, claudeArcFraction) : ''
+  const d = arc + fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
+}
+
+/**
+ * The first code point of the Claude logo glyphs.
+ * @type {number}
+ */
+const claudeCodePointBase = 0xe190
 
 /**
  * Outline one ring without its symbol: a thin track and the filled arc over it.
@@ -291,7 +419,7 @@ function symbolSvg(symbol) {
 }
 
 /**
- * Every glyph in the font: each ring kind at each step, then each kind's symbol alone for the hover.
+ * Every glyph in the font: each ring kind at each step, each kind's symbol alone for the hover, then the Claude logo, still and working.
  * @returns {Glyph[]} The glyphs.
  */
 function collectGlyphs() {
@@ -308,6 +436,8 @@ function collectGlyphs() {
       codePoint: symbolCodePointBase + kindIndex,
       svg: Buffer.from(symbolSvg(symbol)),
     })),
+    { id: claudeIconIds.idle, description: 'Claude logo', codePoint: claudeCodePointBase, svg: Buffer.from(claudeSvg(false)) },
+    { id: claudeIconIds.working, description: 'Claude logo with a spinning arc', codePoint: claudeCodePointBase + 1, svg: Buffer.from(claudeSvg(true)) },
   ]
 }
 

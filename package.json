@@ -686,6 +686,20 @@
           "fontPath": "./images/statumo-icons.woff",
           "fontCharacter": "\\E183"
         }
+      },
+      "statumo-claude": {
+        "description": "Claude logo",
+        "default": {
+          "fontPath": "./images/statumo-icons.woff",
+          "fontCharacter": "\\E190"
+        }
+      },
+      "statumo-claude-working": {
+        "description": "Claude logo with a spinning arc",
+        "default": {
+          "fontPath": "./images/statumo-icons.woff",
+          "fontCharacter": "\\E191"
+        }
       }
     },
     "configuration": {

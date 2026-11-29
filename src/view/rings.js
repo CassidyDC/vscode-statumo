@@ -76,4 +76,9 @@ function symbolIconId(kind) {
   return `statumo-${ringKinds.find(ring => ring.kind === kind).name}-symbol`
 }
 
-export { ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }
+/**
+ * The icon ids of the Claude logo that starts the Claude Code item: still while idle, and with an arc while working, which spins.
+ * @type {{ idle: string, working: string }}
+ */
+const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
+export { claudeIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }
