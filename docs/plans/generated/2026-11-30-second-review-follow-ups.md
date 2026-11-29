@@ -4,7 +4,9 @@
 
 The first review's 13 steps and the context idle cut-off are on the `review-follow-ups` branch. A second review of the workspace found no serious correctness bugs. It did find three small bugs, gaps in unit test coverage for the code that talks to VS Code, some cleanup, and two feature ideas.
 
-This plan lists that work in the recommended order. Phase 1 can ship as one commit. Each later item is its own commit.
+This plan lists that work in the recommended order. Phase 1 can ship as one commit, and then the branch is merged. Each later item is its own commit, on a new branch.
+
+A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch.
 
 Every commit follows `AGENTS.md`:
 
@@ -50,7 +52,7 @@ Export only what other modules use:
 
 | File | Remove from `export` | Notes |
 | --- | --- | --- |
-| [scripts/icons/shapes.js](../../../scripts/icons/shapes.js) | `rect` | If nothing in the file uses it, delete the function too. |
+| [scripts/icons/shapes.js](../../../scripts/icons/shapes.js) | `rect` | Nothing uses it, inside the file or out, so delete the function too. |
 | [scripts/terminal-progress.js](../../../scripts/terminal-progress.js) | `withTerminalProgress` | Delete it, or use it in `build-icons.js` and keep it. |
 | [src/providers/codex/live.js](../../../src/providers/codex/live.js) | `toLiveLimits`, `toResetCredits` | Used only inside the file. |
 | [src/usage/levels.js](../../../src/usage/levels.js) | `percentLeft` | Used only inside the file. |
@@ -63,6 +65,15 @@ Before removing each export, check it with `git grep -w <name> -- src scripts te
 **Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, and trim unused exports`
 
 **Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it.
+
+### 4a. Merge the branch
+
+`review-follow-ups` holds 16 commits from the first review, plus this plan and phase 1. None are pushed.
+
+1. With the user's go-ahead, push the branch and open a pull request against `main`.
+2. Watch the first CI run (step 7), and fix what it shows on the branch.
+3. Merge once CI passes.
+4. Start phases 2–4 on new branches from `main`.
 
 ---
 
@@ -86,8 +97,12 @@ These modules import `vscode`, so only the extension host smoke test reaches the
   - `workspace.getConfiguration`;
   - `extensions.getExtension`;
   - `ThemeColor`, `MarkdownString`, `StatusBarAlignment` and `ProgressLocation`.
-- Each fake records its calls, and each dialog answers from a queue the test sets.
-- Swap it in for `vscode` with `node:test`'s `mock.module`. First check whether the Node version in CI (22) needs `--experimental-test-module-mocks`; if it does, add the flag to the `test` script.
+- Each fake records its calls, and each dialog answers from a queue the test sets. Export a `reset()` that clears both between tests.
+- Map the `vscode` import to the fake with a resolve hook. `node:test`'s `mock.module` doesn't work here: `vscode` isn't installed outside VS Code, so it fails with `ERR_MODULE_NOT_FOUND` even with `--experimental-test-module-mocks`. A hook registered with `registerHooks` from `node:module` does work (tested on Node 26 with `src/settings.js`):
+  - Add `test/support/vscode-hooks.js`, which calls `registerHooks` with a `resolve` hook that answers `vscode` with the fake's URL and passes every other specifier on.
+  - Change the `test` script to `node --import ./test/support/vscode-hooks.js --test "test/**/*.test.js"`.
+  - `registerHooks` needs Node 22.15 or later. Pin `node-version: 22.15` or later in [.github/workflows/ci.yml](../../../.github/workflows/ci.yml).
+- Existing tests that never import `vscode` don't change.
 
 **Tests to add.**
 
@@ -119,7 +134,11 @@ In [test-host/suite.js](../../../test-host/suite.js), add three checks:
 - Run `statumo.expandItem` with `'codex'`, and check that the state is cleared.
 - Run `statumo.showCollapsedItems` after hiding both tools, and check that both are cleared.
 
-Stub `showInformationMessage` to answer `undefined`, as the test does for `showWarningMessage`. Read the state through a test-only command, or from the user data folder's `state.vscdb` after the run. Prefer the command if it can be kept out of `contributes.commands`.
+Stub `showInformationMessage` to answer `undefined`, as the test does for `showWarningMessage`.
+
+To read the state, have `activate` in [src/extension.js](../../../src/extension.js) return a small test API, `{ collapsedUntil }`, only when `context.extensionMode === vscode.ExtensionMode.Test`. In any other mode it returns `undefined`, so other extensions see nothing. The suite reads the API from `extension.exports`.
+
+Don't use a test-only command: every id in `commandIds` must be contributed in `package.json`, which [test/commands.test.js](../../../test/commands.test.js) checks. Don't read VS Code's `state.vscdb` database either, since its format isn't public.
 
 **Commit message:** `Check hiding and showing usage in the extension host smoke test`
 
@@ -131,27 +150,31 @@ Push the branch and watch the first run of [.github/workflows/ci.yml](../../../.
 
 ## Phase 3: Structure and packaging
 
-### 8. Group the VS Code glue in one folder
+### 8. Group the VS Code glue in one folder (optional)
 
-Move the modules that depend on VS Code, or exist only to connect pure code to it, into `src/host/`:
+Moving `src/settings.js` costs more than it gains. About ten JSDoc type references point at it, such as `import('../settings.js').Settings`. Lint checks only their syntax, not whether the path exists, so a missed one would break silently. Leave `settings.js`, `src/extension.js` (which `package.json`'s `main` points at) and `src/commands.js` where they are.
+
+If the top level still feels crowded, move only these into `src/host/`:
 
 - `src/claude-cli.js`
 - `src/claude-usage.js`
 - `src/codex-resets.js`
 - `src/collapsed-items.js`
-- `src/settings.js`
-- `src/mod/prompt.js`, as `src/host/mod-prompt.js`. Move `src/mod/plan.js` to `src/providers/claude/mod-plan.js`, and delete the empty `src/mod/`.
 
-Leave `src/extension.js` where it is, since `package.json`'s `main` points at it, and `src/commands.js`, which pure view code imports. Update imports and the tests' import paths. Behavior doesn't change, so there's no changelog entry.
+Update their imports, the tests' import paths, and every JSDoc `import('…')` path that names them. Before committing, run `git grep -n "import('" -- src test` and check each remaining path resolves. Keep `src/mod/` as it is. Behavior doesn't change, so there's no changelog entry.
 
-**Commit message:** `Move the VS Code glue into src/host/`
+**Commit message:** `Move the VS Code glue for each tool into src/host/`
 
 ### 9. Add `repository` and `bugs` to `package.json`
 
 - Add `repository` (`{ "type": "git", "url": "https://github.com/CassidyDC/vscode-statumo.git" }`), `bugs` and `homepage`.
 - Remove `--allow-missing-repository` from the `package` and `install:local` scripts.
-- Keep `--no-rewrite-relative-links`.
-- Run `npm run package` and confirm the README's images still load in the packaged extension's details page.
+- Decide whether to keep `--no-rewrite-relative-links`. It leaves the README's screenshots as relative paths:
+  - VS Code's extension page for an installed extension shows them, since they're read from the package;
+  - the Marketplace's web page can't resolve them, so they show as broken images.
+
+  With `repository` set, dropping the flag makes `vsce` rewrite them to GitHub URLs, as long as the images are on `main`. Recommended: drop the flag before the first Marketplace release.
+- Run `npm run package`, then check the README's images in VS Code's extension page and in the packaged `extension/README.md`.
 
 **Commit message:** `Name the repository in the extension manifest`
 
