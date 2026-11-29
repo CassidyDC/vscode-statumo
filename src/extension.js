@@ -100,7 +100,7 @@ function activate(context) {
     try {
       /** How many files were deleted. */
       const deleted = await pruneClaudeSessions({
-        configDirectory: readSettings().claudeDirectory,
+        configDirectory: readSettings().claudeProfile.configDirectory,
         maxAgeMs: sessionFileMaxAgeMs,
         now: new Date(),
       })

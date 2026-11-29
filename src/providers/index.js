@@ -61,7 +61,7 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
       read: (settings, folders, now) => readClaudeUsage({
-        configDirectory: settings.claudeDirectory,
+        ...settings.claudeProfile,
         folders,
 
         /**

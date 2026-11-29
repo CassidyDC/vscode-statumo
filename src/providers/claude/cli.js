@@ -158,4 +158,22 @@ async function fetchClaudeUsage(cli, env) {
   await runFile(cli, args, env, { cwd: os.tmpdir(), timeoutMs: usageTimeoutMs })
 }
 
-export { fetchClaudeUsage, findClaudeCli, parseLastJsonLine, runClaudeJson }
+/**
+ * The environment to run Claude Code in: a copy of a base environment with `CLAUDE_CONFIG_DIR` set to
+ * the profile's folder when Claude Code finds it through the variable, and removed otherwise, so an
+ * inherited value can't point Claude Code at another profile than the one Statumo reads.
+ * @param {import('./profile.js').ClaudeProfile} profile - The Claude profile.
+ * @param {NodeJS.ProcessEnv} [baseEnv] - The environment to copy.
+ * @returns {NodeJS.ProcessEnv} The environment.
+ */
+function claudeEnv({ configDirectory, usesConfigDirVariable }, baseEnv = process.env) {
+  /** The copy. */
+  const env = { ...baseEnv }
+
+  if (usesConfigDirVariable) env.CLAUDE_CONFIG_DIR = configDirectory
+  else delete env.CLAUDE_CONFIG_DIR
+
+  return env
+}
+
+export { claudeEnv, fetchClaudeUsage, findClaudeCli, parseLastJsonLine, runClaudeJson }

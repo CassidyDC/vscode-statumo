@@ -32,15 +32,14 @@ const noAccount = Object.freeze({ plan: null, access: null, usage: null })
 /**
  * Find Claude Code's global config file, which records the signed-in account.
  *
- * Claude Code keeps it in the home folder beside the default `~/.claude` config
- * folder, and inside the config folder when `CLAUDE_CONFIG_DIR` moves it.
+ * Claude Code keeps it inside the config folder when `CLAUDE_CONFIG_DIR` names the folder, even
+ * when it names `~/.claude`, and in the home folder otherwise.
  * @param {string} configDirectory - The Claude config folder.
+ * @param {boolean} usesConfigDirVariable - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`.
  * @returns {string} The config file's path.
  */
-function globalConfigPath(configDirectory) {
-  /** Whether the config folder is the default one. */
-  const isDefault = path.resolve(configDirectory) === path.join(os.homedir(), '.claude')
-  return path.join(isDefault ? os.homedir() : configDirectory, '.claude.json')
+function globalConfigPath(configDirectory, usesConfigDirVariable) {
+  return path.join(usesConfigDirVariable ? configDirectory : os.homedir(), '.claude.json')
 }
 
 /**
@@ -157,7 +156,7 @@ function toAccount(data) {
 
 /**
  * Create a reader of the signed-in account, reusing the last reading while the config file is unchanged.
- * @returns {(configDirectory: string) => Promise<ClaudeAccount>} Reads the account for a Claude config folder.
+ * @returns {(configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>} Reads the account for a Claude config folder.
  */
 function createAccountReader() {
   /** The config file's reader. */
@@ -166,13 +165,14 @@ function createAccountReader() {
   /**
    * Read the signed-in account's plan, how it signs in, and its cached rate limits.
    * @param {string} configDirectory - The Claude config folder.
+   * @param {boolean} usesConfigDirVariable - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`.
    * @returns {Promise<ClaudeAccount>} The account's plan, access, and cached rate limits, each null when it isn't recorded.
    */
-  async function readAccount(configDirectory) {
-    return (await reader.read(globalConfigPath(configDirectory)))?.value ?? noAccount
+  async function readAccount(configDirectory, usesConfigDirVariable) {
+    return (await reader.read(globalConfigPath(configDirectory, usesConfigDirVariable)))?.value ?? noAccount
   }
 
   return readAccount
 }
 
-export { createAccountReader }
+export { createAccountReader, globalConfigPath }

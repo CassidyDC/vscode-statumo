@@ -69,7 +69,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.showTimeUntilReset` | `false` | Add how long until each limit resets after its reset time in the hover, such as `(4h 30m)`. |
 | `statumo.claude.enabled` | `true` | Show the Claude Code item. |
-| `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. |
+| `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. Naming `~/.claude` uses it even when `CLAUDE_CONFIG_DIR` points elsewhere. Statumo reads this folder and runs Claude Code with it. |
 | `statumo.claude.usageRefreshMinutes` | `15` | How often Statumo has Claude Code fetch your usage again, so the Fable limit stays current. Runs only after Claude Code has been used since the last fetch, at most every 5 minutes. `0` turns it off. |
 | `statumo.claude.clickCommand` | `claude-vscode.focus` | The command a click on the Claude Code item runs. |
 | `statumo.codex.enabled` | `true` | Show the Codex item. |

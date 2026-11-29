@@ -881,7 +881,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "The Claude Code config folder the Usage mod writes to. Leave empty to use `CLAUDE_CONFIG_DIR`, or `~/.claude` when that isn't set."
+          "markdownDescription": "The Claude Code config folder the Usage mod writes to. Leave empty to use `CLAUDE_CONFIG_DIR`, or `~/.claude` when that isn't set. Naming `~/.claude` here uses it even when `CLAUDE_CONFIG_DIR` points elsewhere, and Statumo runs Claude Code without that variable."
         },
         "statumo.claude.usageRefreshMinutes": {
           "type": "number",

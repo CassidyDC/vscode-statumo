@@ -3,6 +3,8 @@
  * @file Combine the Usage mod's session and limits files with the session's transcript title, the signed-in account, and Claude Code's cached usage.
  */
 
+import os from 'node:os'
+import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
 import { hasLimits } from '../../usage/model.js'
 import { createAccountReader } from './account.js'
@@ -58,6 +60,7 @@ function lastActiveAt(sessions, modLimits) {
  * What a Claude Code usage read looks at, and who it tells about the usage cache.
  * @typedef {object} ClaudeReadOptions
  * @property {string} configDirectory - The Claude config folder.
+ * @property {boolean} [usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
  * @property {readonly string[]} folders - The workspace folders' paths.
  * @property {(state: import('./usage-fetch.js').CacheState) => void} [onCache] - Told how old the usage cache is and when Claude Code was last used.
  */
@@ -77,16 +80,17 @@ function createClaudeReader() {
    * Read Claude Code's usage for a workspace.
    * @param {object} options - Where to read and what to match.
    * @param {string} options.configDirectory - The Claude config folder.
+   * @param {boolean} [options.usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {(state: import('./usage-fetch.js').CacheState) => void} [options.onCache] - Told how old the usage cache is and when Claude Code was last used.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when neither the mod nor Claude Code's usage cache has anything.
    */
-  async function readClaudeUsage({ configDirectory, folders, onCache }) {
+  async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, onCache }) {
     /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits. */
     const [sessions, modLimits, account] = await Promise.all([
       readSessions(configDirectory),
       readLimits(configDirectory),
-      readAccount(configDirectory),
+      readAccount(configDirectory, usesConfigDirVariable),
     ])
 
     onCache?.({ cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access })
