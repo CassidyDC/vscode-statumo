@@ -35,9 +35,10 @@ const priorityStep = 0.00001
  * Create the tools Statumo shows, left to right, each with its own reader and caches.
  * @param {object} [options] - Where outside readings come from.
  * @param {() => import('./codex/live.js').LiveStatus | null} [options.getCodexLive] - Gives the Codex app server's latest status.
+ * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date) => void} [options.onClaudeCache] - Told how old Claude Code's usage cache is after each Claude read.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = () => null } = {}) {
+function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -53,9 +54,20 @@ function createTools({ getCodexLive = () => null } = {}) {
        * Read Claude Code's usage.
        * @param {import('../settings.js').Settings} settings - The current settings.
        * @param {readonly string[]} folders - The workspace folders' paths.
+       * @param {Date} now - The current time.
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
-      read: (settings, folders) => readClaudeUsage({ configDirectory: settings.claudeDirectory, folders }),
+      read: (settings, folders, now) => readClaudeUsage({
+        configDirectory: settings.claudeDirectory,
+        folders,
+
+        /**
+         * Pass on how old the usage cache is.
+         * @param {import('./claude/usage-fetch.js').CacheState} state - What the reader saw.
+         * @returns {void}
+         */
+        onCache: state => onClaudeCache(state, settings, now),
+      }),
     },
     {
       id: 'codex',

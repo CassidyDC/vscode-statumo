@@ -43,8 +43,28 @@ function pickLimits(modLimits, cached) {
 }
 
 /**
+ * Find when Claude Code was last used: the newer of the newest session file and the mod's limits file.
+ * @param {import('./sessions.js').ClaudeSession[]} sessions - Every session, newest first.
+ * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
+ * @returns {Date | null} When Claude Code was last used, or null when there's no sign of use.
+ */
+function lastActiveAt(sessions, modLimits) {
+  /** When each source last changed. */
+  const times = [sessions[0]?.updatedAt, modLimits?.updatedAt].filter(Boolean)
+  return times.length ? new Date(Math.max(...times.map(time => time.getTime()))) : null
+}
+
+/**
+ * What a Claude Code usage read looks at, and who it tells about the usage cache.
+ * @typedef {object} ClaudeReadOptions
+ * @property {string} configDirectory - The Claude config folder.
+ * @property {readonly string[]} folders - The workspace folders' paths.
+ * @property {(state: import('./usage-fetch.js').CacheState) => void} [onCache] - Told how old the usage cache is and when Claude Code was last used.
+ */
+
+/**
  * Create a Claude Code usage reader, which keeps what it has read of each file between calls.
- * @returns {(options: { configDirectory: string, folders: readonly string[] }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
+ * @returns {(options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
 function createClaudeReader() {
   /** The session, limits, title, and account readers. */
@@ -58,15 +78,18 @@ function createClaudeReader() {
    * @param {object} options - Where to read and what to match.
    * @param {string} options.configDirectory - The Claude config folder.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
+   * @param {(state: import('./usage-fetch.js').CacheState) => void} [options.onCache] - Told how old the usage cache is and when Claude Code was last used.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when neither the mod nor Claude Code's usage cache has anything.
    */
-  async function readClaudeUsage({ configDirectory, folders }) {
+  async function readClaudeUsage({ configDirectory, folders, onCache }) {
     /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits. */
     const [sessions, modLimits, account] = await Promise.all([
       readSessions(configDirectory),
       readLimits(configDirectory),
       readAccount(configDirectory),
     ])
+
+    onCache?.({ cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access })
 
     if (!sessions.length && !modLimits && !account.usage) return null
 

@@ -733,6 +733,12 @@
           "scope": "machine",
           "markdownDescription": "The Claude Code config folder the Usage mod writes to. Leave empty to use `CLAUDE_CONFIG_DIR`, or `~/.claude` when that isn't set."
         },
+        "statumo.claude.usageRefreshMinutes": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "markdownDescription": "How often, in minutes, Statumo has Claude Code fetch your account's usage again by running `/usage` in the background, so the weekly Fable limit stays current. It only runs once Claude Code has been used since the last fetch, and never more than every 5 minutes. Set to `0` to turn it off."
+        },
         "statumo.claude.clickCommand": {
           "type": "string",
           "default": "claude-vscode.focus",

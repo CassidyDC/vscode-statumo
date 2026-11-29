@@ -5,10 +5,12 @@
 
 import * as vscode from 'vscode'
 import { createCodexResets } from './codex-resets.js'
+import { fetchClaudeUsage, findClaudeCli } from './mod/cli.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
+import { createUsageFetcher, fetchIntervalMs } from './providers/claude/usage-fetch.js'
 import { startRefreshLoop } from './refresh.js'
-import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
+import { claudeEnv, claudeExtensionId, installClaudeMod, offerClaudeMod } from './mod/prompt.js'
 import { readSettings } from './settings.js'
 import { createStatusItem } from './view/status-item.js'
 
@@ -51,8 +53,53 @@ function activate(context) {
     log,
   })
 
-  /** The tools, and each tool's item. */
-  const tools = createTools({ getCodexLive: codexResets.latest })
+  /** The fetcher that has Claude Code fetch its usage again once its cache is old. */
+  const fetchClaudeUsageIfDue = createUsageFetcher({
+    /**
+     * Find Claude Code's command line and have it fetch the usage.
+     * @returns {Promise<void>} Resolves once the usage is fetched.
+     */
+    fetch: async () => {
+      /** The environment to run Claude Code in, and its command line. */
+      const env = claudeEnv()
+      const cli = await findClaudeCli({ extensionPath: vscode.extensions.getExtension(claudeExtensionId)?.extensionPath, env })
+
+      if (!cli) throw new Error('Claude Code’s command line wasn’t found.')
+
+      await fetchClaudeUsage(cli, env)
+    },
+
+    /**
+     * Redraw the items with the fresh usage.
+     * @returns {void}
+     */
+    onFetched: () => void loop.refresh(),
+
+    /**
+     * Log a failed fetch.
+     * @param {string} message - The failure's message.
+     * @returns {void}
+     */
+    warn: message => log.warn(message),
+  })
+
+  /** The tools. */
+  const tools = createTools({
+    getCodexLive: codexResets.latest,
+
+    /**
+     * Have Claude Code fetch its usage when this window has focus and the cache is due for a fetch.
+     * @param {import('./providers/claude/usage-fetch.js').CacheState} state - What the Claude reader saw.
+     * @param {import('./settings.js').Settings} settings - The current settings.
+     * @param {Date} now - The current time.
+     * @returns {void}
+     */
+    onClaudeCache: (state, settings, now) => {
+      if (vscode.window.state.focused) fetchClaudeUsageIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes))
+    },
+  })
+
+  /** Each tool's item. */
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
 
   /** The refresh loop. */

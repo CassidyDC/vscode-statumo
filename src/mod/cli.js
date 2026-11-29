@@ -5,6 +5,7 @@
 
 import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 /**
@@ -12,6 +13,12 @@ import path from 'node:path'
  * @type {number}
  */
 const commandTimeoutMs = 120_000
+
+/**
+ * How long a usage fetch may run before it's stopped, in milliseconds.
+ * @type {number}
+ */
+const usageTimeoutMs = 60_000
 
 /**
  * The result of one Claude Code command.
@@ -25,12 +32,15 @@ const commandTimeoutMs = 120_000
  * @param {string} file - The program.
  * @param {string[]} args - Its arguments.
  * @param {NodeJS.ProcessEnv} env - Its environment.
+ * @param {object} [options] - How to run it.
+ * @param {string} [options.cwd] - The folder to run it in.
+ * @param {number} [options.timeoutMs] - How long it may run.
  * @returns {Promise<CliResult>} Its output.
  * @throws {Error} When it can't start, times out, or exits with an error, with the reason Claude Code gave when it gave one.
  */
-function runFile(file, args, env) {
+function runFile(file, args, env, { cwd, timeoutMs = commandTimeoutMs } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { env, timeout: commandTimeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(file, args, { env, cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error) {
         reject(new Error(describeFailure(String(stdout), String(stderr)) ?? error.message))
         return
@@ -131,4 +141,21 @@ async function runClaudeJson(cli, args, env) {
   }
 }
 
-export { findClaudeCli, parseLastJsonLine, runClaudeJson }
+/**
+ * Have Claude Code fetch the account's usage by running `/usage` without a terminal, which rewrites its usage cache.
+ *
+ * The command uses no tokens. Hooks are off so the Usage mod doesn't record the run as a session,
+ * and the run isn't saved as a session, so it leaves nothing behind but the fresh cache.
+ * @param {string} cli - The command line to run.
+ * @param {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @returns {Promise<void>} Resolves once Claude Code has fetched the usage.
+ * @throws {Error} When the command fails or times out.
+ */
+async function fetchClaudeUsage(cli, env) {
+  /** The command's arguments. */
+  const args = ['-p', '--no-session-persistence', '--settings', JSON.stringify({ disableAllHooks: true }), '/usage']
+
+  await runFile(cli, args, env, { cwd: os.tmpdir(), timeoutMs: usageTimeoutMs })
+}
+
+export { fetchClaudeUsage, findClaudeCli, parseLastJsonLine, runClaudeJson }

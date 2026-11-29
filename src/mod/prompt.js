@@ -255,4 +255,4 @@ async function installClaudeMod(context, log) {
   await applyModAction(context, state, log)
 }
 
-export { installClaudeMod, offerClaudeMod }
+export { claudeEnv, claudeExtensionId, installClaudeMod, offerClaudeMod }

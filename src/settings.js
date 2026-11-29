@@ -21,6 +21,7 @@ import { resolveFolder } from './files/paths.js'
  * @property {'12h' | '24h'} timeFormat - Which clock the tooltip shows reset times on.
  * @property {boolean} showTimeUntilReset - Whether the tooltip adds how long until each reset.
  * @property {string} claudeDirectory - The Claude config folder.
+ * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
  * @property {Record<'claude' | 'codex', ToolSettings>} tools - Each tool's settings.
  */
@@ -49,6 +50,7 @@ function readSettings() {
     timeFormat: config.get('timeFormat') === '24h' ? '24h' : '12h',
     showTimeUntilReset: config.get('showTimeUntilReset', false) === true,
     claudeDirectory: resolveFolder(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR, '.claude'),
+    claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),
     tools: { claude: readTool('claude'), codex: readTool('codex') },
   }

@@ -231,7 +231,7 @@ test('Claude: names the plan and access from the signed-in account in the global
    */
   const read = () => readClaudeUsage({ configDirectory, folders: [] })
 
-  await writeSession(configDirectory, 'session', {})
+  await writeSession(configDirectory, 'session', {}, new Date('2026-11-22T09:00:00.000Z'))
 
   assert.equal((await read()).plan, null)
 
@@ -280,7 +280,7 @@ test('Claude: shows the newer of the mod\'s limits and Claude Code\'s cached usa
    */
   const read = () => readClaudeUsage({ configDirectory, folders: [] })
 
-  await writeSession(configDirectory, 'session', {})
+  await writeSession(configDirectory, 'session', {}, new Date('2026-11-22T09:00:00.000Z'))
   await writeLimits(configDirectory, [
     { kind: 'five_hour', percentUsed: 40, resetsAt: '2026-11-22T12:00:00.000Z' },
     { kind: 'seven_day', percentUsed: 10, resetsAt: '2026-11-24T02:00:00.000Z' },
@@ -320,6 +320,23 @@ test('Claude: shows the newer of the mod\'s limits and Claude Code\'s cached usa
   assert.equal(modNewer.limits.sevenDayFable.percentUsed, 3)
   assert.equal(modNewer.limitsUpdatedAt.toISOString(), '2026-11-22T09:45:00.000Z')
   assert.equal(modNewer.fableUpdatedAt.toISOString(), '2026-11-22T09:30:00.000Z')
+
+  /** What the reader said of the cache. */
+  const states = []
+
+  await readClaudeUsage({
+    configDirectory,
+    folders: [],
+
+    /**
+     * Record what the reader said.
+     * @param {object} state - What the reader saw of the cache.
+     * @returns {number} The count of states recorded.
+     */
+    onCache: state => states.push(state),
+  })
+
+  assert.deepEqual(states, [{ cachedAt: new Date('2026-11-22T09:30:00.000Z'), activeAt: new Date('2026-11-22T09:45:00.000Z'), access: null }])
 })
 
 test('Claude: reads the cache\'s list of limits, and ignores another account\'s cache or a broken one', async () => {
