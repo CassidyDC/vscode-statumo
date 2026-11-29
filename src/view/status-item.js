@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode'
 import { buildItemView } from './item-view.js'
-import { fetchClaudeUsageCommand, useResetCommand } from './tooltip/sections.js'
+import { fetchUsageCommands, useResetCommand } from './tooltip/sections.js'
 
 /**
  * A tool's status bar item.
@@ -23,10 +23,16 @@ import { fetchClaudeUsageCommand, useResetCommand } from './tooltip/sections.js'
 function toTooltip(markdown) {
   /** The tooltip. */
   const tooltip = new vscode.MarkdownString(markdown)
-  tooltip.isTrusted = { enabledCommands: [useResetCommand, fetchClaudeUsageCommand] }
+  tooltip.isTrusted = { enabledCommands: [useResetCommand, ...Object.values(fetchUsageCommands)] }
   tooltip.supportHtml = true
   return tooltip
 }
+
+/**
+ * How long each frame of the logo's turning arc shows, in milliseconds; 12 frames make a turn about every 1.2 seconds.
+ * @type {number}
+ */
+const frameMs = 100
 
 /**
  * Create a tool's status bar item, hidden until its first render.
@@ -46,11 +52,55 @@ function createStatusItem(tool) {
   item.name = `Statumo: ${tool.name}`
 
   /**
+   * The text the item shows, the timer that turns the logo's arc while a session works, and the frame showing.
+   * @type {{ text: string | null, timer: ReturnType<typeof setInterval> | null, frame: number }}
+   */
+  const shown = { text: null, timer: null, frame: 0 }
+
+  /**
+   * Show text on the item when it differs from what it shows.
+   * @param {string} text - The text.
+   * @returns {void}
+   */
+  function showText(text) {
+    if (text === shown.text) return
+
+    item.text = text
+    shown.text = text
+  }
+
+  /**
+   * Show the next frame of the logo's turning arc. Frames wait while another window has focus, since the
+   * refresh loop pauses there too and couldn't stop a session that went quiet.
+   * @returns {void}
+   */
+  function advanceFrame() {
+    if (!last.view?.frames || !vscode.window.state.focused) return
+
+    shown.frame = (shown.frame + 1) % last.view.frames.length
+    showText(last.view.frames[shown.frame])
+  }
+
+  /**
+   * Stop turning the logo's arc.
+   * @returns {void}
+   */
+  function stopFrames() {
+    if (shown.timer) clearInterval(shown.timer)
+
+    shown.timer = null
+    shown.frame = 0
+  }
+
+  /**
    * Hide the item.
    * @returns {void}
    */
   function hide() {
+    stopFrames()
+
     if (!last.isShown) return
+
     item.hide()
     last.isShown = false
   }
@@ -80,7 +130,10 @@ function createStatusItem(tool) {
 
     if (command !== last.command) item.command = command
 
-    if (view.text !== last.view?.text) item.text = view.text
+    if (!view.frames) stopFrames()
+    else shown.timer ??= setInterval(advanceFrame, frameMs)
+
+    showText(view.frames ? view.frames[shown.frame % view.frames.length] : view.text)
 
     if (view.tooltip !== last.view?.tooltip) item.tooltip = toTooltip(view.tooltip)
 
@@ -107,7 +160,10 @@ function createStatusItem(tool) {
      * Remove the item.
      * @returns {void}
      */
-    dispose: () => item.dispose(),
+    dispose: () => {
+      stopFrames()
+      item.dispose()
+    },
   }
 }
 

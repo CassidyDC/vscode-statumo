@@ -142,12 +142,19 @@ function gapRow(columns, height = headingGap) {
 
 /**
  * Build the tooltip's title: a second-level heading in a table, so it has the same inset as the sections'
- * tables, whose cells the hover sanitizer won't let lose their default padding and spacing.
+ * tables, whose cells the hover sanitizer won't let lose their default padding and spacing. A link
+ * sits at the right edge, across from the heading, when there is one.
  * @param {string} text - The title, unescaped.
+ * @param {string | null} [link] - The link, as HTML, or null for none.
  * @returns {string} The title's HTML.
  */
-function tooltipTitle(text) {
-  return `<table><tr><td><h2>${escapeHtml(text)}</h2></td></tr></table>`
+function tooltipTitle(text, link = null) {
+  /** The heading's cell. */
+  const heading = `<td><h2>${escapeHtml(text)}</h2></td>`
+
+  if (!link) return `<table><tr>${heading}</tr></table>`
+
+  return `<table width="100%"><tr>${heading}<td align="right">${link}</td></tr></table>`
 }
 
 /**

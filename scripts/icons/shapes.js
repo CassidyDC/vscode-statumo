@@ -104,6 +104,30 @@ function arcBand(outer, inner, fraction) {
 }
 
 /**
+ * Outline part of a ring that starts at any angle, clockwise.
+ * @param {number} outer - The outer radius.
+ * @param {number} inner - The inner radius.
+ * @param {number} start - Where the part starts, as a fraction of a turn clockwise from 12 o'clock.
+ * @param {number} fraction - How much of the ring the part covers, from 0 to less than 1.
+ * @returns {string} The path data.
+ */
+function arcSegment(outer, inner, start, fraction) {
+  /** The large-arc flag, and where the outer and inner arcs start and end. */
+  const large = fraction > 0.5 ? 1 : 0
+  const [outerStartX, outerStartY] = pointAt(outer, start)
+  const [outerEndX, outerEndY] = pointAt(outer, start + fraction)
+  const [innerEndX, innerEndY] = pointAt(inner, start + fraction)
+  const [innerStartX, innerStartY] = pointAt(inner, start)
+
+  return [
+    `M${num(outerStartX)} ${num(outerStartY)}`,
+    `A${num(outer)} ${num(outer)} 0 ${large} 1 ${num(outerEndX)} ${num(outerEndY)}`,
+    `L${num(innerEndX)} ${num(innerEndY)}`,
+    `A${num(inner)} ${num(inner)} 0 ${large} 0 ${num(innerStartX)} ${num(innerStartY)}Z`,
+  ].join('')
+}
+
+/**
  * Outline a straight bar between two points.
  * @param {Point} from - One end.
  * @param {Point} to - The other end.
@@ -264,4 +288,4 @@ function strokedFigure(outside, faces, width) {
   return roundedGrownPolygon(outside, width / 2) + faces.map(face => polygon(shrunkPolygon(face, width / 2), true)).join('')
 }
 
-export { annulus, arcBand, bar, circle, polygon, rect, roundedRect, strokedFigure }
+export { annulus, arcBand, arcSegment, bar, circle, polygon, rect, roundedRect, strokedFigure }

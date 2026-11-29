@@ -40,6 +40,18 @@ async function fetchClaudeUsageNow(fetcher) {
 }
 
 /**
+ * Read Codex's live usage from its app server now, showing progress in the status bar and a warning when it fails.
+ * @param {{ read: () => Promise<unknown> }} codexResets - The Codex live status poller.
+ * @returns {Promise<void>} Resolves once the read finishes or fails.
+ */
+async function fetchCodexUsageNow(codexResets) {
+  /** The status read, or null when it couldn't be read. */
+  const status = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Reading Codex usage' }, () => codexResets.read())
+
+  if (!status) void vscode.window.showWarningMessage('Couldn’t read Codex usage. See the Statumo output for details.')
+}
+
+/**
  * Activate the extension: create the items, then refresh them on a timer and on changes.
  * @param {vscode.ExtensionContext} context - The extension's context.
  * @returns {void}
@@ -171,6 +183,7 @@ function activate(context) {
     vscode.commands.registerCommand('statumo.refresh', () => loop.refresh()),
     vscode.commands.registerCommand('statumo.useCodexReset', () => codexResets.useReset()),
     vscode.commands.registerCommand('statumo.fetchClaudeUsage', () => fetchClaudeUsageNow(claudeUsageFetcher)),
+    vscode.commands.registerCommand('statumo.fetchCodexUsage', () => fetchCodexUsageNow(codexResets)),
     vscode.commands.registerCommand('statumo.installClaudeMod', () => installClaudeMod(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return

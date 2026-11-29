@@ -3,7 +3,7 @@
  * @file Assemble a tool's hover tooltip from its title, context, rate-limit, and footer sections.
  */
 
-import { tooltipTitle } from './html.js'
+import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
 
 /**
@@ -16,7 +16,7 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  */
 
 /**
- * Build a tool's hover tooltip as Markdown with HTML: a plain title, then context and each window
+ * Build a tool's hover tooltip as Markdown with HTML: a title with an optional refresh icon, then context and each window
  * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom.
  * The Fable window only has a section once it's reported, and the usage resets only once they're read.
  *
@@ -25,11 +25,15 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
+ * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
  * @returns {string} The tooltip's Markdown.
  */
-function buildTooltip(name, usage, settings, now) {
+function buildTooltip(name, usage, settings, now, refreshCommand = null) {
+  /** The refresh icon on the title. */
+  const refresh = refreshCommand ? commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`) : null
+
   return [
-    tooltipTitle(`${name} - Statumo`),
+    tooltipTitle(`${name} - Statumo`, refresh),
     contextSection(usage.session),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),

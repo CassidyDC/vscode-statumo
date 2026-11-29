@@ -83,8 +83,7 @@ test('adds a Weekly Fable limit section only once it is reported', () => {
 
   assert.equal(sections.length, 6)
   assert.match(sections[4], /<b><span class="codicon codicon-statumo-fable-symbol"><\/span>\u00a0Weekly Fable limit<\/b>.*Resets Nov 24 at 2:00 AM<.*<\/tr><tr><td colspan="2"><h2>3% .*used/)
-  assert.match(sections[4], /Resets Nov 24 at 2:00 AM<\/span>\u00a0\u00a0<a href="command:statumo\.fetchClaudeUsage" title="Fetch the Fable limit now"><span class="codicon codicon-refresh"><\/span><\/a><\/td>/)
-  assert.doesNotMatch(sections[3], /fetchClaudeUsage/)
+  assert.doesNotMatch(sections[4], /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Fable/)
 })
 
@@ -246,4 +245,13 @@ test('shows the usage resets with a link that uses the next one, and no link whe
 
   assert.match(countOnly, /command:statumo\.useCodexReset/)
   assert.doesNotMatch(countOnly, /Next:/)
+})
+
+test('puts a refresh icon at the right of the title when the tool has a refresh command', () => {
+  /** A tooltip with a refresh command, and one without. */
+  const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
+  const without = buildTooltip('Codex', makeUsage(), thresholds, now)
+
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
+  assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
 })

@@ -8,12 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: it spins inside an arc during a turn and stands still otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
+- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: an arc turns around it during a turn, and it stands alone otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
 
 - Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm.
 - Read Codex's current limits from the Codex app server every few minutes, and show them when they're newer than the session logs' limits.
 - Keep Claude's weekly Fable limit current by having Claude Code fetch the account's usage again every 15 minutes once it's been used since the last fetch, running `/usage` in the background without using tokens or leaving a session behind. The `statumo.claude.usageRefreshMinutes` setting sets how often, and `0` turns it off.
-- Add a refresh icon to the hover's Weekly Fable limit section, and a **Statumo: Fetch Claude Code Usage Now** command, that have Claude Code fetch the usage right away.
+- Add a refresh icon at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
 
 ### Changed
 

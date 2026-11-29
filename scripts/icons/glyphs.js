@@ -4,7 +4,7 @@
  */
 
 import { claudeIconIds, ringIconId, ringKinds, ringSteps, symbolIconId } from '../../src/view/rings.js'
-import { annulus, arcBand, bar, polygon, roundedRect, strokedFigure } from './shapes.js'
+import { annulus, arcBand, arcSegment, bar, polygon, roundedRect, strokedFigure } from './shapes.js'
 
 /**
  * The first code point of the ring glyphs; each kind gets a block of 32.
@@ -193,25 +193,25 @@ const claudeArcThickness = 1.1
 const claudeArcGap = 0.75
 
 /**
- * How much of a turn the spinning arc covers.
+ * How much of a turn the turning arc covers.
  * @type {number}
  */
 const claudeArcFraction = 0.3
 
 /**
- * Draw the Claude logo glyph, centered so it turns in place when it spins, with an arc around it while
- * a session works. The logo is the same size either way, so the item doesn't jump between them.
- * @param {boolean} isWorking - Whether to draw the arc.
+ * Draw the Claude logo glyph, centered, with an arc around it at one frame of its turn while a session
+ * works. The logo is the same size either way, so the item doesn't jump between them.
+ * @param {number | null} frame - Which frame of the arc's turn to draw, or null for the logo alone.
  * @returns {string} The glyph's SVG.
  */
-function claudeSvg(isWorking) {
+function claudeSvg(frame) {
   /** The logo's outline, the circle around it, and how much to scale it by to fit inside the arc's gap. */
   const logo = absolutePath(claudeLogo)
   const bounds = boundingCircle(outlinePoints(logo))
   const k = (claudeArcOuter - claudeArcThickness - claudeArcGap) / bounds.radius
 
-  /** The arc, when the session works, then the logo, centered on its circle. */
-  const arc = isWorking ? arcBand(claudeArcOuter, claudeArcOuter - claudeArcThickness, claudeArcFraction) : ''
+  /** The arc at this frame, when there is one, then the logo, centered on its circle. */
+  const arc = frame === null ? '' : arcSegment(claudeArcOuter, claudeArcOuter - claudeArcThickness, frame / claudeIconIds.working.length, claudeArcFraction)
   const d = arc + fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
 }
@@ -419,7 +419,7 @@ function symbolSvg(symbol) {
 }
 
 /**
- * Every glyph in the font: each ring kind at each step, each kind's symbol alone for the hover, then the Claude logo, still and working.
+ * Every glyph in the font: each ring kind at each step, each kind's symbol alone for the hover, then the Claude logo, still and at each frame of its working arc.
  * @returns {Glyph[]} The glyphs.
  */
 function collectGlyphs() {
@@ -436,8 +436,13 @@ function collectGlyphs() {
       codePoint: symbolCodePointBase + kindIndex,
       svg: Buffer.from(symbolSvg(symbol)),
     })),
-    { id: claudeIconIds.idle, description: 'Claude logo', codePoint: claudeCodePointBase, svg: Buffer.from(claudeSvg(false)) },
-    { id: claudeIconIds.working, description: 'Claude logo with a spinning arc', codePoint: claudeCodePointBase + 1, svg: Buffer.from(claudeSvg(true)) },
+    { id: claudeIconIds.idle, description: 'Claude logo', codePoint: claudeCodePointBase, svg: Buffer.from(claudeSvg(null)) },
+    ...claudeIconIds.working.map((id, frame) => ({
+      id,
+      description: `Claude logo with its working arc at frame ${frame + 1}`,
+      codePoint: claudeCodePointBase + 1 + frame,
+      svg: Buffer.from(claudeSvg(frame)),
+    })),
   ]
 }
 

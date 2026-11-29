@@ -6,6 +6,7 @@
 import { createClaudeReader } from './claude/index.js'
 import { createCodexReader } from './codex/index.js'
 import { claudeIconIds } from '../view/rings.js'
+import { fetchUsageCommands } from '../view/tooltip/sections.js'
 
 /**
  * One tool's status bar item.
@@ -14,6 +15,7 @@ import { claudeIconIds } from '../view/rings.js'
  * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
  * @property {{ idle: string, working: string }} [icons] - The tool's logo icons, which start its item in place of its name: still while idle, and spinning while working.
  * @property {string} name - The tool's full name.
+ * @property {string} refreshCommand - The command that fetches the tool's usage now, which the refresh icon on its tooltip's title runs.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage.
  */
@@ -51,6 +53,7 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
       label: 'Claude',
       name: 'Claude Code',
       icons: claudeIconIds,
+      refreshCommand: fetchUsageCommands.claude,
       priority: basePriority + 2 * priorityStep,
 
       /**
@@ -76,6 +79,7 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
       id: 'codex',
       label: 'Codex',
       name: 'Codex',
+      refreshCommand: fetchUsageCommands.codex,
       priority: basePriority + priorityStep,
 
       /**

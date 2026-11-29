@@ -77,8 +77,18 @@ function symbolIconId(kind) {
 }
 
 /**
- * The icon ids of the Claude logo that starts the Claude Code item: still while idle, and with an arc while working, which spins.
- * @type {{ idle: string, working: string }}
+ * How many frames the arc around the Claude logo turns through in one full turn while a session works.
+ * @type {number}
  */
-const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
+const claudeSpinFrames = 12
+
+/**
+ * The icon ids of the Claude logo that starts the Claude Code item: still while idle, and while working,
+ * one per frame of an arc that turns around it, starting at 12 o'clock.
+ * @type {{ idle: string, working: string[] }}
+ */
+const claudeIconIds = {
+  idle: 'statumo-claude',
+  working: Array.from({ length: claudeSpinFrames }, (_, index) => `statumo-claude-spin-${index}`),
+}
 export { claudeIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }
