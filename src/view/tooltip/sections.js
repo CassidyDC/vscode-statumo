@@ -5,11 +5,12 @@
 
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
+import { canCollapse } from '../../usage/collapse.js'
 import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { actionSection, amount, commandArgsLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context.
@@ -31,15 +32,32 @@ function contextSection(session) {
 }
 
 /**
+ * The hover link that collapses a tool's item until its 5-hour limit resets, or expands it again.
+ * @param {import('../../usage/model.js').LimitReading | null} limit - The 5-hour reading.
+ * @param {import('./index.js').CollapseState | null} collapse - The tool's id and whether its item is collapsed, or null for no link.
+ * @param {Date} now - The current time.
+ * @returns {string | null} The link's HTML, or null when there's none.
+ */
+function collapseLink(limit, collapse, now) {
+  if (!collapse) return null
+
+  if (collapse.collapsedUntil) return commandArgsLink(commandIds.expandItem, [collapse.toolId], 'Show again')
+
+  return canCollapse(limit, now) ? commandArgsLink(commandIds.collapseItem, [collapse.toolId, limit.resetsAt.getTime()], 'Hide until reset') : null
+}
+
+/**
  * Build the tooltip section for one rate-limit window. A window whose reset has passed with no newer
- * reading has reset, so it shows 0% used and when it reset.
+ * reading has reset, so it shows 0% used and when it reset. The 5-hour section can offer to collapse
+ * the item while the window is fully used, and to expand it while it's collapsed.
  * @param {import('../segments.js').WindowKey} key - Which window.
  * @param {import('../../usage/model.js').LimitReading | null} limit - The window's reading.
  * @param {import('./index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
+ * @param {import('./index.js').CollapseState | null} [collapse] - The tool's id and whether its item is collapsed, for the 5-hour section's link.
  * @returns {string} The section's HTML.
  */
-function limitSection(key, limit, settings, now) {
+function limitSection(key, limit, settings, now, collapse = null) {
   /** The window's name, capitalized and led by its symbol. */
   const label = sectionLabel(symbolIconId(windowRings[key]), windowNames[key].replace(/^./, letter => letter.toUpperCase()))
 
@@ -54,7 +72,8 @@ function limitSection(key, limit, settings, now) {
   /** The rounded percent used, and when the window resets; the 5-hour window always resets within a day, so it skips the day. */
   const used = percentUsed(limit)
   const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { ...settings, showDay: key !== 'fiveHour' })}` : null
-  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)))
+  const link = key === 'fiveHour' ? collapseLink(limit, collapse, now) : null
+  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)), link)
 }
 
 /**

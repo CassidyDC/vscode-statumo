@@ -29,9 +29,10 @@ const refreshIntervalMs = 3000
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
  * @param {() => boolean} options.isFocused - Whether the window has focus; timer passes are skipped without it, unless an item is animating.
  * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
+ * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => Date | null} [options.collapsedUntil] - Until when a tool's item is collapsed to its logo, or null while it isn't.
  * @returns {RefreshLoop} The loop.
  */
-function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, log }) {
+function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, log, collapsedUntil = () => null }) {
   /** The last failure message of each tool, by tool id. */
   const lastErrors = new Map()
 
@@ -66,7 +67,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
       // A read that finishes after the loop was disposed draws nothing, since the item is gone.
       if (isDisposed) return
 
-      item.render(usage, settings, now)
+      item.render(usage, settings, now, { collapsedUntil: collapsedUntil(tool.id, usage, now) })
       lastErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */

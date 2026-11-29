@@ -6,12 +6,14 @@
 import * as vscode from 'vscode'
 import { createClaudeUsage } from './claude-usage.js'
 import { createCodexResets } from './codex-resets.js'
+import { createCollapsedItems } from './collapsed-items.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
 import { readSettings } from './settings.js'
+import { formatClock } from './view/format.js'
 import { createStatusItem } from './view/status-item.js'
 
 /**
@@ -69,8 +71,9 @@ function activate(context) {
     onClaudeCache: claudeUsage.fetchIfDue,
   })
 
-  /** Each tool's item. */
+  /** Each tool's item, and which items are collapsed to their logo until their 5-hour limit resets. */
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
+  const collapsed = createCollapsedItems({ globalState: context.globalState, toolIds: tools.map(tool => tool.id) })
 
   /** The refresh loop. */
   const loop = startRefreshLoop({
@@ -90,7 +93,42 @@ function activate(context) {
      */
     isFocused: () => vscode.window.state.focused,
     log,
+    collapsedUntil: collapsed.collapsedUntil,
   })
+
+  /**
+   * Collapse a tool's item until its 5-hour limit resets, from the hover's link, and say how to bring it back.
+   * @param {unknown} toolId - The tool's id.
+   * @param {unknown} resetsAt - When the 5-hour limit resets, in epoch milliseconds.
+   * @returns {Promise<void>} Resolves once the item is redrawn and the message answered.
+   */
+  const collapseItem = async (toolId, resetsAt) => {
+    /** When the item expands again, or null when the link was stale. */
+    const until = await collapsed.collapse(toolId, resetsAt)
+
+    if (!until) return
+
+    await loop.refresh()
+
+    /** The tool's name, and the button that expands the item right away. */
+    const name = tools.find(tool => tool.id === toolId)?.name ?? 'The item'
+    const show = 'Show Now'
+
+    /** The button chosen. */
+    const choice = await vscode.window.showInformationMessage(`${name} usage is hidden until its 5-hour limit resets at ${formatClock(until, readSettings().timeFormat)}. Its logo stays in the status bar; hover it to show the usage again.`, show)
+
+    if (choice === show) await expandItem(toolId)
+  }
+
+  /**
+   * Show a collapsed item in full again.
+   * @param {unknown} toolId - The tool's id.
+   * @returns {Promise<void>} Resolves once the item is redrawn.
+   */
+  const expandItem = async toolId => {
+    await collapsed.expand(toolId)
+    await loop.refresh()
+  }
 
   /**
    * Delete old Claude session files, logging rather than failing.
@@ -130,6 +168,12 @@ function activate(context) {
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
     vscode.commands.registerCommand(commandIds.installClaudeMod, () => installClaudeMod(context, log)),
+    vscode.commands.registerCommand(commandIds.collapseItem, collapseItem),
+    vscode.commands.registerCommand(commandIds.expandItem, expandItem),
+    vscode.commands.registerCommand(commandIds.showCollapsedItems, async () => {
+      await collapsed.expandAll()
+      await loop.refresh()
+    }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 

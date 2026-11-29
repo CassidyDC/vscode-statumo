@@ -73,8 +73,35 @@
         "command": "statumo.installClaudeMod",
         "title": "Install or Update the Usage Mod for Claude Code",
         "category": "Statumo"
+      },
+      {
+        "command": "statumo.collapseItem",
+        "title": "Hide Usage Until the 5-Hour Limit Resets",
+        "category": "Statumo"
+      },
+      {
+        "command": "statumo.expandItem",
+        "title": "Show Usage Again",
+        "category": "Statumo"
+      },
+      {
+        "command": "statumo.showCollapsedItems",
+        "title": "Show Hidden Usage",
+        "category": "Statumo"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "statumo.collapseItem",
+          "when": "false"
+        },
+        {
+          "command": "statumo.expandItem",
+          "when": "false"
+        }
+      ]
+    },
     "icons": {
       "statumo-cx-0": {
         "description": "Context ring at 0%",

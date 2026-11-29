@@ -255,3 +255,25 @@ test('puts a refresh icon at the right of the title when the tool has a refresh 
   assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
   assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
 })
+
+test('offers to hide a fully used item until its 5-hour reset, and to show a hidden one again', () => {
+  /** When the 5-hour window resets, and the link's encoded arguments. */
+  const resetsAt = new Date(2026, 10, 22, 14, 30)
+  const args = encodeURIComponent(JSON.stringify(['claude', resetsAt.getTime()]))
+
+  /**
+   * Build the Claude tooltip for a 5-hour reading.
+   * @param {object | null} fiveHour - The 5-hour reading.
+   * @param {Date | null} [collapsedUntil] - When a collapsed item expands again.
+   * @returns {string} The tooltip.
+   */
+  const tooltipFor = (fiveHour, collapsedUntil = null) => buildTooltip('Claude Code', makeUsage({ limits: { fiveHour, sevenDay: null } }), thresholds, now, null, { toolId: 'claude', collapsedUntil })
+
+  assert.ok(tooltipFor({ percentUsed: 100, resetsAt }).includes(`<a href="command:statumo.collapseItem?${args}">Hide until reset</a>`))
+  assert.match(tooltipFor({ percentUsed: 100, resetsAt }), /Resets at 2:30 PM<\/span><span[^>]*> · <\/span><a /)
+  assert.doesNotMatch(tooltipFor({ percentUsed: 99, resetsAt }), /Hide until reset/)
+  assert.doesNotMatch(tooltipFor({ percentUsed: 100, resetsAt: new Date(2026, 10, 22, 9, 0) }), /Hide until reset/)
+  assert.doesNotMatch(tooltipFor({ percentUsed: 100, resetsAt: null }), /Hide until reset/)
+  assert.doesNotMatch(buildTooltip('Claude Code', makeUsage({ limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null } }), thresholds, now), /Hide until reset/)
+  assert.ok(tooltipFor({ percentUsed: 100, resetsAt }, resetsAt).includes(`<a href="command:statumo.expandItem?${encodeURIComponent(JSON.stringify(['claude']))}">Show again</a>`))
+})

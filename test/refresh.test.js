@@ -13,12 +13,14 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
  * @param {() => boolean} [options.isFocused] - Whether the window has focus.
  * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
- * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and counters of what it did.
+ * @param {(toolId: string, usage: object | null, now: Date) => Date | null} [options.collapsedUntil] - Until when the tool's item is collapsed.
+ * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], drawn: object[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = {}) {
-  /** How many reads and renders ran, and the warnings logged. */
+function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, collapsedUntil } = {}) {
+  /** How many reads and renders ran, how each render was asked to draw, and the warnings logged. */
   const reads = [0]
   const renders = [0]
+  const drawn = []
   const warnings = []
 
   /** The fake tool. */
@@ -40,11 +42,16 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
   /** The fake tool's item. */
   const item = {
     /**
-     * Count the render.
+     * Count the render, and keep how it was asked to draw.
+     * @param {object} usage - The usage.
+     * @param {object} settings - The settings.
+     * @param {Date} now - The current time.
+     * @param {{ collapsedUntil: Date | null }} options - How to draw.
      * @returns {void}
      */
-    render: () => {
+    render: (usage, settings, now, options) => {
       renders[0] += 1
+      drawn.push(options)
     },
 
     /**
@@ -72,6 +79,7 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
      */
     readFolders: () => [],
     isFocused,
+    collapsedUntil,
     log: {
       /**
        * Record a warning.
@@ -83,7 +91,7 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
       },
     },
   })
-  return { loop, reads, renders, warnings }
+  return { loop, reads, renders, drawn, warnings }
 }
 
 test('folds refreshes asked for during a pass into one more pass', async () => {
@@ -204,6 +212,28 @@ test('passes a full read to the tools, including to a pass queued while one runs
   loop.dispose()
 
   assert.deepEqual(fulls, [false, true, false])
+})
+
+test('draws a collapsed item collapsed until it expands', async () => {
+  /** When the item expands, and whether it's still collapsed. */
+  const until = new Date(2026, 10, 22, 14, 30)
+  let isCollapsed = true
+
+  /** A loop over an item collapsed until then. */
+  const { loop, drawn } = fakeLoop({
+    /**
+     * Give the collapse while it lasts.
+     * @returns {Date | null} When the item expands, or null.
+     */
+    collapsedUntil: () => (isCollapsed ? until : null),
+  })
+
+  await loop.refresh()
+  isCollapsed = false
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(drawn, [{ collapsedUntil: until }, { collapsedUntil: null }])
 })
 
 test('logs a repeated read failure once', async () => {

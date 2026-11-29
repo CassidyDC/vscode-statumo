@@ -100,3 +100,23 @@ test('starts with the tool logo, spinning while working, and counts a quiet work
   assert.match(patient.label, /^Codex working,/)
   assert.equal(viewFor(null, 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
 })
+
+test('collapses to the idle logo with no warning color until the 5-hour reset', () => {
+  /** When the 5-hour window resets. */
+  const resetsAt = new Date(2026, 10, 22, 14, 30)
+
+  /** The collapsed view of a working session at its limit. */
+  const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
+    session: { title: null, cwd: '/work/project', context: null, activity: 'working', updatedAt: now },
+    limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+  }, thresholds, now, { collapsedUntil: resetsAt })
+
+  assert.equal(view.text, '$(statumo-claude)')
+  assert.equal(view.isWorking, false)
+  assert.equal(view.level, null)
+  assert.equal(view.label, 'Claude Code usage hidden until the 5-hour limit resets at 2:30 PM')
+  assert.match(view.tooltip, /Show again/)
+})

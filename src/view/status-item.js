@@ -10,7 +10,7 @@ import { buildItemView } from './item-view.js'
 /**
  * A tool's status bar item.
  * @typedef {object} StatusItem
- * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, or hides the item when there's none.
+ * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date, options?: { collapsedUntil?: Date | null }) => void} render - Draws the tool's usage, collapsed to its logo until a time when asked, or hides the item when there's none.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
  * @property {() => void} dispose - Removes the item.
@@ -84,9 +84,11 @@ function createStatusItem(tool) {
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's usage.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @param {Date} now - The current time.
+   * @param {object} [options] - How the item shows.
+   * @param {Date | null} [options.collapsedUntil] - When a collapsed item expands again, or null while it isn't collapsed.
    * @returns {void}
    */
-  function render(usage, settings, now) {
+  function render(usage, settings, now, { collapsedUntil = null } = {}) {
     /** The tool's settings. */
     const { enabled, clickCommand } = settings.tools[tool.id]
 
@@ -96,7 +98,7 @@ function createStatusItem(tool) {
     }
 
     /** What the item shows now, and the command a click runs. */
-    const view = buildItemView(tool, usage, settings, now)
+    const view = buildItemView(tool, usage, settings, now, { collapsedUntil })
     const command = clickCommand || undefined
 
     if (command !== last.command) item.command = command

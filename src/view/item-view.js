@@ -5,6 +5,7 @@
 
 import { fetchUsageCommandIds } from '../commands.js'
 import { getToolLevel } from '../usage/levels.js'
+import { formatClock } from './format.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -64,14 +65,30 @@ function toolMark(tool, activity) {
 
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
- * and its tooltip has the full breakdown.
+ * and its tooltip has the full breakdown. A collapsed item shows only the tool's logo, without a color,
+ * and its tooltip offers to show it in full again.
  * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
+ * @param {object} [options] - How the item shows.
+ * @param {Date | null} [options.collapsedUntil] - When a collapsed item expands again, or null while it isn't collapsed.
  * @returns {ItemView} The item's content.
  */
-function buildItemView(tool, usage, settings, now) {
+function buildItemView(tool, usage, settings, now, { collapsedUntil = null } = {}) {
+  /** The tooltip, which links to collapsing or expanding the item when the tool has an id. */
+  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, tool.id ? { toolId: tool.id, collapsedUntil } : null)
+
+  if (collapsedUntil) {
+    return {
+      text: toolMark(tool, null),
+      isWorking: false,
+      tooltip,
+      level: null,
+      label: `${tool.name} usage hidden until the 5-hour limit resets at ${formatClock(collapsedUntil, settings.timeFormat ?? '12h')}`,
+    }
+  }
+
   /** The item's segments. */
   const segments = buildSegments(usage, now)
 
@@ -88,7 +105,7 @@ function buildItemView(tool, usage, settings, now) {
   return {
     text: [toolMark(tool, activity), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
     isWorking: activity === 'working',
-    tooltip: buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null),
+    tooltip,
     level: getToolLevel(usage.limits, settings, now),
     label: `${tool.name} ${parts.join(', ')}`,
   }
