@@ -916,12 +916,14 @@
   "scripts": {
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ .",
     "package": "vsce package --no-rewrite-relative-links --allow-missing-repository",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\"",
     "build:icons": "node scripts/build-icons.js",
-    "install:local": "vsce package --no-rewrite-relative-links --allow-missing-repository --out statumo.vsix && code --install-extension statumo.vsix --force"
+    "install:local": "vsce package --no-rewrite-relative-links --allow-missing-repository --out statumo.vsix && code --install-extension statumo.vsix --force",
+    "test:extension": "node test-host/run.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "eslint": "^10.15.0",
     "eslint-plugin-jsdoc": "^65.5.2",

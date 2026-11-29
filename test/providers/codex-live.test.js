@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test'
 import { findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { consumeReset, createLivePoller, readLiveStatus } from '../../src/providers/codex/live.js'
+import { writeFakeCodex } from '../support/fake-app-server.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -51,23 +52,8 @@ const rateLimitsResult = {
  * @param {object} reply - What the program answers the request with, such as `{ result }` or `{ error }`.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeProgram(name, reply) {
-  /** The program's path. */
-  const program = path.join(root, name)
-
-  await fs.writeFile(program, `#!/usr/bin/env node
-const readline = require('node:readline')
-const lines = readline.createInterface({ input: process.stdin })
-lines.on('line', line => {
-  const message = JSON.parse(line)
-  if (message.method === 'initialize') console.log(JSON.stringify({ id: message.id, result: {} }))
-  else if (message.id !== undefined) console.log(JSON.stringify({ id: message.id, ...${JSON.stringify(reply)}, echo: { method: message.method, params: message.params, home: process.env.CODEX_HOME } }))
-})
-`)
-
-  await fs.chmod(program, 0o755)
-
-  return program
+function writeFakeProgram(name, reply) {
+  return writeFakeCodex(path.join(root, name), { answers: { '*': reply } })
 }
 
 test('Codex live: sends one request after the handshake and returns its result', async () => {

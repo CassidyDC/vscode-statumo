@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Run the extension host smoke test
+        run: xvfb-run -a npm run test:extension
+      - run: npm run package -- --out statumo.vsix
+      - name: Check the package's contents
+        run: |
+          unzip -l statumo.vsix > contents.txt
+          grep -q 'extension/src/extension.js' contents.txt
+          grep -Eq 'extension/images/statumo-icons-[0-9a-f]+\.woff' contents.txt
+          grep -q 'extension/claude-mod/' contents.txt
