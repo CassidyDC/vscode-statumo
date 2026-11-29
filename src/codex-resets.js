@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode'
 import { findCodexProgram, requestAppServer } from './providers/codex/app-server.js'
-import { consumeReset, createLivePoller } from './providers/codex/live.js'
+import { consumeReset, createLivePoller, readLiveStatus } from './providers/codex/live.js'
 import { formatReset } from './view/format.js'
 
 /**
@@ -37,23 +37,39 @@ const detailReadAttempts = 3
  */
 function createCodexResets({ readSettings, isFocused, onChange, log }) {
   /**
-   * Give a sender of app server requests, or null while the Codex item is off.
-   * @returns {import('./providers/codex/live.js').AppServerRequest | null} The sender.
+   * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
+   * @returns {import('./providers/codex/live.js').LiveTarget | null} The target.
    */
-  const getRequest = () => {
+  const getTarget = () => {
     /** The current settings. */
     const settings = readSettings()
+
     if (!settings.tools.codex.enabled) return null
 
-    /** The Codex program. */
-    const program = findCodexProgram(vscode.extensions.getExtension(codexExtensionId)?.extensionPath)
+    /** The Codex home folder. */
+    const home = settings.codexDirectory
 
-    return (method, params) => requestAppServer({ program, codexHome: settings.codexDirectory, method, params })
+    return {
+      home,
+
+      /**
+       * Send one request to the app server for this home folder.
+       * @param {string} method - The request's method.
+       * @param {object} params - The request's parameters.
+       * @returns {Promise<any>} The request's result.
+       */
+      request: (method, params) => requestAppServer({
+        program: findCodexProgram(vscode.extensions.getExtension(codexExtensionId)?.extensionPath),
+        codexHome: home,
+        method,
+        params,
+      }),
+    }
   }
 
   /** The live status poller. */
   const poller = createLivePoller({
-    getRequest,
+    getTarget,
     isWanted: isFocused,
     onChange,
 
@@ -80,15 +96,18 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
    * @returns {Promise<void>} Resolves once the reset is used, declined, or fails.
    */
   async function useReset() {
-    /** The request sender. */
-    const request = getRequest()
+    /** Where the reset's requests go, so the status read and the reset used belong to one account. */
+    const target = getTarget()
 
-    if (!request) {
+    if (!target) {
       void vscode.window.showInformationMessage('Turn on the Codex item to use a Codex usage reset.')
       return
     }
 
-    /** The current status, read again while the app server leaves out the reset details. */
+    /**
+     * The status read now, again while the app server leaves out the reset details, or null when a read fails.
+     * Only this read's details are used, never ones kept from an earlier read.
+     */
     const status = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'Reading Codex usage resets…' },
       async () => {
@@ -96,8 +115,16 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
         let latest = null
 
         for (let attempt = 0; attempt < detailReadAttempts; attempt += 1) {
-          latest = await poller.read()
-          if (!latest?.resets || latest.resets.availableCount === 0 || latest.resets.credits?.length) break
+          try {
+            latest = await readLiveStatus(target.request)
+          } catch (error) {
+            poller.fail(error)
+            return null
+          }
+
+          poller.accept(latest, target.home)
+
+          if (!latest.resets || latest.resets.availableCount === 0 || latest.resets.credits?.length) break
         }
 
         return latest
@@ -144,7 +171,7 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
       /** What using the reset did. */
       const { outcome, message } = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Resetting Codex usage…' },
-        () => consumeReset(request, credit.id),
+        () => consumeReset(target.request, credit.id),
       )
 
       log.info(`Used Codex usage reset ${credit.id}: ${outcome}`)

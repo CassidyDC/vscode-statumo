@@ -150,32 +150,31 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
   assert.match((await consumeReset(answer('mystery'), 'sooner')).message, /mystery/)
 })
 
-test('Codex live: the poller shares a read in flight, logs a new failure once, keeps the last reset details, and skips reads while Codex is off', async () => {
-  /** How many requests and changes there were, the warnings, whether Codex is on and requests fail, and the answer. */
-  let requests = 0
-  let changes = 0
-  const warnings = []
-  let isOn = true
-  let isFailing = false
-  let answer = rateLimitsResult
+/**
+ * Build a poller over a fake app server whose home folder, answers, and failures the test controls.
+ * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, requests: number, changes: number, warnings: string[] } }} The poller, and the state it reads.
+ */
+function fakePoller() {
+  /** The home folder, or null while Codex is off, the next answer, whether requests fail, and counters. */
+  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, requests: 0, changes: 0, warnings: [] }
 
   /**
    * Count a request, then answer it or fail.
    * @returns {Promise<object>} The answer.
    */
   const request = async () => {
-    requests += 1
-    if (isFailing) throw new Error('offline')
-    return answer
+    state.requests += 1
+    if (state.isFailing) throw new Error('offline')
+    return state.answer
   }
 
   /** The poller under test. */
   const poller = createLivePoller({
     /**
-     * Give the request sender while Codex is on.
-     * @returns {(() => Promise<object>) | null} The sender, or null.
+     * Give the target while Codex is on.
+     * @returns {{ request: () => Promise<object>, home: string } | null} The target, or null.
      */
-    getRequest: () => (isOn ? request : null),
+    getTarget: () => (state.home ? { request, home: state.home } : null),
 
     /**
      * Never read on the timer.
@@ -188,7 +187,7 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
      * @returns {void}
      */
     onChange: () => {
-      changes += 1
+      state.changes += 1
     },
 
     /**
@@ -196,38 +195,97 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
      * @param {string} message - The warning.
      * @returns {number} The warnings' count.
      */
-    warn: message => warnings.push(message),
+    warn: message => state.warnings.push(message),
   })
+  return { poller, state }
+}
+
+test('Codex live: the poller shares a read in flight, logs a new failure once, keeps the last reset details, and skips reads while Codex is off', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
 
   await Promise.all([poller.read(), poller.read()])
 
-  assert.equal(requests, 1)
-  assert.equal(changes, 1)
+  assert.equal(state.requests, 1)
+  assert.equal(state.changes, 1)
   assert.equal(poller.latest().resets.availableCount, 2)
 
-  isFailing = true
-  await poller.read()
-  await poller.read()
+  state.answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
 
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /offline/)
-  assert.equal(poller.latest().resets.availableCount, 2)
+  /** A read without the details. */
+  const countOnly = await poller.read()
 
-  isFailing = false
-  answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
-  await poller.read()
-
+  assert.equal(countOnly.resets.credits, null)
   assert.deepEqual(poller.latest().resets.credits.map(credit => credit.id), ['sooner', 'later'])
 
-  answer = { rateLimitResetCredits: { availableCount: 0, credits: null } }
+  state.answer = { rateLimitResetCredits: { availableCount: 0, credits: null } }
   await poller.read()
 
   assert.equal(poller.latest().resets.credits, null)
 
-  isOn = false
+  state.home = null
+
+  assert.equal(await poller.read(), null)
+  assert.equal(poller.latest(), null)
+  poller.dispose()
+})
+
+test('Codex live: a failed read returns null and keeps the last status on display', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
+
   await poller.read()
+  state.isFailing = true
+
+  assert.equal(await poller.read(), null)
+  assert.equal(await poller.read(), null)
+  assert.equal(state.warnings.length, 1)
+  assert.match(state.warnings[0], /offline/)
+  assert.equal(poller.latest().resets.availableCount, 2)
+  poller.dispose()
+})
+
+test('Codex live: the poller keeps reset details only for the same home folder and count', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
+
+  await poller.read()
+  state.home = '/home/b'
+  state.answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
 
   assert.equal(poller.latest(), null)
+  await poller.read()
+
+  assert.equal(poller.latest().resets.credits, null)
+
+  state.home = '/home/a'
+  state.answer = rateLimitsResult
+  await poller.read()
+  state.answer = { rateLimitResetCredits: { availableCount: 1, credits: null } }
+  await poller.read()
+
+  assert.equal(poller.latest().resets.credits, null)
+  poller.dispose()
+})
+
+test('Codex live: a read that finishes after the home folder changed is not shown', async () => {
+  /** The poller under test, and a way to release the first answer. */
+  const { poller, state } = fakePoller()
+  let release
+
+  state.answer = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** The read for the first home folder. */
+  const first = poller.read()
+
+  state.home = '/home/b'
+  release(rateLimitsResult)
+  await first
+
+  assert.equal(poller.latest(), null)
+  assert.equal(state.changes, 0)
   poller.dispose()
 })
 
