@@ -80,17 +80,40 @@ test('Codex live: sends one request after the handshake and returns its result',
   await assert.rejects(requestAppServer({ program: path.join(root, 'missing'), codexHome: '/home/codex', method: 'x', params: {} }))
 })
 
-test('Codex live: finds the program the Codex extension ships, or falls back to the path', async () => {
-  /** A fake extension folder with a program for one platform. */
-  const extensionPath = path.join(root, 'extension')
+test('Codex live: finds the program the Codex extension ships for this platform, or falls back to the path', async () => {
+  /** The program's file name, and the platform the fixtures are found for. */
   const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
+  const host = { platform: 'darwin', arch: 'arm64' }
 
-  await fs.mkdir(path.join(extensionPath, 'bin', 'macos-aarch64'), { recursive: true })
-  await fs.writeFile(path.join(extensionPath, 'bin', 'macos-aarch64', name), '')
+  /**
+   * Build a fake extension folder with a program for each platform folder named.
+   * @param {string} folderName - The extension's folder name.
+   * @param {string[]} platforms - The platform folders.
+   * @returns {Promise<string>} The extension's folder.
+   */
+  const extension = async (folderName, platforms) => {
+    /** The extension's folder. */
+    const extensionPath = path.join(root, folderName)
 
-  assert.equal(findCodexProgram(extensionPath), path.join(extensionPath, 'bin', 'macos-aarch64', name))
-  assert.equal(findCodexProgram(path.join(root, 'nowhere')), 'codex')
-  assert.equal(findCodexProgram(undefined), 'codex')
+    for (const platform of platforms) {
+      await fs.mkdir(path.join(extensionPath, 'bin', platform), { recursive: true })
+      await fs.writeFile(path.join(extensionPath, 'bin', platform, name), '')
+    }
+
+    return extensionPath
+  }
+
+  /** An extension for several platforms, one with a lone folder, and one without this platform's. */
+  const universal = await extension('extension-universal', ['linux-x86_64', 'macos-aarch64', 'macos-x86_64'])
+  const single = await extension('extension-single', ['darwin-arm64-build'])
+  const others = await extension('extension-others', ['linux-x86_64', 'windows-x86_64'])
+
+  assert.equal(findCodexProgram(universal, host), path.join(universal, 'bin', 'macos-aarch64', name))
+  assert.equal(findCodexProgram(universal, { platform: 'linux', arch: 'x64' }), path.join(universal, 'bin', 'linux-x86_64', name))
+  assert.equal(findCodexProgram(single, host), path.join(single, 'bin', 'darwin-arm64-build', name))
+  assert.equal(findCodexProgram(others, host), 'codex')
+  assert.equal(findCodexProgram(path.join(root, 'nowhere'), host), 'codex')
+  assert.equal(findCodexProgram(undefined, host), 'codex')
 })
 
 test('Codex live: reads the limits and the resets that can be used, soonest to expire first', async () => {
