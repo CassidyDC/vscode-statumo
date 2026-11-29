@@ -27,13 +27,14 @@ const maxTailLength = 4 * 1024 * 1024
  * @property {import('../../usage/model.js').Limits | null} limits - The latest rate limits.
  * @property {Date | null} limitsAt - When those limits were reported.
  * @property {string | null} plan - The plan those limits came with.
+ * @property {'working' | 'idle' | null} activity - Whether the latest turn had started without ending, or null before any turn.
  */
 
 /**
  * A log's scan before any line is read.
  * @type {LogScan}
  */
-const emptyScan = Object.freeze({ context: null, limits: null, limitsAt: null, plan: null })
+const emptyScan = Object.freeze({ context: null, limits: null, limitsAt: null, plan: null, activity: null })
 
 /**
  * Turn a token count event's rate limits into the 5-hour and 7-day windows, telling them apart
@@ -84,6 +85,25 @@ function markFullestUsed(limits) {
 }
 
 /**
+ * The activity each turn event leaves a session in: working once a turn starts, and idle once it completes or is aborted.
+ * @type {Record<string, 'working' | 'idle'>}
+ */
+const turnActivities = { task_started: 'working', task_complete: 'idle', turn_aborted: 'idle' }
+
+/**
+ * Read the activity a log line's turn event leaves the session in.
+ * @param {string} line - The log line.
+ * @returns {'working' | 'idle' | null} The activity, or null when the line isn't a turn event.
+ */
+function readTurnActivity(line) {
+  if (!line.includes('"task_') && !line.includes('"turn_aborted"')) return null
+
+  /** The line's event type. */
+  const type = parseJson(line)?.payload?.type
+  return Object.hasOwn(turnActivities, type) ? turnActivities[type] : null
+}
+
+/**
  * Format a plan type such as `plus` as `Plus`.
  * @param {unknown} plan - The plan type.
  * @returns {string | null} The plan's name, or null.
@@ -93,7 +113,7 @@ function formatPlan(plan) {
 }
 
 /**
- * Fold log lines into a scan, newer lines replacing older readings. A usage-limit error newer than
+ * Fold log lines into a scan, newer lines replacing older readings, including whether the latest turn is still running. A usage-limit error newer than
  * the latest limits marks the fullest window as fully used, dated by the error.
  * @param {string[]} lines - Log lines, oldest first.
  * @param {LogScan} scan - The scan so far.
@@ -101,17 +121,29 @@ function formatPlan(plan) {
  */
 function foldTokenCounts(lines, scan) {
   /** The readings so far, and whether these lines replaced each. */
-  let { context, limits, limitsAt, plan } = scan
+  let { context, limits, limitsAt, plan, activity } = scan
   let hasNewContext = false
   let hasNewLimits = false
+  let hasNewActivity = false
 
   /** Whether Codex stopped a turn at a usage limit after the latest limits, and when. */
   let isLimitHit = false
   let limitHitAt = null
 
-  for (let index = lines.length - 1; index >= 0 && !(hasNewContext && hasNewLimits); index -= 1) {
+  for (let index = lines.length - 1; index >= 0 && !(hasNewContext && hasNewLimits && hasNewActivity); index -= 1) {
     /** The line being read. */
     const line = lines[index]
+
+    if (!hasNewActivity) {
+      /** The activity the line's turn event leaves the session in. */
+      const lineActivity = readTurnActivity(line)
+
+      // A turn event can also carry a usage-limit error, so the line is read on below.
+      if (lineActivity) {
+        activity = lineActivity
+        hasNewActivity = true
+      }
+    }
 
     if (!hasNewLimits && !isLimitHit && line.includes('"usage_limit_exceeded"')) {
       /** The line's event. */
@@ -162,7 +194,7 @@ function foldTokenCounts(lines, scan) {
     limitsAt = limitHitAt ?? limitsAt
   }
 
-  return { context, limits, limitsAt, plan }
+  return { context, limits, limitsAt, plan, activity }
 }
 
 /**

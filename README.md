@@ -4,7 +4,7 @@ Statumo shows how much context and rate limit you've used in Claude Code and Cod
 
 ![Statumo in the status bar: Claude at 6%, 22%, 9%, and 3%, and Codex at 15%, 0%, and 22%, each percent led by a ring](images/statumo-status-bar.png)
 
-Each tool is one status bar item that starts with the Claude logo or the name Codex, and shows three percents, each led by a ring that fills to match it in 5% steps:
+Each tool is one status bar item that starts with its logo, Claude's or Codex's, and shows three percents, each led by a ring that fills to match it in 5% steps:
 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
 - **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used.
@@ -12,6 +12,8 @@ Each tool is one status bar item that starts with the Claude logo or the name Co
 - **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude only gets this fourth ring once Claude Code reports a Fable limit for your account.
 
 The Claude logo shows whether the session the item follows is working: an arc turns around it during a turn, and it stands alone otherwise. The arc pauses while another window has focus. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The arc needs Usage 0.4.0 or later.
+
+The Codex logo turns while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write. Like the arc, it pauses while another window has focus.
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
 

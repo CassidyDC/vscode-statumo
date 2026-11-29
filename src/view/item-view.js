@@ -15,11 +15,12 @@ import { buildTooltip } from './tooltip/index.js'
 const gap = ' '
 
 /**
- * How long a working session may go without a write before it counts as idle, in milliseconds.
- * The mod rewrites a working session's file every minute, so a quieter one has stopped mid-turn.
+ * How long a working session may go without a write before it counts as idle, in milliseconds, unless
+ * the session says otherwise. Claude Code's Usage mod rewrites a working session's file every minute,
+ * so a quieter one has stopped mid-turn.
  * @type {number}
  */
-const workingStaleMs = 3 * 60_000
+const defaultWorkingStaleMs = 3 * 60_000
 
 
 /**
@@ -32,14 +33,14 @@ function getActivity(session, now) {
   /** What the session last reported. */
   const activity = session?.activity ?? null
 
-  if (activity === 'working' && now.getTime() - session.updatedAt.getTime() > workingStaleMs) return 'idle'
+  if (activity === 'working' && now.getTime() - session.updatedAt.getTime() > (session.workingStaleMs ?? defaultWorkingStaleMs)) return 'idle'
 
   return activity
 }
 
 /**
- * The part that starts a tool's item, at each frame: its logo when it has one, with a turning arc while a
- * session works, or else its name.
+ * The part that starts a tool's item, at each frame: its logo when it has one, animated while a session
+ * works, or else its name.
  * @param {{ label: string, icons?: { idle: string, working: string[] } }} tool - The tool's short name and logo icons.
  * @param {'working' | 'idle' | null} activity - Whether the session is working or idle.
  * @returns {string[]} The part's text at each frame; one frame when it doesn't move.

@@ -86,5 +86,16 @@ test('starts with the tool logo, with a turning arc while working, and counts a 
   assert.equal(viewFor('idle', 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('working', 4).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('idle', 1).frames, null)
+
+  /** A working session that allows ten quiet minutes, read four minutes after its last write. */
+  const patient = buildItemView({ label: 'Codex', name: 'Codex' }, {
+    session: { title: null, cwd: '/work/project', context: null, activity: 'working', workingStaleMs: 10 * 60_000, updatedAt: new Date(now.getTime() - 4 * 60_000) },
+    limits: { fiveHour: null, sevenDay: null },
+    limitsUpdatedAt: null,
+    plan: null,
+    access: null,
+  }, thresholds, now)
+
+  assert.match(patient.label, /^Codex working,/)
   assert.equal(viewFor(null, 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
 })

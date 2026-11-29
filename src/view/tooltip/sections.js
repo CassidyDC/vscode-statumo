@@ -66,7 +66,7 @@ function limitSection(key, limit, settings, now) {
  */
 function resetSection(resets, now) {
   /** The section's label, the reset that would be used next, and the link that uses it. */
-  const label = sectionLabel('debug-restart', 'Usage Resets')
+  const label = sectionLabel('gift', 'Usage Resets')
   const next = resets.credits?.[0] ?? null
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 

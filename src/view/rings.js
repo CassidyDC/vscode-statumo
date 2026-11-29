@@ -91,4 +91,20 @@ const claudeIconIds = {
   idle: 'statumo-claude',
   working: Array.from({ length: claudeSpinFrames }, (_, index) => `statumo-claude-spin-${index}`),
 }
-export { claudeIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }
+
+/**
+ * How many frames the Codex logo turns through while a session works, each a thirty-sixth of a turn on.
+ * Its six petals repeat every sixth of a turn, so these frames loop.
+ * @type {number}
+ */
+const codexSpinFrames = 6
+
+/**
+ * The icon ids of the Codex logo that starts the Codex item: still while idle, and while working, one per frame of its turn.
+ * @type {{ idle: string, working: string[] }}
+ */
+const codexIconIds = {
+  idle: 'statumo-codex',
+  working: Array.from({ length: codexSpinFrames }, (_, index) => `statumo-codex-spin-${index}`),
+}
+export { claudeIconIds, codexIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }

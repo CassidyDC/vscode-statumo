@@ -5,14 +5,14 @@
 
 import { createClaudeReader } from './claude/index.js'
 import { createCodexReader } from './codex/index.js'
-import { claudeIconIds } from '../view/rings.js'
+import { claudeIconIds, codexIconIds } from '../view/rings.js'
 
 /**
  * One tool's status bar item.
  * @typedef {object} Tool
  * @property {'claude' | 'codex'} id - The tool's settings key.
  * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
- * @property {{ idle: string, working: string }} [icons] - The tool's logo icons, which start its item in place of its name: still while idle, and spinning while working.
+ * @property {{ idle: string, working: string[] }} [icons] - The tool's logo icons, which start its item in place of its name: still while idle, and a frame each of its animation while working.
  * @property {string} name - The tool's full name.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage.
@@ -76,6 +76,7 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
       id: 'codex',
       label: 'Codex',
       name: 'Codex',
+      icons: codexIconIds,
       priority: basePriority + priorityStep,
 
       /**

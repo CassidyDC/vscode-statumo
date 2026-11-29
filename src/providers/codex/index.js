@@ -13,6 +13,14 @@ import { createLogScanner } from './scan.js'
 import { createTitleReader } from './titles.js'
 
 /**
+ * How long a working Codex session may go without writing to its log before it counts as idle, in
+ * milliseconds. Codex writes nothing while the model thinks, which can take minutes, and logs no end
+ * to a turn that quit, so this is longer than Claude Code's.
+ * @type {number}
+ */
+const codexWorkingStaleMs = 10 * 60_000
+
+/**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
  * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
@@ -66,6 +74,8 @@ function createCodexReader() {
           title: (head.id && titles.get(head.id)) || null,
           cwd: head.cwd,
           context: scan.context,
+          activity: scan.activity,
+          workingStaleMs: codexWorkingStaleMs,
           updatedAt: new Date(log.mtimeMs),
         }
       }

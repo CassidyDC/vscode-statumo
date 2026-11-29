@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: an arc turns around it during a turn, and it stands alone otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
+- Turn the Codex logo while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
 
 - Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm.
 - Read Codex's current limits from the Codex app server every few minutes, and show them when they're newer than the session logs' limits.
@@ -17,7 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Start the Claude Code item with the Claude logo in place of the name Claude.
+- Start the Claude Code item with the Claude logo in place of the name Claude, and the Codex item with the Codex logo in place of the name Codex.
+- Mark the hover's **Usage Resets** section with a gift icon instead of a restart icon, which looked like a button.
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
 
 ### Fixed

@@ -244,3 +244,41 @@ test('Codex: counts a usage-limit error after the latest limits as the fullest w
 
   assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).limits.fiveHour.percentUsed, 4)
 })
+
+test('Codex: marks the session working from a turn start until the turn completes', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's log. */
+  const homeDirectory = path.join(root, 'codex-activity')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const logPath = path.join(day, 'rollout-2026-11-22T09-00-00-03c400c0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Build a turn event line.
+   * @param {string} type - The event's type.
+   * @returns {string} The line.
+   */
+  const turnEvent = type => JSON.stringify({ type: 'event_msg', payload: { type } })
+
+  /**
+   * Read the workspace session's activity.
+   * @returns {Promise<'working' | 'idle' | null>} The activity.
+   */
+  const readActivity = async () => (await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.activity
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${JSON.stringify({ type: 'session_meta', payload: { cwd: '/work/project' } })}\n${tokenCount({ timestamp: '2026-11-22T09:00:00.000Z', tokens: 1000 })}\n`)
+
+  assert.equal(await readActivity(), null)
+
+  await fs.appendFile(logPath, `${turnEvent('task_started')}\n${tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 2000 })}\n`)
+
+  assert.equal(await readActivity(), 'working')
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.workingStaleMs, 10 * 60_000)
+
+  await fs.appendFile(logPath, `${turnEvent('task_complete')}\n`)
+
+  assert.equal(await readActivity(), 'idle')
+})

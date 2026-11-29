@@ -232,7 +232,7 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   const tooltip = buildTooltip('Codex', usage, thresholds, now)
   const spentTooltip = buildTooltip('Codex', spent, thresholds, now)
 
-  assert.match(tooltip, /codicon-debug-restart"><\/span>\u00a0Usage Resets/)
+  assert.match(tooltip, /codicon-gift"><\/span>\u00a0Usage Resets/)
   assert.match(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
   assert.match(tooltip, /<h2>2 .*available.*<\/h2>/)
   assert.match(tooltip, /Next: Full reset \(Weekly \+ 5 hr\), expires Dec 2/)
