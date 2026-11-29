@@ -323,3 +323,23 @@ test('Codex: leaves out limits from logs that last changed more than a week ago'
   assert.equal(usage.limits.fiveHour, null)
   assert.equal(usage.limitsUpdatedAt, null)
 })
+
+test('Codex: finds the workspace of a log first read before its header was written', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the log. */
+  const homeDirectory = path.join(root, 'codex-late-head')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const logPath = path.join(day, 'rollout-2026-11-22T11-00-00-08b900b0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, '')
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session, null)
+
+  await fs.writeFile(logPath, `${JSON.stringify({ type: 'session_meta', payload: { cwd: '/work/project' } })}\n${tokenCount({ timestamp: now.toISOString(), tokens: 1000 })}\n`)
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.cwd, '/work/project')
+})

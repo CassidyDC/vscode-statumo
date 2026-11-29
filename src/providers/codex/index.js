@@ -89,7 +89,7 @@ function createCodexReader() {
       if (session && !canHoldNewerLimits) break
 
       /** The log's head, and whether it's the newest log in the workspace. */
-      const head = await heads.read(log.filePath)
+      const head = await heads.read(log.filePath, log.size)
       const isWorkspaceLog = !session && isInWorkspace(head.cwd, folders)
 
       if (!isWorkspaceLog && !canHoldNewerLimits) continue

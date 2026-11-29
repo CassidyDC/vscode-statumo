@@ -37,6 +37,7 @@ const dayMs = 86_400_000
  * @typedef {object} LogHead
  * @property {string | null} id - The session's id.
  * @property {string | null} cwd - The session's working folder.
+ * @property {boolean} isComplete - Whether the head was read in full: its first line ended, or the read filled the head's length.
  */
 
 /**
@@ -109,7 +110,8 @@ async function readHead(filePath) {
   const head = (await readRange(filePath, 0, headLength)).toString('utf8')
   const firstLine = head.split('\n', 1)[0]
   const idMatch = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(filePath)
-  if (!firstLine.includes('"session_meta"')) return { id: idMatch?.[1] ?? null, cwd: null }
+  const isComplete = head.includes('\n') || Buffer.byteLength(head) >= headLength
+  if (!firstLine.includes('"session_meta"')) return { id: idMatch?.[1] ?? null, cwd: null, isComplete }
 
   /**
    * The quoted `cwd` value, and that value parsed. The first line can be far longer than the
@@ -117,33 +119,37 @@ async function readHead(filePath) {
    */
   const cwdMatch = /"cwd"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(firstLine)
   const cwd = cwdMatch ? parseJson(cwdMatch[1]) : undefined
-  return { id: idMatch?.[1] ?? null, cwd: typeof cwd === 'string' ? cwd : null }
+  return { id: idMatch?.[1] ?? null, cwd: typeof cwd === 'string' ? cwd : null, isComplete }
 }
 
 /**
- * Create a reader that reads each log's head once and keeps it.
- * @returns {{ read: (filePath: string) => Promise<LogHead>, retain: (filePaths: Iterable<string>) => void }} The reader.
+ * Create a reader that reads each log's head once it's complete and keeps it.
+ * @returns {{ read: (filePath: string, size: number) => Promise<LogHead>, retain: (filePaths: Iterable<string>) => void }} The reader.
  */
 function createHeadReader() {
   /**
-   * Each log's head, by path.
-   * @type {Map<string, LogHead>}
+   * Each log's head, and the log's size when it was read, by path.
+   * @type {Map<string, { head: LogHead, size: number }>}
    */
   const heads = new Map()
 
   /**
-   * Read a log's head, the first time only.
+   * Read a log's head, again only while it was incomplete and the log has grown since, such as a
+   * log caught before Codex finished writing its first line.
    * @param {string} filePath - The log file.
+   * @param {number} size - The log's size in bytes.
    * @returns {Promise<LogHead>} The log's head.
    */
-  async function read(filePath) {
+  async function read(filePath, size) {
     /** The log's cached head. */
-    let head = heads.get(filePath)
+    const cached = heads.get(filePath)
 
-    if (!head) {
-      head = await readHead(filePath)
-      heads.set(filePath, head)
-    }
+    if (cached && (cached.head.isComplete || size <= cached.size)) return cached.head
+
+    /** The head read now. */
+    const head = await readHead(filePath)
+
+    heads.set(filePath, { head, size })
 
     return head
   }

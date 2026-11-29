@@ -27,6 +27,7 @@ import { readLines } from './files.js'
  * doubling the length until `isSettled` accepts the state, the read reaches the start of the file,
  * or the length reaches `maxTailLength`. Later scans read only the complete lines appended since,
  * at most the last `maxTailLength` bytes of them, and an unchanged file returns the state it had.
+ * A file rewritten in place, which keeps its size but not its modified time, is scanned again from its tail.
  * @template S
  * @param {object} options - How to read and fold.
  * @param {number} options.tailLength - Bytes read from the end of a file on its first scan.
@@ -76,12 +77,12 @@ function createTailScanner({ tailLength, maxTailLength, initial, fold, isSettled
     if (entry && entry.size === size && entry.mtimeMs === mtimeMs) return entry.state
 
     /**
-     * Where reading the appended lines starts, when the file only grew: right after the last
+     * Where reading the appended lines starts, when the file grew: right after the last
      * complete line, or `maxTailLength` from the end when more than that was appended, so a file
      * that grew a lot between scans isn't read whole. Folding newer lines into the kept state
      * still leaves its latest readings current.
      */
-    const appendStart = entry && size >= entry.end ? Math.max(entry.end, size - maxTailLength) : null
+    const appendStart = entry && size > entry.size && size >= entry.end ? Math.max(entry.end, size - maxTailLength) : null
 
     /** The complete lines appended since the last scan, skipping a partial first line when reading starts mid-file. */
     const appended = appendStart === null
