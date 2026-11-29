@@ -6,8 +6,8 @@
 import os from 'node:os'
 import path from 'node:path'
 import * as vscode from 'vscode'
-import { readSettings } from '../settings.js'
-import { findClaudeCli } from './cli.js'
+import { readSettings } from './settings.js'
+import { findClaudeCli } from './providers/claude/cli.js'
 
 /**
  * The Claude Code extension's id.

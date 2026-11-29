@@ -4,8 +4,8 @@
  */
 
 import * as vscode from 'vscode'
-import { fetchClaudeUsage } from './mod/cli.js'
-import { locateClaudeCli } from './mod/locate.js'
+import { fetchClaudeUsage } from './providers/claude/cli.js'
+import { locateClaudeCli } from './claude-cli.js'
 import { createUsageFetcher, fetchIntervalMs } from './providers/claude/usage-fetch.js'
 
 /**
