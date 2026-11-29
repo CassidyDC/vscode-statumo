@@ -8,8 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: an arc turns around it during a turn, and it stands alone otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
-- Turn the Codex logo while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
+- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: it spins inside an arc during a turn, and stands alone otherwise. The spin is VS Code's own, so the item's hover stays open while a session works. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
+- Spin the Codex logo while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
 
 - Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm. Statumo reads the resets again from the Codex app server before it asks, so the confirmation never names a reset from an earlier or failed read, or from another Codex home folder.
 - Read Codex's current limits from the Codex app server every few minutes, using the program the Codex extension ships for this platform, and show them when they're newer than the session logs' limits, or before Codex has written any session log.

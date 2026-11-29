@@ -1,10 +1,10 @@
 /**
  * Logo glyphs.
- * @file Draw the Claude and Codex logos that start each tool's status bar item, still and at each frame of their working animation.
+ * @file Draw the Claude and Codex logos that start each tool's status bar item, and the Claude logo with the arc it spins inside while working.
  */
 
 import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
-import { absolutePath, boundingCircle, fitPath, outlinePoints, rotatePath } from './paths.js'
+import { absolutePath, boundingCircle, fitPath, outlinePoints } from './paths.js'
 import { arcSegment } from './shapes.js'
 
 /**
@@ -29,7 +29,7 @@ const claudeArcThickness = 1.1
 const claudeArcGap = 0.75
 
 /**
- * How much of a turn the turning arc covers.
+ * How much of a turn the arc covers.
  * @type {number}
  */
 const claudeArcFraction = 0.3
@@ -47,21 +47,17 @@ function fitClaudeLogo() {
 }
 
 /**
- * Draw the Claude logo glyph, centered, with an arc around it at one frame of its turn while a session
- * works. The logo is the same size either way, so the item doesn't jump between them.
- * @param {number | null} frame - Which frame of the arc's turn to draw, or null for the logo alone.
+ * Draw the Claude logo glyph, centered, with an arc from 12 o'clock around it while a session works,
+ * which the item spins. The logo is the same size either way, so the item doesn't jump between them.
+ * @param {boolean} hasArc - Whether to draw the arc.
  * @param {string} logo - The logo's path data, fitted inside the arc by `fitClaudeLogo`.
  * @returns {string} The glyph's SVG.
  */
-function claudeSvg(frame, logo) {
-  /** The arc at this frame, when there is one. */
-  const arc = frame === null ? '' : arcSegment(claudeArcOuter, claudeArcOuter - claudeArcThickness, frame / claudeIconIds.working.length, claudeArcFraction)
-
-  /** The arc, then the logo. */
-  const d = arc + logo
+function claudeSvg(hasArc, logo) {
+  /** The arc, when there is one, then the logo. */
+  const d = (hasArc ? arcSegment(claudeArcOuter, claudeArcOuter - claudeArcThickness, 0, claudeArcFraction) : '') + logo
   return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
 }
-
 
 /**
  * The size the Codex logo draws at inside its 16-unit box, leaving half a unit around each edge like codicons.
@@ -70,14 +66,7 @@ function claudeSvg(frame, logo) {
 const codexLogoSize = 15
 
 /**
- * How much of a turn the Codex logo turns through across its frames: a sixth, since its six petals
- * look the same a sixth of a turn on, so the last frame leads back into the first.
- * @type {number}
- */
-const codexTurn = 1 / 6
-
-/**
- * Fit the Codex logo to the box, centered on the middle of its petals so it turns in place.
+ * Fit the Codex logo to the box, centered on the middle of its petals so it spins in place.
  * @returns {string} The logo's path data, in the 16-unit grid.
  */
 function fitCodexLogo() {
@@ -89,15 +78,12 @@ function fitCodexLogo() {
 }
 
 /**
- * Draw the Codex logo glyph, still or turned to one frame of its working turn.
- * @param {number | null} frame - Which frame of the turn to draw, or null for the logo still.
+ * Draw the Codex logo glyph.
  * @param {string} logo - The logo's path data, fitted by `fitCodexLogo`.
  * @returns {string} The glyph's SVG.
  */
-function codexSvg(frame, logo) {
-  /** The logo, turned to the frame. */
-  const d = frame === null ? logo : rotatePath(logo, (frame / codexIconIds.working.length) * codexTurn)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
+function codexSvg(logo) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${logo}"/></svg>`
 }
 
 /**
@@ -107,8 +93,7 @@ function codexSvg(frame, logo) {
 const logoCodePointBase = 0xe190
 
 /**
- * Every logo glyph: the Claude logo still and at each frame of its turning arc, then the Codex logo
- * still and at each frame of its turn.
+ * Every logo glyph: the Claude logo alone and with its arc, then the Codex logo.
  * @returns {import('./glyphs.js').Glyph[]} The glyphs.
  */
 function collectLogoGlyphs() {
@@ -118,10 +103,9 @@ function collectLogoGlyphs() {
 
   /** The glyphs, before their code points. */
   const glyphs = [
-    { id: claudeIconIds.idle, description: 'Claude logo', svg: claudeSvg(null, claude) },
-    ...claudeIconIds.working.map((id, frame) => ({ id, description: `Claude logo with its working arc at frame ${frame + 1}`, svg: claudeSvg(frame, claude) })),
-    { id: codexIconIds.idle, description: 'Codex logo', svg: codexSvg(null, codex) },
-    ...codexIconIds.working.map((id, frame) => ({ id, description: `Codex logo turned to frame ${frame + 1}`, svg: codexSvg(frame, codex) })),
+    { id: claudeIconIds.idle, description: 'Claude logo', svg: claudeSvg(false, claude) },
+    { id: claudeIconIds.working, description: 'Claude logo with its working arc', svg: claudeSvg(true, claude) },
+    { id: codexIconIds.idle, description: 'Codex logo', svg: codexSvg(codex) },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
 }

@@ -77,34 +77,15 @@ function symbolIconId(kind) {
 }
 
 /**
- * How many frames the arc around the Claude logo turns through in one full turn while a session works.
- * @type {number}
+ * The icon ids of the Claude logo that starts the Claude Code item: alone while idle, and with an arc
+ * around it while working, which the item spins with VS Code's `~spin` modifier.
+ * @type {{ idle: string, working: string }}
  */
-const claudeSpinFrames = 12
+const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
 
 /**
- * The icon ids of the Claude logo that starts the Claude Code item: still while idle, and while working,
- * one per frame of an arc that turns around it, starting at 12 o'clock.
- * @type {{ idle: string, working: string[] }}
+ * The icon ids of the Codex logo that starts the Codex item. The same logo spins while working.
+ * @type {{ idle: string, working: string }}
  */
-const claudeIconIds = {
-  idle: 'statumo-claude',
-  working: Array.from({ length: claudeSpinFrames }, (_, index) => `statumo-claude-spin-${index}`),
-}
-
-/**
- * How many frames the Codex logo turns through while a session works, each a thirty-sixth of a turn on.
- * Its six petals repeat every sixth of a turn, so these frames loop.
- * @type {number}
- */
-const codexSpinFrames = 6
-
-/**
- * The icon ids of the Codex logo that starts the Codex item: still while idle, and while working, one per frame of its turn.
- * @type {{ idle: string, working: string[] }}
- */
-const codexIconIds = {
-  idle: 'statumo-codex',
-  working: Array.from({ length: codexSpinFrames }, (_, index) => `statumo-codex-spin-${index}`),
-}
+const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex' }
 export { claudeIconIds, codexIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }

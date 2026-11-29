@@ -39,22 +39,24 @@ function getActivity(session, now) {
 }
 
 /**
- * The part that starts a tool's item, at each frame: its logo when it has one, animated while a session
- * works, or else its name.
- * @param {{ label: string, icons?: { idle: string, working: string[] } }} tool - The tool's short name and logo icons.
+ * The part that starts a tool's item: its logo when it has one, spinning while a session works, or else its name.
+ *
+ * VS Code animates `~spin` itself. Changing the item's text instead redraws an open hover each time,
+ * since VS Code counts its tooltip as changed with each new text, which makes the hover flicker.
+ * @param {{ label: string, icons?: { idle: string, working: string } }} tool - The tool's short name and logo icons.
  * @param {'working' | 'idle' | null} activity - Whether the session is working or idle.
- * @returns {string[]} The part's text at each frame; one frame when it doesn't move.
+ * @returns {string} The part's text.
  */
-function toolMarks(tool, activity) {
-  if (!tool.icons) return [tool.label]
-  return activity === 'working' ? tool.icons.working.map(id => `$(${id})`) : [`$(${tool.icons.idle})`]
+function toolMark(tool, activity) {
+  if (!tool.icons) return tool.label
+  return activity === 'working' ? `$(${tool.icons.working}~spin)` : `$(${tool.icons.idle})`
 }
 
 /**
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
- * @property {string} text - The item's text: the tool's logo, or else its name, then context and each window.
- * @property {string[] | null} frames - The item's text at each frame of the logo's turning arc while a session works, or null when it stands still.
+ * @property {string} text - The item's text: the tool's logo, spinning while a session works, or else its name, then context and each window.
+ * @property {boolean} isWorking - Whether the session is working, so the logo spins.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
  * @property {string} label - The screen reader label.
@@ -63,7 +65,7 @@ function toolMarks(tool, activity) {
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
  * and its tooltip has the full breakdown.
- * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string[] } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
+ * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
@@ -83,13 +85,9 @@ function buildItemView(tool, usage, settings, now) {
     ...segments.windows.map(window => `${windowNames[window.key]} ${window.value === null ? 'not reported yet' : `${window.value} used`}`),
   ]
 
-  /** The item's text after its first part, and the text at each frame. */
-  const rest = [segments.context.text, ...segments.windows.map(window => window.text)]
-  const frames = toolMarks(tool, activity).map(mark => [mark, ...rest].join(gap))
-
   return {
-    text: frames[0],
-    frames: frames.length > 1 ? frames : null,
+    text: [toolMark(tool, activity), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
+    isWorking: activity === 'working',
     tooltip: buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null),
     level: getToolLevel(usage.limits, settings, now),
     label: `${tool.name} ${parts.join(', ')}`,

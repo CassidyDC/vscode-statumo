@@ -65,14 +65,14 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   assert.equal(view.label, 'Claude Code no context yet, 5-hour limit 10% used, weekly limit 20% used, weekly Fable limit 92% used')
 })
 
-test('starts with the tool logo, with a turning arc while working, and counts a quiet working session as idle', () => {
+test('starts with the tool logo, spinning while working, and counts a quiet working session as idle', () => {
   /**
    * Build the Claude item for a session with the given activity, last written some minutes ago.
    * @param {'working' | 'idle' | null} activity - The session's activity.
    * @param {number} minutesAgo - How long ago the session was written.
    * @returns {import('../../src/view/item-view.js').ItemView} The item's content.
    */
-  const viewFor = (activity, minutesAgo) => buildItemView({ label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: ['statumo-claude-spin-0', 'statumo-claude-spin-1'] } }, {
+  const viewFor = (activity, minutesAgo) => buildItemView({ label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
     session: { title: null, cwd: '/work/project', context: null, activity, updatedAt: new Date(now.getTime() - minutesAgo * 60_000) },
     limits: { fiveHour: null, sevenDay: null },
     limitsUpdatedAt: null,
@@ -80,12 +80,13 @@ test('starts with the tool logo, with a turning arc while working, and counts a 
     access: null,
   }, thresholds, now)
 
-  assert.equal(viewFor('working', 1).text, '$(statumo-claude-spin-0) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
-  assert.deepEqual(viewFor('working', 1).frames, ['$(statumo-claude-spin-0) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)', '$(statumo-claude-spin-1) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)'])
+  assert.equal(viewFor('working', 1).text, '$(statumo-claude-working~spin) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+  assert.equal(viewFor('working', 1).isWorking, true)
   assert.equal(viewFor('working', 1).label, 'Claude Code working, no context yet, 5-hour limit not reported yet, weekly limit not reported yet')
   assert.equal(viewFor('idle', 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('working', 4).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
-  assert.equal(viewFor('idle', 1).frames, null)
+  assert.equal(viewFor('idle', 1).isWorking, false)
+  assert.equal(viewFor('working', 4).isWorking, false)
 
   /** A working session that allows ten quiet minutes, read four minutes after its last write. */
   const patient = buildItemView({ label: 'Codex', name: 'Codex' }, {
