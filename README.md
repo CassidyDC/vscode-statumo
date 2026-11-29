@@ -85,7 +85,24 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 ## Privacy
 
-Statumo only reads files on your machine and makes no network requests. It runs Claude Code's command line only to list your plugins and, once you agree, to install or update the Usage mod. For Claude Code, that includes the end of the followed session's transcript, which Statumo reads only to find the chat title. Session titles and folders appear only in the hover tooltip.
+Statumo makes no network requests of its own. It reads files on your machine and runs Claude Code's and Codex's own programs, which contact their services with your existing sign-ins.
+
+What runs without asking:
+
+- **Reading files.** Statumo reads the Usage mod's files, the end of the followed Claude Code session's transcript for its title, Codex's session logs and session index, and the two sign-in files below.
+- **Sign-in files.** `~/.claude.json` and `~/.codex/auth.json` also hold an API key and sign-in tokens. Statumo keeps only the plan, the billing type, whether a key is saved, and Codex's `auth_mode`.
+- **`claude -p /usage`.** Every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus, Statumo has Claude Code fetch your account's usage. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns it off. It's skipped for an API key.
+- **`codex app-server`.** When the window opens, every 5 minutes while it has focus, and when it gets focus after more than a minute, Statumo asks the Codex app server for your limits and usage resets. Turning off the Codex item with `statumo.codex.enabled` stops it.
+- **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days.
+- **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.
+
+What waits for you:
+
+- Installing or updating the Usage mod, which Statumo offers and does only once you choose **Install** or **Update**.
+- Using a Codex usage reset, which Statumo does only once you confirm.
+- Fetching usage now, from the refresh icon or the **Fetch … Usage Now** commands.
+
+Session titles and folders appear only in the hover tooltip.
 
 ## Development
 
