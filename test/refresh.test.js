@@ -1,6 +1,6 @@
 /**
  * Refresh loop tests.
- * @file Check that overlapping refreshes fold into one more pass, failures are logged once, and the timer pauses without focus.
+ * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, and the timer pauses without focus.
  */
 
 import assert from 'node:assert/strict'
@@ -101,17 +101,72 @@ test('folds refreshes asked for during a pass into one more pass', async () => {
     read: () => (reads[0] === 1 ? firstUsage : {}),
   })
 
-  /** The first pass. */
+  /** The first pass, and two asked for while it runs. */
   const first = loop.refresh()
+  const queued = [loop.refresh(), loop.refresh()]
 
-  await loop.refresh()
-  await loop.refresh()
   release({})
-  await first
+  await Promise.all([first, ...queued])
   loop.dispose()
 
   assert.equal(reads[0], 2)
   assert.equal(renders[0], 2)
+})
+
+test('resolves a refresh asked for during a pass only once its own pass has drawn', async () => {
+  /** Resolves the first read, and the first read's usage, which waits until then. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** A loop whose first read waits until released. */
+  const { loop, reads, renders } = fakeLoop({
+    /**
+     * Wait on the first read only.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: () => (reads[0] === 1 ? firstUsage : {}),
+  })
+
+  /** The renders seen once each refresh resolved. */
+  const seen = []
+
+  void loop.refresh().then(() => seen.push(renders[0]))
+  void loop.refresh().then(() => seen.push(renders[0]))
+  release({})
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(seen, [2, 2])
+})
+
+test('draws nothing after it is disposed, even for a read already running', async () => {
+  /** Resolves the first read, and the first read's usage, which waits until then. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** A loop whose first read waits until released. */
+  const { loop, reads, renders } = fakeLoop({
+    /**
+     * Wait on the first read only.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: () => (reads[0] === 1 ? firstUsage : {}),
+  })
+
+  /** The first pass, and one asked for while it runs. */
+  const first = loop.refresh()
+  const queued = loop.refresh()
+
+  loop.dispose()
+  release({})
+  await Promise.all([first, queued, loop.refresh()])
+
+  assert.equal(renders[0], 0)
+  assert.equal(reads[0], 1)
 })
 
 test('logs a repeated read failure once', async () => {

@@ -12,14 +12,15 @@ const refreshIntervalMs = 3000
 /**
  * A running refresh loop.
  * @typedef {object} RefreshLoop
- * @property {() => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass.
- * @property {() => void} dispose - Stops the timer.
+ * @property {() => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass, and resolves once the items show what was asked for.
+ * @property {() => void} dispose - Stops the timer and any pass that's running, so nothing is redrawn afterward.
  */
 
 /**
  * Start refreshing the items every few seconds while the window has focus.
  *
- * A refresh asked for while one runs waits and runs once after it, however many were asked for.
+ * A refresh asked for while one runs waits and runs once after it, however many were asked for, and
+ * each call resolves once that pass is done.
  * A tool whose read fails keeps its last drawing, and each new failure message is logged once.
  * @param {object} options - What to refresh, and where its inputs come from.
  * @param {import('./providers/index.js').Tool[]} options.tools - The tools.
@@ -34,9 +35,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
   /** The last failure message of each tool, by tool id. */
   const lastErrors = new Map()
 
-  /** Whether a pass is running, and whether another was asked for meanwhile. */
-  let isRefreshing = false
+  /** The passes running, whether another was asked for meanwhile, and whether the loop was disposed. */
+  let running = null
   let isRefreshQueued = false
+  let isDisposed = false
 
   /**
    * Read one tool's usage and redraw its item, logging a new failure message once.
@@ -56,7 +58,13 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
     }
 
     try {
-      item.render(await tool.read(settings, folders, now), settings, now)
+      /** The tool's usage. */
+      const usage = await tool.read(settings, folders, now)
+
+      // A read that finishes after the loop was disposed draws nothing, since the item is gone.
+      if (isDisposed) return
+
+      item.render(usage, settings, now)
       lastErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */
@@ -68,30 +76,34 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
 
   /**
    * Re-read every tool's usage and redraw its item, folding overlapping calls into one more pass.
-   * @returns {Promise<void>} Resolves once the items are redrawn.
+   * @returns {Promise<void>} Resolves once the items are redrawn, including the pass a call made while one ran asked for.
    */
-  async function refresh() {
-    if (isRefreshing) {
+  function refresh() {
+    if (isDisposed) return Promise.resolve()
+
+    if (running) {
       isRefreshQueued = true
-      return
+      return running
     }
 
-    isRefreshing = true
+    running = (async () => {
+      try {
+        do {
+          isRefreshQueued = false
 
-    try {
-      do {
-        isRefreshQueued = false
+          /** The settings, workspace folders, and time this pass reads with. */
+          const settings = readSettings()
+          const folders = readFolders()
+          const now = new Date()
 
-        /** The settings, workspace folders, and time this pass reads with. */
-        const settings = readSettings()
-        const folders = readFolders()
-        const now = new Date()
+          await Promise.all(tools.map(tool => refreshTool(tool, settings, folders, now)))
+        } while (isRefreshQueued && !isDisposed)
+      } finally {
+        running = null
+      }
+    })()
 
-        await Promise.all(tools.map(tool => refreshTool(tool, settings, folders, now)))
-      } while (isRefreshQueued)
-    } finally {
-      isRefreshing = false
-    }
+    return running
   }
 
   /**
@@ -109,10 +121,13 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
     refresh,
 
     /**
-     * Stop the refresh timer.
+     * Stop the refresh timer, and keep a pass that's running from drawing.
      * @returns {void}
      */
-    dispose: () => clearInterval(timer),
+    dispose: () => {
+      isDisposed = true
+      clearInterval(timer)
+    },
   }
 }
 
