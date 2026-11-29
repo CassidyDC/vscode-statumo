@@ -67,4 +67,17 @@ function getToolLevel(limits, thresholds, now) {
   return null
 }
 
-export { getToolLevel, getWindowLevel, isLimitStale, percentLeft, percentUsed }
+/**
+ * Whether a session's context is too old to show: the session hasn't changed in longer than the
+ * idle cut-off, so the chat it belongs to has likely ended, even though nothing marks it closed.
+ * @param {import('./model.js').SessionReading | null} session - The session.
+ * @param {Date} now - The current time.
+ * @param {number | undefined} idleHours - The cut-off in hours, or 0 or less to always show the context.
+ * @returns {boolean} True when the context should not be shown.
+ */
+function isContextStale(session, now, idleHours) {
+  if (!session || !(idleHours > 0)) return false
+  return now.getTime() - session.updatedAt.getTime() > idleHours * 3_600_000
+}
+
+export { getToolLevel, getWindowLevel, isContextStale, isLimitStale, percentLeft, percentUsed }

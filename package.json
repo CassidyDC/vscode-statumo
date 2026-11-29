@@ -780,6 +780,12 @@
           "default": false,
           "markdownDescription": "Show how long until each rate-limit window resets after its reset time in the tooltip, such as `(4h 30m)`."
         },
+        "statumo.contextIdleHours": {
+          "type": "number",
+          "default": 4,
+          "minimum": 0,
+          "markdownDescription": "Hours a chat may go without activity before its context stops showing, since neither Claude Code nor Codex marks a chat as closed. The item then shows an empty context ring until a chat in the workspace is active again. Set to `0` to always show the last chat's context."
+        },
         "statumo.claude.enabled": {
           "type": "boolean",
           "default": true,

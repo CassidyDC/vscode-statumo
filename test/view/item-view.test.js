@@ -120,3 +120,27 @@ test('collapses to the idle logo with no warning color until the 5-hour reset', 
   assert.equal(view.label, 'Claude Code usage hidden until the 5-hour limit resets at 2:30 PM')
   assert.match(view.tooltip, /Show again/)
 })
+
+test('shows an empty context ring once the chat has gone longer than the idle cut-off without activity', () => {
+  /**
+   * Build the Claude item for a chat at 51% last active some hours ago.
+   * @param {number} hoursAgo - How long ago the chat was last active.
+   * @param {number} contextIdleHours - The idle cut-off.
+   * @returns {import('../../src/view/item-view.js').ItemView} The item's content.
+   */
+  const viewFor = (hoursAgo, contextIdleHours) => buildItemView({ label: 'Claude', name: 'Claude Code' }, {
+    session: { title: 'Old chat', cwd: '/work/project', context: { tokens: 131_237, window: 258_400, percent: 50.8 }, updatedAt: new Date(now.getTime() - hoursAgo * 3_600_000) },
+    limits: { fiveHour: null, sevenDay: null },
+    limitsUpdatedAt: null,
+    plan: null,
+    access: null,
+  }, { ...thresholds, contextIdleHours }, now)
+
+  assert.match(viewFor(3, 4).text, /\$\(statumo-cx-50\)\s51%/)
+  assert.match(viewFor(5, 4).text, /^Claude\s\$\(statumo-cx-0\)\s\$\(statumo-5h-0\)/)
+  assert.match(viewFor(5, 4).label, /no context yet/)
+  assert.match(viewFor(5, 4).tooltip, /No recent chat in this workspace/)
+  assert.match(viewFor(5, 4).tooltip, /Last chat 5h ago/)
+  assert.match(viewFor(48, 0).text, /51%/)
+  assert.match(viewFor(48, undefined).text, /51%/)
+})

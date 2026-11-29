@@ -21,6 +21,7 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
  * @property {number} errorThreshold - Percent left at or below which an item shows an error.
  * @property {'12h' | '24h'} timeFormat - Which clock the tooltip shows reset times on.
  * @property {boolean} showTimeUntilReset - Whether the tooltip adds how long until each reset.
+ * @property {number} contextIdleHours - How long a session may go unchanged before its context isn't shown, in hours, or 0 to always show it.
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
@@ -50,6 +51,7 @@ function readSettings() {
     errorThreshold: config.get('errorThreshold', 10),
     timeFormat: config.get('timeFormat') === '24h' ? '24h' : '12h',
     showTimeUntilReset: config.get('showTimeUntilReset', false) === true,
+    contextIdleHours: Math.max(0, Number(config.get('contextIdleHours', 4)) || 0),
     claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),

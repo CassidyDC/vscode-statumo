@@ -6,22 +6,26 @@
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
 import { canCollapse } from '../../usage/collapse.js'
-import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js'
+import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
 import { actionSection, amount, commandArgsLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
- * Build the tooltip section for the session's context.
+ * Build the tooltip section for the session's context. A session idle for longer than the cut-off
+ * shows no context, with how long ago it was last used.
  * @param {import('../../usage/model.js').SessionReading | null} session - The workspace's session.
+ * @param {Date} [now] - The current time.
+ * @param {{ contextIdleHours?: number }} [settings] - The context idle cut-off, in hours.
  * @returns {string} The section's HTML.
  */
-function contextSection(session) {
+function contextSection(session, now = new Date(), settings = {}) {
   /** The section's label, led by the context symbol. */
   const label = sectionLabel(symbolIconId('cx'), 'Context')
 
   if (!session) return statusSection(label, null, 'No session in this workspace yet', null)
+  if (isContextStale(session, now, settings.contextIdleHours)) return statusSection(label, `Last chat ${formatAge(session.updatedAt, now).toLowerCase()}`, 'No recent chat in this workspace', null)
   if (!session.context) return statusSection(label, null, 'Not reported yet', null)
 
   /** The context reading's values, and the token counts across from the label. */

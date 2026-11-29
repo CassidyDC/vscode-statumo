@@ -23,7 +23,7 @@ Once a tool's 5-hour limit is fully used, its hover's 5-hour section offers **Hi
 
 ## What each part follows
 
-- **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring.
+- **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring. Neither tool marks a chat as closed, and a new chat leaves no trace until its first message, so once the followed chat has gone 4 hours without activity, context shows an empty ring again, and the hover says when the last chat was used. `statumo.contextIdleHours` sets how long, and `0` keeps showing the last chat's context. Archiving a Codex chat stops Statumo following it right away.
 - **Rate limits** belong to your account, so they come from the most recent reading in any session. For Claude Code, that's whichever is newer: the Usage mod's reading or the usage Claude Code itself last fetched. The Fable limit only comes from the latter.
 - When a window's reset time passes with no newer reading, it shows 0%, and its hover section says when it reset, until the tool reports again. Use on another app, such as claude.ai or ChatGPT, counts against the same limits and shows up at the next reading. A window the tool hasn't reported yet shows just an empty ring.
 - An item turns the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
@@ -70,6 +70,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.showTimeUntilReset` | `false` | Add how long until each limit resets after its reset time in the hover, such as `(4h 30m)`. |
+| `statumo.contextIdleHours` | `4` | Hours a chat may go without activity before its context stops showing. `0` always shows the last chat's context. |
 | `statumo.claude.enabled` | `true` | Show the Claude Code item. |
 | `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. Naming `~/.claude` uses it even when `CLAUDE_CONFIG_DIR` points elsewhere. Statumo reads this folder and runs Claude Code with it. |
 | `statumo.claude.usageRefreshMinutes` | `15` | How often Statumo has Claude Code fetch your usage again, so the Fable limit stays current. Runs only after Claude Code has been used since the last fetch, at most every 5 minutes. `0` turns it off. |

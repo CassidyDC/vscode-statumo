@@ -3,7 +3,7 @@
  * @file Build the context and rate-limit parts of a tool's status bar item, each led by a progress ring.
  */
 
-import { isLimitStale, percentUsed } from '../usage/levels.js'
+import { isContextStale, isLimitStale, percentUsed } from '../usage/levels.js'
 import { ringIcon } from './rings.js'
 
 /**
@@ -60,13 +60,15 @@ function buildWindowSegment(key, ring, limit, now) {
 /**
  * Build a tool's status bar segments: the percent of context used, then of each window used,
  * each percent led by a ring that fills to match it. The Fable window only appears once it's reported.
+ * A session idle for longer than the cut-off shows just an empty context ring.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
+ * @param {{ contextIdleHours?: number }} [settings] - The context idle cut-off, in hours.
  * @returns {{ context: ContextSegment, windows: WindowSegment[] }} The context and the windows.
  */
-function buildSegments(usage, now) {
-  /** The session's context percent, rounded, and as text. */
-  const percent = usage.session?.context?.percent ?? null
+function buildSegments(usage, now, settings = {}) {
+  /** The session's context percent, unless it's too old to show, rounded, and as text. */
+  const percent = isContextStale(usage.session, now, settings.contextIdleHours) ? null : usage.session?.context?.percent ?? null
   const used = percent === null ? null : Math.round(percent)
   const value = used === null ? null : `${used}%`
 

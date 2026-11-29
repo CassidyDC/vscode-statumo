@@ -90,7 +90,7 @@ function buildItemView(tool, usage, settings, now, { collapsedUntil = null } = {
   }
 
   /** The item's segments. */
-  const segments = buildSegments(usage, now)
+  const segments = buildSegments(usage, now, settings)
 
   /** Whether the session is working or idle. */
   const activity = getActivity(usage.session, now)

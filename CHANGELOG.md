@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Stop showing a chat's context once it has gone 4 hours without activity, since neither tool marks a chat as closed: the item shows an empty context ring, and the hover says when the last chat was used. The `statumo.contextIdleHours` setting sets how long, and `0` turns it off.
 - Add **Hide until reset** to the hover's 5-hour section once the limit is fully used, which shrinks the item to the tool's logo until the limit resets, in every window. **Show again** in the hover and **Statumo: Show Hidden Usage** bring it back sooner.
 - Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: it spins inside an arc during a turn, and stands alone otherwise. The spin is VS Code's own, so the item's hover stays open while a session works. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
 - Spin the Codex logo while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
