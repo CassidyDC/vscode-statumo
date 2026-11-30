@@ -233,10 +233,11 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   const spentTooltip = buildTooltip('Codex', spent, thresholds, now)
 
   assert.match(tooltip, /codicon-gift"><\/span>\u00a0Usage Resets/)
-  assert.match(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
-  assert.match(tooltip, /<h2>2 .*available.*<\/h2>/)
-  assert.match(tooltip, /Next: Full reset \(Weekly \+ 5 hr\), expires Dec 2/)
-  assert.match(spentTooltip, /<h2>0 /)
+  assert.match(tooltip, /<td align="right"><span style="[^"]*">Next: Full reset, expires Dec 2<\/span><\/td>/)
+  assert.doesNotMatch(tooltip, /Weekly \+ 5 hr/)
+  assert.match(tooltip, /<h2>2 <span[^>]*><small><small>available<\/small><\/small><\/span><small><small><span[^>]*> · <\/span><a href="command:statumo\.useCodexReset">Use reset<\/a><\/small><\/small><\/h2>/)
+  assert.doesNotMatch(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">/)
+  assert.match(spentTooltip, /<h2>0 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2>/)
   assert.doesNotMatch(spentTooltip, /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Usage Resets/)
 
@@ -245,14 +246,26 @@ test('shows the usage resets with a link that uses the next one, and no link whe
 
   assert.match(countOnly, /command:statumo\.useCodexReset/)
   assert.doesNotMatch(countOnly, /Next:/)
+  assert.doesNotMatch(countOnly, /Usage Resets<\/b><\/td><td/)
+
+  /**
+   * Build the Codex tooltip for one reset with a title.
+   * @param {string} title - The reset's title.
+   * @returns {string} The tooltip.
+   */
+  const titled = title => buildTooltip('Codex', makeUsage({ resets: { availableCount: 1, credits: [{ id: 'one', title, expiresAt: null }] } }), thresholds, now)
+
+  assert.match(titled('(Weekly + 5 hr)'), />Next: \(Weekly \+ 5 hr\)</)
+  assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
-test('puts a refresh icon at the right of the title when the tool has a refresh command', () => {
+test('puts a Refresh link at the right of the title when the tool has a refresh command', () => {
   /** A tooltip with a refresh command, and one without. */
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
+  assert.doesNotMatch(withRefresh, /codicon-refresh/)
   assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
 })
 

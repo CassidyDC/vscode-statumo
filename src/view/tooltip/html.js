@@ -181,10 +181,11 @@ function dimNote(note) {
  * Build a link that runs a command when clicked. The hover only runs commands it's trusted to run.
  * @param {string} command - The command's id.
  * @param {string} text - The link's text, unescaped.
+ * @param {string | null} [title] - What the link does, unescaped, which shows when the pointer rests on it, or null for none.
  * @returns {string} The link's HTML.
  */
-function commandLink(command, text) {
-  return `<a href="command:${command}">${escapeHtml(text)}</a>`
+function commandLink(command, text, title = null) {
+  return `<a href="command:${command}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</a>`
 }
 
 /**
@@ -210,13 +211,19 @@ function commandIconLink(command, icon, title) {
 }
 
 /**
- * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller twice.
+ * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller
+ * twice, then an optional link after a dimmed dot. The link sits inside the heading so it shares the
+ * count's baseline, and is made smaller twice so it's the size of the hover's other links.
  * @param {number} count - The count.
  * @param {string} word - What is counted, such as `available`, unescaped.
+ * @param {string | null} [link] - A command link, as HTML, or null for none.
  * @returns {string} The count's HTML.
  */
-function countAmount(count, word) {
-  return `<h2>${count} ${dim(`<small><small>${escapeHtml(word)}</small></small>`)}</h2>`
+function countAmount(count, word, link = null) {
+  /** The dot and link after the word, made smaller twice. */
+  const end = link ? `<small><small>${dim(' · ')}${link}</small></small>` : ''
+
+  return `<h2>${count} ${dim(`<small><small>${escapeHtml(word)}</small></small>`)}${end}</h2>`
 }
 
 /**

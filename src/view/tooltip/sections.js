@@ -10,7 +10,7 @@ import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../..
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { actionSection, amount, commandArgsLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandArgsLink, commandLink, countAmount, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -81,8 +81,18 @@ function limitSection(key, limit, settings, now, collapse = null) {
 }
 
 /**
- * Build the tooltip section for the account's usage resets: how many there are, what the next one
- * resets and when it expires, and a link that uses it.
+ * Shorten a reset's title for the hover by dropping a trailing parenthesized part, so
+ * `Full reset (Weekly + 5 hr)` shows as `Full reset`. A title that would be left empty stays whole.
+ * @param {string} title - The reset's title from Codex.
+ * @returns {string} The shortened title.
+ */
+function shortResetTitle(title) {
+  return title.replace(/\s*\([^)]*\)$/, '') || title
+}
+
+/**
+ * Build the tooltip section for the account's usage resets: what the next one resets and when it
+ * expires across from the label, then how many there are, with a link that uses one beside the count.
  * @param {import('../../providers/codex/live.js').ResetCredits} resets - The account's resets.
  * @param {Date} now - The current time.
  * @returns {string} The section's HTML.
@@ -94,8 +104,8 @@ function resetSection(resets, now) {
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 
   /** What the next reset resets, and when it expires. */
-  const detail = next ? `Next: ${next.title}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
-  return actionSection(label, link, `${countAmount(resets.availableCount, 'available')}${detail ? `<p>${dim(escapeHtml(detail))}</p>` : ''}`)
+  const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
+  return tooltipSection(label, detail, countAmount(resets.availableCount, 'available', link), null)
 }
 
 /**
