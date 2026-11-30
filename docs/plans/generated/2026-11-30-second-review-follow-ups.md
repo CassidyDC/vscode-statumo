@@ -198,14 +198,20 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 **Approach.**
 
 - Add `test/support/fake-vscode.js` with only what these modules use:
-  - `window`: `createStatusBarItem`, `showWarningMessage`, `showInformationMessage`, `showErrorMessage` and `withProgress`;
+  - `window`: `createStatusBarItem`, `showWarningMessage`, `showInformationMessage`, `showErrorMessage`, `withProgress`, and `state.focused`, which [src/claude-usage.js](../../../src/claude-usage.js) reads and tests can set;
   - `workspace.getConfiguration`;
   - `extensions.getExtension`;
   - `ThemeColor`, `MarkdownString`, `StatusBarAlignment` and `ProgressLocation`.
 - Each fake records its calls, and each dialog answers from a queue the test sets. Export a `reset()` that clears both between tests.
+- Add a `fakeContext({ extensionPath })` helper for [src/mod/prompt.js](../../../src/mod/prompt.js), which takes VS Code's extension context. It has the `extensionPath` the module reads, and a `globalState` with `get` and `update` that keeps values in a `Map`, so tests can check what was stored.
+- Never run the real `codex` or `claude` programs:
+  - `codex-resets.js` finds `codex` in the Codex extension's `bin/<platform>/` folder and starts `codex app-server`. `mod/prompt.js` and `claude-cli.js` find `claude` in the Claude Code extension's `resources/native-binary/` folder, or on `PATH`, and run `claude plugin …`.
+  - [test-host/run.js](../../../test-host/run.js) already writes fake programs and fake extension folders (`writeFakeClaude`, `writeFakeExtension`, and the fake Codex program). Move those helpers into `test/support/fake-programs.js`, and have `test-host/run.js` import them from there.
+  - Each unit test writes its fakes to a temporary folder, and the fake `vscode.extensions.getExtension` returns that folder as the extension's `extensionPath`. Tests that need `claude` to be missing set `PATH` to an empty temporary folder, and restore it afterwards.
 - Map the `vscode` import to the fake with a resolve hook. `node:test`'s `mock.module` doesn't work here: `vscode` isn't installed outside VS Code, so it fails with `ERR_MODULE_NOT_FOUND` even with `--experimental-test-module-mocks`. A hook registered with `registerHooks` from `node:module` does work (tested on Node 26 with `src/settings.js`):
   - Add `test/support/vscode-hooks.js`, which calls `registerHooks` with a `resolve` hook that answers `vscode` with the fake's URL and passes every other specifier on.
   - Change the `test` script to `node --import ./test/support/vscode-hooks.js --test "test/**/*.test.js"`.
+  - `node --test` runs each test file in its own child process, and the hook has so far been tried on one file only, on Node 26. Before committing, run the full suite on the oldest Node that CI could use: `npx -y node@22.15 --import ./test/support/vscode-hooks.js --test "test/**/*.test.js"`. If the child processes don't get the hook, set it with `NODE_OPTIONS=--import=./test/support/vscode-hooks.js` in the `test` script instead.
   - `registerHooks` needs Node 22.15 or later. CI's `node-version: 22` ([.github/workflows/ci.yml](../../../.github/workflows/ci.yml)) already installs the latest 22.x release, so leave it. Don't write `22.15`, which would lock CI to an older release. Add `"node": ">=22.15"` to `engines` in `package.json`, so running the tests on an older Node gives a clear warning.
 - Existing tests that never import `vscode` don't change.
 
@@ -220,6 +226,12 @@ These modules import `vscode`, so only the extension host smoke test reaches the
   - Rendering the same view twice assigns nothing the second time.
   - `isAnimating()` is true only while the item is shown and working.
   - A hidden item (`collapsed` set) shows only its logo.
+- **`claude-cli.js`:**
+  - `locateClaudeCli` returns the Claude Code extension's bundled command line when it's there.
+  - With no extension and no `claude` on `PATH`, it returns null.
+- **`claude-usage.js`:**
+  - `fetchIfDue` does nothing while the window isn't focused (`state.focused` false).
+  - A failed `fetchNow` shows "Couldn’t have Claude Code fetch its usage".
 - **`settings.js`:**
   - A negative `contextIdleHours` becomes 0.
   - A `codex.homeDirectory` starting with `~` expands to the home folder.
@@ -229,7 +241,7 @@ These modules import `vscode`, so only the extension host smoke test reaches the
   - Another window's offer within a day skips this one.
   - A stale marketplace is pointed at the new copy without asking.
 
-**Commit message:** `Add unit tests for the reset command, status item, settings, and mod prompt`
+**Commit message:** `Add unit tests for the reset command, status item, settings, Claude Code fetches, and mod prompt`
 
 ### 10. Cover the hover commands in the smoke test
 
