@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createCollapsedItems } from '../../src/collapsed-items.js'
+import { createCollapsedItems } from '../../src/host/collapsed-items.js'
 import { canCollapse, collapseTarget, isStillCollapsed } from '../../src/usage/collapse.js'
 
 /**

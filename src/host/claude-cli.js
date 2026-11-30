@@ -4,8 +4,8 @@
  */
 
 import * as vscode from 'vscode'
-import { claudeEnv, findClaudeCli } from './providers/claude/cli.js'
-import { readSettings } from './settings.js'
+import { claudeEnv, findClaudeCli } from '../providers/claude/cli.js'
+import { readSettings } from '../settings.js'
 
 /**
  * The Claude Code extension's id.
@@ -22,7 +22,7 @@ const claudeExtensionId = 'anthropic.claude-code'
 
 /**
  * Find Claude Code's command line: the one the Claude Code extension ships, or `claude` on the PATH.
- * @param {import('./settings.js').Settings} [settings] - The settings whose Claude profile the command line runs with.
+ * @param {import('../settings.js').Settings} [settings] - The settings whose Claude profile the command line runs with.
  * @returns {Promise<ClaudeCli | null>} The command line and its environment, or null when there's none.
  */
 async function locateClaudeCli(settings = readSettings()) {

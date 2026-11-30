@@ -8,9 +8,9 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
-import { createCodexResets } from '../src/codex-resets.js'
-import { codexPlatform, readFakeLog, writeFakeCodex, writeFakeExtension } from './support/fake-programs.js'
-import { answerWith, callsTo, reset, setExtension } from './support/fake-vscode.js'
+import { createCodexResets } from '../../src/host/codex-resets.js'
+import { codexPlatform, readFakeLog, writeFakeCodex, writeFakeExtension } from '../support/fake-programs.js'
+import { answerWith, callsTo, reset, setExtension } from '../support/fake-vscode.js'
 
 /**
  * A temporary folder for the fake programs and their logs.

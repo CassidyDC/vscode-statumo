@@ -20,7 +20,7 @@ import { collapseLink, contextSection, footerSection, limitSection, resetSection
  * A tool's id, and until when its item is collapsed to its logo, for the title's hide link.
  * @typedef {object} CollapseState
  * @property {string} toolId - The tool's id, which the link passes to its command.
- * @property {import('../../collapsed-items.js').CollapsedState | null} collapsed - Until when the item is collapsed, and which limit it waits on, or null while it isn't collapsed.
+ * @property {import('../../host/collapsed-items.js').CollapsedState | null} collapsed - Until when the item is collapsed, and which limit it waits on, or null while it isn't collapsed.
  */
 
 /**

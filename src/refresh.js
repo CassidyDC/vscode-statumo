@@ -29,7 +29,7 @@ const refreshIntervalMs = 3000
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
  * @param {() => boolean} options.isFocused - Whether the window has focus; timer passes are skipped without it, unless an item is animating.
  * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
- * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./collapsed-items.js').CollapsedState | null} [options.collapsedState] - Until when a tool's item is collapsed to its logo, and which limit it waits on, or null while it isn't.
+ * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./host/collapsed-items.js').CollapsedState | null} [options.collapsedState] - Until when a tool's item is collapsed to its logo, and which limit it waits on, or null while it isn't.
  * @returns {RefreshLoop} The loop.
  */
 function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, log, collapsedState = () => null }) {

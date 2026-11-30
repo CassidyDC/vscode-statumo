@@ -4,9 +4,9 @@
  */
 
 import * as vscode from 'vscode'
-import { findCodexProgram, requestAppServer } from './providers/codex/app-server.js'
-import { consumeReset, createLivePoller, readLiveStatus } from './providers/codex/live.js'
-import { formatReset } from './view/format.js'
+import { findCodexProgram, requestAppServer } from '../providers/codex/app-server.js'
+import { consumeReset, createLivePoller, readLiveStatus } from '../providers/codex/live.js'
+import { formatReset } from '../view/format.js'
 
 /**
  * The Codex extension's id, whose folder holds the Codex program.
@@ -29,16 +29,16 @@ const detailReadAttempts = 3
 /**
  * Create the Codex live status poller, and the commands that read it now and use a usage reset.
  * @param {object} options - Where settings come from, and what to tell.
- * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
+ * @param {() => import('../settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
  * @param {() => void} options.onChange - Called after each live read, to redraw the items.
  * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
- * @returns {{ latest: () => import('./providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
+ * @returns {{ latest: () => import('../providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
  */
 function createCodexResets({ readSettings, isFocused, onChange, log }) {
   /**
    * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
-   * @returns {import('./providers/codex/live.js').LiveTarget | null} The target.
+   * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
    */
   const getTarget = () => {
     /** The current settings. */

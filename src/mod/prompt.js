@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as vscode from 'vscode'
 import { runClaudeJson } from '../providers/claude/cli.js'
-import { locateClaudeCli } from '../claude-cli.js'
+import { locateClaudeCli } from '../host/claude-cli.js'
 import { findInstalledMod, findMarketplaceFolder, isMarketplaceStale, modId, planModAction } from './plan.js'
 
 /**

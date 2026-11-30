@@ -8,10 +8,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
-import { locateClaudeCli } from '../src/claude-cli.js'
-import { writeFakeClaude, writeFakeExtension } from './support/fake-programs.js'
-import { reset, setExtension } from './support/fake-vscode.js'
-import { withEmptyPath } from './support/temp-path.js'
+import { locateClaudeCli } from '../../src/host/claude-cli.js'
+import { writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
+import { reset, setExtension } from '../support/fake-vscode.js'
+import { withEmptyPath } from '../support/temp-path.js'
 
 /**
  * A temporary folder for the fake extension and its log.

@@ -9,10 +9,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { after, beforeEach, test } from 'node:test'
-import { createClaudeUsage } from '../src/claude-usage.js'
-import { readFakeLog, writeFakeClaude, writeFakeExtension } from './support/fake-programs.js'
-import { callsTo, reset, setConfiguration, setExtension, window } from './support/fake-vscode.js'
-import { withEmptyPath } from './support/temp-path.js'
+import { createClaudeUsage } from '../../src/host/claude-usage.js'
+import { readFakeLog, writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
+import { callsTo, reset, setConfiguration, setExtension, window } from '../support/fake-vscode.js'
+import { withEmptyPath } from '../support/temp-path.js'
 
 /**
  * A temporary folder for the fake extension, its log, and the Claude profile.
@@ -34,7 +34,7 @@ const settings = { claudeUsageRefreshMinutes: 15, claudeProfile: { configDirecto
 
 /**
  * What the Claude reader saw: Claude Code used, with no usage cache yet, so a fetch is due.
- * @type {import('../src/providers/claude/usage-fetch.js').CacheState}
+ * @type {import('../../src/providers/claude/usage-fetch.js').CacheState}
  */
 const dueState = { cachedAt: null, activeAt: new Date(), access: 'subscription' }
 

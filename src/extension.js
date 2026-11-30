@@ -4,9 +4,9 @@
  */
 
 import * as vscode from 'vscode'
-import { createClaudeUsage } from './claude-usage.js'
-import { createCodexResets } from './codex-resets.js'
-import { createCollapsedItems } from './collapsed-items.js'
+import { createClaudeUsage } from './host/claude-usage.js'
+import { createCodexResets } from './host/codex-resets.js'
+import { createCollapsedItems } from './host/collapsed-items.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
@@ -33,7 +33,7 @@ const pruneIntervalMs = 86_400_000
  * What the extension gives the extension host smoke test, and nothing else: a way to read which items
  * are hidden until reset, which is kept in global state that tests can't otherwise read.
  * @typedef {object} TestApi
- * @property {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./collapsed-items.js').CollapsedState | null} collapsedState - Until when a tool's item is collapsed, and which limit it waits on.
+ * @property {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./host/collapsed-items.js').CollapsedState | null} collapsedState - Until when a tool's item is collapsed, and which limit it waits on.
  */
 
 /**

@@ -74,7 +74,7 @@ function toolMark(tool, activity) {
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
  * @param {object} [options] - How the item shows.
- * @param {import('../collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
+ * @param {import('../host/collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
  * @returns {ItemView} The item's content.
  */
 function buildItemView(tool, usage, settings, now, { collapsed = null } = {}) {
