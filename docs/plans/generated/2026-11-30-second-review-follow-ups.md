@@ -6,7 +6,7 @@ The first review's 13 steps and the context idle cut-off are on the `review-foll
 
 This plan lists that work in the recommended order. Phase 1 lands as five commits on `review-follow-ups`, and then the branch is merged. Each later item is its own commit, on a new branch.
 
-A third pass checked this plan against the code and corrected the export trim, the `vscode` fake, the smoke test, the folder move and the manifest steps. The user then added the usage resets layout (step 3), the **Refresh** link (step 4), and one **Hide until reset** in the title for either limit (step 5), which also covers the missing **Show again** bug. A fourth pass split phase 1 into commits, moved the CI trigger change before the first push, folded the CI check into the merge, and renumbered the steps.
+The plan was checked against the code over several passes. Steps 3–5 were added at the user's request.
 
 Every commit follows `AGENTS.md`:
 
@@ -285,7 +285,10 @@ Update their imports, the tests' import paths, and every JSDoc `import('…')` p
 
 ### 12. Add `repository` and `bugs` to `package.json`
 
-- Add `repository` (`{ "type": "git", "url": "https://github.com/CassidyDC/vscode-statumo.git" }`), `bugs` and `homepage`.
+- Add these fields:
+  - `repository`: `{ "type": "git", "url": "https://github.com/CassidyDC/vscode-statumo.git" }`;
+  - `bugs`: `{ "url": "https://github.com/CassidyDC/vscode-statumo/issues" }`;
+  - `homepage`: `"https://github.com/CassidyDC/vscode-statumo#readme"`.
 - Remove `--allow-missing-repository` from the `package` and `install:local` scripts.
 - Decide whether to keep `--no-rewrite-relative-links`. It leaves the README's screenshots as relative paths:
   - VS Code's extension page for an installed extension shows them, since they're read from the package;
