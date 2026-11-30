@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keep status bar usage and hide/show state up to date in inactive windows. Windows in the same VS Code profile share Codex live usage for the same Codex home.
+
 - Keep following a resumed Codex session whose log is filed under a day more than 30 days ago, instead of dropping it.
 - Find the workspace of a Codex session whose log Statumo first read before Codex wrote its first line, instead of never matching it to the workspace.
 - Read a Codex log again when it's rewritten at the same size, instead of keeping its earlier readings.

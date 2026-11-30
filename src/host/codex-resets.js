@@ -7,6 +7,7 @@ import * as vscode from 'vscode'
 import { findCodexProgram, requestAppServer } from '../providers/codex/app-server.js'
 import { consumeReset, createLivePoller, readLiveStatus } from '../providers/codex/live.js'
 import { formatReset } from '../view/format.js'
+import { createSharedCodexStatus } from './shared-codex-status.js'
 
 /**
  * The Codex extension's id, whose folder holds the Codex program.
@@ -30,12 +31,13 @@ const detailReadAttempts = 3
  * Create the Codex live status poller, and the commands that read it now and use a usage reset.
  * @param {object} options - Where settings come from, and what to tell.
  * @param {() => import('../settings.js').Settings} options.readSettings - Reads the current settings.
+ * @param {string} [options.storageDirectory] - The profile folder where windows share live readings.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
  * @param {() => void} options.onChange - Called after each live read, to redraw the items.
  * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
- * @returns {{ latest: () => import('../providers/codex/live.js').LiveStatus | null, readIfOld: () => void, read: () => Promise<unknown>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
+ * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
  */
-function createCodexResets({ readSettings, isFocused, onChange, log }) {
+function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, log }) {
   /**
    * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
    * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
@@ -67,11 +69,30 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
     }
   }
 
+  /** The profile's shared cache, and the last write from this window. */
+  const shared = storageDirectory ? createSharedCodexStatus(storageDirectory) : null
+  let lastWrite = Promise.resolve()
+
   /** The live status poller. */
   const poller = createLivePoller({
     getTarget,
     isWanted: isFocused,
-    onChange,
+
+    /**
+     * Share a successful read and redraw this window.
+     * @param {import('../providers/codex/live.js').LiveStatus} status - The new status.
+     * @param {string} home - The Codex home folder it belongs to.
+     * @returns {void}
+     */
+    onChange: (status, home) => {
+      if (shared) {
+        lastWrite = lastWrite.then(() => shared.write(home, status)).catch(error => {
+          log.warn(`Couldn't share Codex usage: ${error.message}`)
+        })
+      }
+
+      onChange()
+    },
 
     /**
      * Log a failure to read the live status.
@@ -82,13 +103,32 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
   })
 
   /**
-   * Read the live status again when it's missing or older than a minute.
-   * @returns {void}
+   * Give the newest reading from this window or another window in the profile.
+   * @param {string} home - The Codex home folder.
+   * @returns {Promise<import('../providers/codex/live.js').LiveStatus | null>} The newest reading.
    */
-  const readIfOld = () => {
-    /** The latest status. */
-    const status = poller.latest()
-    if (!status || Date.now() - status.readAt.getTime() > focusReadAgeMs) void poller.read()
+  async function latest(home) {
+    if (getTarget()?.home !== home) return null
+
+    /** The shared reading and this window's most recent read. */
+    const saved = await shared?.read(home).catch(() => null)
+    const local = poller.latest()
+
+    if (getTarget()?.home !== home) return null
+
+    return saved && (!local || saved.readAt >= local.readAt) ? saved : local
+  }
+
+  /**
+   * Fetch while focused if neither this window nor another has a recent reading.
+   * @returns {Promise<void>} Resolves after any needed read.
+   */
+  async function readIfOld() {
+    /** The current Codex home and its latest status. */
+    const home = getTarget()?.home
+    const status = home ? await latest(home) : null
+
+    if (home && isFocused() && (!status || Date.now() - status.readAt.getTime() > focusReadAgeMs)) await poller.read()
   }
 
   /**
@@ -183,6 +223,7 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
     }
 
     await poller.read()
+    await lastWrite
   }
 
   /**
@@ -193,10 +234,12 @@ function createCodexResets({ readSettings, isFocused, onChange, log }) {
     /** The status read, or null when it couldn't be read. */
     const status = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Reading Codex usage' }, () => poller.read())
 
+    await lastWrite
+
     if (!status) void vscode.window.showWarningMessage('Couldn’t read Codex usage. See the Statumo output for details.')
   }
 
-  return { latest: poller.latest, readIfOld, read: poller.read, fetchNow, useReset, dispose: poller.dispose }
+  return { latest, readIfOld, fetchNow, useReset, dispose: poller.dispose }
 }
 
 export { createCodexResets }

@@ -17,7 +17,7 @@ const refreshIntervalMs = 3000
  */
 
 /**
- * Start refreshing the items every few seconds while the window has focus.
+ * Start refreshing the items every few seconds in every window.
  *
  * A refresh asked for while one runs waits and runs once after it, however many were asked for, and
  * each call resolves once that pass is done.
@@ -27,12 +27,11 @@ const refreshIntervalMs = 3000
  * @param {Map<string, import('./view/status-item.js').StatusItem>} options.items - Each tool's item, by tool id.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
- * @param {() => boolean} options.isFocused - Whether the window has focus; timer passes are skipped without it, unless an item is animating.
  * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
- * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./host/collapsed-items.js').CollapsedState | null} [options.collapsedState] - Until when a tool's item is collapsed to its logo, and which limit it waits on, or null while it isn't.
+ * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => Promise<import('./host/collapsed-items.js').CollapsedState | null> | import('./host/collapsed-items.js').CollapsedState | null} [options.collapsedState] - Until when a tool's item is collapsed to its logo, and which limit it waits on, or null while it isn't.
  * @returns {RefreshLoop} The loop.
  */
-function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, log, collapsedState = () => null }) {
+function startRefreshLoop({ tools, items, readSettings, readFolders, log, collapsedState = () => null }) {
   /** The last failure message of each tool, by tool id. */
   const lastErrors = new Map()
 
@@ -64,10 +63,13 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
       /** The tool's usage. */
       const usage = await tool.read(settings, folders, now, { full })
 
+      /** The current visibility choice. */
+      const collapsed = await collapsedState(tool.id, usage, now)
+
       // A read that finishes after the loop was disposed draws nothing, since the item is gone.
       if (isDisposed) return
 
-      item.render(usage, settings, now, { collapsed: collapsedState(tool.id, usage, now) })
+      item.render(usage, settings, now, { collapsed })
       lastErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */
@@ -116,16 +118,8 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, isFocused, 
     return running
   }
 
-  /**
-   * Whether any item is animating its logo, which needs passes to go on so it stops once the session goes idle.
-   * @returns {boolean} True while an item animates.
-   */
-  const isAnimating = () => [...items.values()].some(item => item.isAnimating?.())
-
-  /** The refresh timer, which skips passes while another window has focus, unless an item is animating. */
-  const timer = setInterval(() => {
-    if (isFocused() || isAnimating()) void refresh({ full: false })
-  }, refreshIntervalMs)
+  /** The timer that keeps usage and visibility current even while the window is inactive. */
+  const timer = setInterval(() => void refresh(), refreshIntervalMs)
 
   return {
     refresh,

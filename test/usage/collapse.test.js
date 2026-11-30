@@ -4,6 +4,9 @@
  */
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { createCollapsedItems } from '../../src/host/collapsed-items.js'
 import { canCollapse, collapseTarget, isStillCollapsed } from '../../src/usage/collapse.js'
@@ -105,80 +108,75 @@ test('keeps an item collapsed until its weekly reset past the 5-hour reset, whil
   assert.equal(isStillCollapsed(entry, { sevenDay: { percentUsed: 100, resetsAt: weeklyResetsAt } }, weeklyResetsAt), false)
 })
 
-test('waits for each write to global state to be saved before the next', async () => {
-  /** The state, whose writes are saved only when released, and the writes started. */
+/**
+ * Create a shared profile directory for a test.
+ * @param {import('node:test').TestContext} t - The test that owns the folder.
+ * @returns {Promise<string>} The test's storage directory.
+ */
+async function profileDirectory(t) {
+  /** The temporary profile directory. */
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-visibility-'))
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+
+  return directory
+}
+
+test('preserves old collapse choices and records show against the shared profile', async t => {
+  /** The legacy state, shared directory, and store under test. */
   const globalState = memoryState()
-  const started = []
-  const pending = []
-
-  /** The state's own write. */
-  const update = globalState.update
-
-  /**
-   * Start a write, saving it once released.
-   * @param {string} key - The value's key.
-   * @param {any} value - The value.
-   * @returns {Promise<void>} Resolves once saved.
-   */
-  globalState.update = (key, value) => {
-    started.push(key)
-    return new Promise(resolve => pending.push(() => update(key, value).then(resolve)))
-  }
-
-  /** The store under test, and its two overlapping writes. */
-  const store = createCollapsedItems({ globalState, toolIds: ['claude', 'codex'] })
-  const expanding = store.expand('codex')
-  const collapsing = store.collapse('claude', resetsAt.getTime(), 'fiveHour', now)
-
-  await Promise.resolve()
-  await Promise.resolve()
-
-  assert.deepEqual(started, ['statumo.collapsedUntil.codex'])
-
-  pending.shift()()
-  await expanding
-  await Promise.resolve()
-
-  assert.deepEqual(started, ['statumo.collapsedUntil.codex', 'statumo.collapsedUntil.claude'])
-
-  pending.shift()()
-
-  assert.deepEqual(await collapsing, { until: resetsAt, window: 'fiveHour' })
-  assert.deepEqual([...globalState.values.keys()], ['statumo.collapsedUntil.claude'])
-})
-
-test('keeps each tool\'s collapse in global state, ignoring stale links, and forgets one that has ended', async () => {
-  /** The state, and the store under test. */
-  const globalState = memoryState()
-  const store = createCollapsedItems({ globalState, toolIds: ['claude', 'codex'] })
+  const storageDirectory = await profileDirectory(t)
+  const store = createCollapsedItems({ storageDirectory, globalState, toolIds: ['claude', 'codex'] })
 
   assert.equal(await store.collapse('other', resetsAt.getTime(), 'fiveHour', now), null)
   assert.equal(await store.collapse('claude', now.getTime() - 1, 'fiveHour', now), null)
   assert.equal(await store.collapse('claude', 'soon', 'fiveHour', now), null)
   assert.equal(await store.collapse('claude', resetsAt.getTime(), 'sevenDayFable', now), null)
   assert.equal(await store.collapse('claude', resetsAt.getTime(), undefined, now), null)
-  assert.equal(globalState.values.size, 0)
-  assert.deepEqual(await store.collapse('claude', resetsAt.getTime(), 'fiveHour', now), { until: resetsAt, window: 'fiveHour' })
-  assert.deepEqual(store.collapsedState('claude', { limits: { fiveHour: { percentUsed: 100, resetsAt } } }, now), { until: resetsAt, window: 'fiveHour' })
-  assert.equal(store.collapsedState('codex', null, now), null)
-  assert.equal(store.collapsedState('claude', { limits: { fiveHour: { percentUsed: 10, resetsAt } } }, now), null)
-  await Promise.resolve()
-  assert.equal(globalState.values.size, 0)
+  assert.equal(await store.collapsedState('claude', null, now), null)
 
-  assert.deepEqual(await store.collapse('codex', weeklyResetsAt.getTime(), 'sevenDay', now), { until: weeklyResetsAt, window: 'sevenDay' })
-  assert.deepEqual(globalState.values.get('statumo.collapsedUntil.codex'), { resetsAt: weeklyResetsAt.getTime(), window: 'sevenDay' })
-  assert.deepEqual(store.collapsedState('codex', null, now), { until: weeklyResetsAt, window: 'sevenDay' })
   await globalState.update('statumo.collapsedUntil.claude', { resetsAt: resetsAt.getTime() })
-  assert.deepEqual(store.collapsedState('claude', null, now), { until: resetsAt, window: 'fiveHour' })
-  await store.expandAll()
+  assert.deepEqual(await store.collapsedState('claude', null, now), { until: resetsAt, window: 'fiveHour' })
 
-  await store.collapse('claude', resetsAt.getTime(), 'fiveHour', now)
-  await store.collapse('codex', resetsAt.getTime(), 'fiveHour', now)
   await store.expand('claude')
+  assert.equal(await store.collapsedState('claude', null, now), null)
+})
 
-  assert.deepEqual([...globalState.values.keys()], ['statumo.collapsedUntil.codex'])
+test('background windows follow shared visibility without clearing it from an older reading', async t => {
+  /** The shared profile's state and directory, and the focused window's store. */
+  const globalState = memoryState()
+  const storageDirectory = await profileDirectory(t)
+  const active = createCollapsedItems({ storageDirectory, globalState, toolIds: ['claude', 'codex'] })
 
-  await store.expandAll()
+  /** The inactive window's store. */
+  const inactive = createCollapsedItems({
+    storageDirectory,
+    globalState,
+    toolIds: ['claude', 'codex'],
 
-  assert.equal(globalState.values.size, 0)
+    /**
+     * Report that this window is in the background.
+     * @returns {boolean} False.
+     */
+    isFocused: () => false,
+  })
+
+  /** A reading from before the limit was reached. */
+  const usage = { limits: { fiveHour: { percentUsed: 10, resetsAt } } }
+
+  await Promise.all([
+    active.collapse('codex', resetsAt.getTime(), 'fiveHour', now),
+    inactive.collapse('claude', weeklyResetsAt.getTime(), 'sevenDay', now),
+  ])
+
+  assert.deepEqual(await active.collapsedState('claude', null, now), { until: weeklyResetsAt, window: 'sevenDay' })
+  assert.deepEqual(await inactive.collapsedState('codex', usage, now), { until: resetsAt, window: 'fiveHour' })
+  assert.equal(await inactive.collapsedState('codex', usage, resetsAt), null)
+  assert.equal(await active.collapsedState('codex', usage, now), null)
+  assert.equal(await inactive.collapsedState('codex', usage, now), null)
+
+  await inactive.expandAll()
+
+  assert.equal(await active.collapsedState('claude', null, now), null)
+  assert.equal(await active.collapsedState('codex', null, now), null)
 })

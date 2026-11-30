@@ -127,7 +127,7 @@ function createStatusItem(tool) {
     hide,
 
     /**
-     * Whether the item is spinning its logo, which keeps the refresh loop reading without focus so the spin stops once the session goes idle.
+     * Whether the item is spinning its logo.
      * @returns {boolean} True while the item shows a working session.
      */
     isAnimating: () => last.isShown && Boolean(last.view?.isWorking),

@@ -3,6 +3,9 @@
  * @file Remember which tools' items are collapsed to their logo until a full limit resets, shared by every window.
  */
 
+import path from 'node:path'
+import { createCachedJson } from '../files/cached-json.js'
+import { writeJsonAtomically } from '../files/files.js'
 import { collapseWindows, isStillCollapsed } from '../usage/collapse.js'
 
 /**
@@ -13,42 +16,68 @@ import { collapseWindows, isStillCollapsed } from '../usage/collapse.js'
  */
 
 /**
- * The global state key that records until when a tool's item is collapsed.
- * @param {string} toolId - The tool's id.
- * @returns {string} The key.
+ * The value stored for a tool that is collapsed.
+ * @typedef {{ resetsAt: number, window?: import('../usage/collapse.js').CollapseWindow }} CollapseEntry
  */
-function stateKey(toolId) {
-  return `statumo.collapsedUntil.${toolId}`
-}
 
 /**
- * Create the store of collapsed items, kept in global state so every window collapses an item, since
- * the limit belongs to the account.
+ * Create the store of collapsed items, shared by windows in a VS Code profile.
  * @param {object} options - Where the state lives, and which tools there are.
- * @param {import('vscode').Memento} options.globalState - The extension's global state.
+ * @param {string} options.storageDirectory - The extension's global storage folder.
+ * @param {import('vscode').Memento} options.globalState - The store used by earlier versions.
+ * @param {() => boolean} [options.isFocused] - Whether this window can clear a collapse based on its usage reading.
  * @param {readonly string[]} options.toolIds - The tools' ids.
- * @returns {{ collapse: (toolId: unknown, resetsAt: unknown, window: unknown, now?: Date) => Promise<CollapsedState | null>, expand: (toolId: unknown) => Promise<void>, expandAll: () => Promise<void>, collapsedState: (toolId: string, usage: import('../usage/model.js').ToolUsage | null, now: Date) => CollapsedState | null }} The store.
+ * @returns {{ collapse: (toolId: unknown, resetsAt: unknown, window: unknown, now?: Date) => Promise<CollapsedState | null>, expand: (toolId: unknown) => Promise<void>, expandAll: () => Promise<void>, collapsedState: (toolId: string, usage: import('../usage/model.js').ToolUsage | null, now: Date) => Promise<CollapsedState | null> }} The store.
  */
-function createCollapsedItems({ globalState, toolIds }) {
+function createCollapsedItems({ storageDirectory, globalState, toolIds, isFocused = () => true }) {
   /**
-   * The last write to global state, which the next one waits for.
-   * @type {Promise<void>}
+   * Read a tool's explicit state, where null records an expansion and prevents fallback to old state.
+   * @param {unknown} value - The saved state.
+   * @returns {CollapseEntry | null | undefined} The state, or undefined when invalid.
    */
+  const convert = value => value === null || Number.isFinite(value?.resetsAt) ? value : undefined
+
+  /** The reader and the last write queued in this window. */
+  const reader = createCachedJson(convert)
   let lastWrite = Promise.resolve()
 
   /**
-   * Save a tool's collapse, or clear it, once every earlier write is saved.
-   *
-   * VS Code's global state replaces what an extension wrote but hasn't saved yet with the saved value
-   * each time an earlier write is saved, so writes that overlap, such as a collapse made while a
-   * refresh is clearing another tool's ended one, can lose the later write.
+   * Find the file for a known tool.
    * @param {string} toolId - The tool's id.
-   * @param {{ resetsAt: number, window: string } | undefined} value - The collapse, or undefined to clear it.
-   * @returns {Promise<void>} Resolves once this write is saved.
+   * @returns {string} The file's path.
    */
-  function write(toolId, value) {
-    /** This write, after the earlier ones. */
-    const next = lastWrite.then(() => globalState.update(stateKey(toolId), value))
+  const file = toolId => path.join(storageDirectory, `collapsed-${toolId}.json`)
+
+  /**
+   * Read the current visibility, falling back to old global state until the first write.
+   * @param {string} toolId - The tool's id.
+   * @returns {Promise<CollapseEntry | null>} The saved collapse.
+   */
+  async function read(toolId) {
+    /** The file's reading, including an explicitly expanded state. */
+    const saved = await reader.read(file(toolId))
+    return saved ? saved.value : globalState.get(`statumo.collapsedUntil.${toolId}`, null)
+  }
+
+  /**
+   * Save a new visibility choice after this window's earlier writes.
+   * @param {string} toolId - The tool's id.
+   * @param {CollapseEntry | null} value - The collapse, or null to expand.
+   * @param {CollapseEntry} [expected] - Clear only if the same collapse is still current and the window has focus.
+   * @returns {Promise<void>} Resolves once the choice is available to other windows.
+   */
+  function write(toolId, value, expected) {
+    /** The write queued after earlier ones. */
+    const next = lastWrite.then(async () => {
+      if (expected) {
+        /** The current collapse, which may have changed since it was drawn. */
+        const current = await read(toolId)
+
+        if (!isFocused() || current?.resetsAt !== expected.resetsAt || current?.window !== expected.window) return
+      }
+
+      await writeJsonAtomically(file(toolId), value)
+    })
 
     lastWrite = next.catch(() => {})
 
@@ -81,7 +110,7 @@ function createCollapsedItems({ globalState, toolIds }) {
    * @returns {Promise<void>} Resolves once the state is saved.
    */
   async function expand(toolId) {
-    if (typeof toolId === 'string' && toolIds.includes(toolId)) await write(toolId, undefined)
+    if (typeof toolId === 'string' && toolIds.includes(toolId)) await write(toolId, null)
   }
 
   /**
@@ -97,17 +126,22 @@ function createCollapsedItems({ globalState, toolIds }) {
    * @param {string} toolId - The tool's id.
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's latest usage.
    * @param {Date} now - The current time.
-   * @returns {CollapsedState | null} Until when the item is collapsed, or null when it isn't.
+   * @returns {Promise<CollapsedState | null>} Until when the item is collapsed, or null when it isn't.
    */
-  function collapsedState(toolId, usage, now) {
+  async function collapsedState(toolId, usage, now) {
+    if (!toolIds.includes(toolId)) return null
+
     /** The stored collapse. */
-    const entry = globalState.get(stateKey(toolId))
+    const entry = await read(toolId)
 
     if (!entry) return null
 
-    if (isStillCollapsed(entry, usage?.limits ?? {}, now)) return { until: new Date(entry.resetsAt), window: entry.window ?? 'fiveHour' }
+    /** Only the focused window can end a collapse early, since background readings can trail it. */
+    const limits = isFocused() ? usage?.limits ?? {} : {}
 
-    void expand(toolId)
+    if (isStillCollapsed(entry, limits, now)) return { until: new Date(entry.resetsAt), window: entry.window ?? 'fiveHour' }
+
+    if (isFocused()) await write(toolId, null, entry)
 
     return null
   }

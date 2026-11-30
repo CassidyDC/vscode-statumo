@@ -1,9 +1,11 @@
 /**
  * File reading helpers.
- * @file Read parts of large JSON Lines files without loading them whole.
+ * @file Read file ranges and write shared JSON files atomically.
  */
 
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 
 /**
  * Read a byte range of a file.
@@ -97,4 +99,24 @@ async function statFile(filePath) {
   }
 }
 
-export { listNames, parseJson, readLines, readRange, statFile }
+/**
+ * Replace a JSON file atomically so readers see either the old value or the new one.
+ * @param {string} filePath - The file to replace.
+ * @param {unknown} value - The JSON value to save.
+ * @returns {Promise<void>} Resolves once the new value is available.
+ */
+async function writeJsonAtomically(filePath, value) {
+  /** A unique temporary file on the same filesystem. */
+  const temporary = `${filePath}.${randomUUID()}.tmp`
+
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+
+  try {
+    await fs.writeFile(temporary, JSON.stringify(value), { mode: 0o600 })
+    await fs.rename(temporary, filePath)
+  } finally {
+    await fs.rm(temporary, { force: true })
+  }
+}
+
+export { listNames, parseJson, readLines, readRange, statFile, writeJsonAtomically }

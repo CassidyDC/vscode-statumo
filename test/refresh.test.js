@@ -1,6 +1,6 @@
 /**
  * Refresh loop tests.
- * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, and the timer pauses without focus.
+ * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, and the timer keeps items current.
  */
 
 import assert from 'node:assert/strict'
@@ -10,13 +10,11 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
 /**
  * Build a loop over one fake tool whose reads wait until released.
  * @param {object} [options] - How the fake tool behaves.
- * @param {() => boolean} [options.isFocused] - Whether the window has focus.
- * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
  * @param {(toolId: string, usage: object | null, now: Date) => object | null} [options.collapsedState] - Until when the tool's item is collapsed, and which limit it waits on.
  * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], drawn: object[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, collapsedState } = {}) {
+function fakeLoop({ read, collapsedState } = {}) {
   /** How many reads and renders ran, how each render was asked to draw, and the warnings logged. */
   const reads = [0]
   const renders = [0]
@@ -59,7 +57,6 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, col
      * @returns {void}
      */
     hide: () => {},
-    isAnimating,
   }
 
   /** The loop under test. */
@@ -78,7 +75,6 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, col
      * @returns {string[]} No paths.
      */
     readFolders: () => [],
-    isFocused,
     collapsedState,
     log: {
       /**
@@ -253,66 +249,36 @@ test('logs a repeated read failure once', async () => {
   assert.deepEqual(warnings, ["Couldn't read Claude Code usage: broken"])
 })
 
-test('skips timer passes while the window is unfocused', async t => {
+test('rereads usage and shared visibility on the timer without a focus event', async t => {
   t.after(() => mock.timers.reset())
   mock.timers.enable({ apis: ['setInterval'] })
 
-  /** Whether the window has focus. */
-  let isFocused = false
+  /** A collapse another window can set between refreshes. */
+  const hidden = { until: new Date('2026-12-02T00:00:00Z'), window: 'sevenDay' }
 
-  /** A loop that follows that focus. */
-  const { loop, reads } = fakeLoop({
+  /** The shared collapse, initially unset. */
+  let state = null
+
+  /** A loop that reads the shared state when rendering. */
+  const { loop, reads, drawn } = fakeLoop({
     /**
-     * Whether the window has focus.
-     * @returns {boolean} The focus the test sets.
+     * Give the current shared collapse.
+     * @returns {object | null} The collapse.
      */
-    isFocused: () => isFocused,
+    collapsedState: () => state,
   })
 
+  t.after(() => loop.dispose())
+  await loop.refresh()
+
+  state = hidden
   mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
+  await new Promise(resolve => setImmediate(resolve))
 
-  assert.equal(reads[0], 0)
-
-  isFocused = true
+  state = null
   mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-  loop.dispose()
+  await new Promise(resolve => setImmediate(resolve))
 
-  assert.equal(reads[0], 1)
-})
-
-test('keeps timer passes going without focus while an item animates', async t => {
-  t.after(() => mock.timers.reset())
-  mock.timers.enable({ apis: ['setInterval'] })
-
-  /** Whether the item animates. */
-  let isAnimating = true
-
-  /** An unfocused loop whose item animates until the test stops it. */
-  const { loop, reads } = fakeLoop({
-    /**
-     * Whether the window has focus.
-     * @returns {boolean} Never.
-     */
-    isFocused: () => false,
-
-    /**
-     * Whether the item animates.
-     * @returns {boolean} What the test sets.
-     */
-    isAnimating: () => isAnimating,
-  })
-
-  mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-
-  assert.equal(reads[0], 1)
-
-  isAnimating = false
-  mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-  loop.dispose()
-
-  assert.equal(reads[0], 1)
+  assert.equal(reads[0], 3)
+  assert.deepEqual(drawn.map(options => options.collapsed), [null, hidden, null])
 })

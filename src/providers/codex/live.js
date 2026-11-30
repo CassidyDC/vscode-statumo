@@ -144,7 +144,7 @@ async function consumeReset(request, creditId) {
  * @param {object} options - How to read, and what to tell.
  * @param {() => LiveTarget | null} options.getTarget - Gives the current target, or null while Codex is off.
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
- * @param {() => void} options.onChange - Called after each read that succeeds.
+ * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that succeeds.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
  * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, dispose: () => void }} The poller.
@@ -187,7 +187,7 @@ function createLivePoller({ getTarget, isWanted, onChange, warn, intervalMs = 5 
 
     status = keepsDetails ? { ...next, resets: { ...next.resets, credits: last.credits } } : next
     lastError = null
-    onChange()
+    onChange(status, home)
   }
 
   /**

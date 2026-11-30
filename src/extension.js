@@ -31,9 +31,9 @@ const pruneIntervalMs = 86_400_000
 
 /**
  * What the extension gives the extension host smoke test, and nothing else: a way to read which items
- * are hidden until reset, which is kept in global state that tests can't otherwise read.
+ * are hidden until reset, which tests can't otherwise read.
  * @typedef {object} TestApi
- * @property {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./host/collapsed-items.js').CollapsedState | null} collapsedState - Until when a tool's item is collapsed, and which limit it waits on.
+ * @property {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => Promise<import('./host/collapsed-items.js').CollapsedState | null>} collapsedState - Until when a tool's item is collapsed, and which limit it waits on.
  */
 
 /**
@@ -48,6 +48,7 @@ function activate(context) {
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
   const codexResets = createCodexResets({
     readSettings,
+    storageDirectory: context.globalStorageUri.fsPath,
 
     /**
      * Whether this window has focus.
@@ -79,9 +80,21 @@ function activate(context) {
     onClaudeCache: claudeUsage.fetchIfDue,
   })
 
-  /** Each tool's item, and which items are collapsed to their logo until a full limit resets. */
+  /** Each tool's status bar item. */
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
-  const collapsed = createCollapsedItems({ globalState: context.globalState, toolIds: tools.map(tool => tool.id) })
+
+  /** The profile's user-selected visibility for each tool. */
+  const collapsed = createCollapsedItems({
+    storageDirectory: context.globalStorageUri.fsPath,
+    globalState: context.globalState,
+    toolIds: tools.map(tool => tool.id),
+
+    /**
+     * Let the focused window decide whether a collapse should end before its reset time.
+     * @returns {boolean} True when focused.
+     */
+    isFocused: () => vscode.window.state.focused,
+  })
 
   /** The refresh loop. */
   const loop = startRefreshLoop({
@@ -95,11 +108,6 @@ function activate(context) {
      */
     readFolders: () => (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath),
 
-    /**
-     * Whether this window has focus.
-     * @returns {boolean} True when focused.
-     */
-    isFocused: () => vscode.window.state.focused,
     log,
     collapsedState: collapsed.collapsedState,
   })
@@ -187,20 +195,20 @@ function activate(context) {
       if (!event.affectsConfiguration('statumo')) return
 
       void loop.refresh({ full: true })
-      void codexResets.read()
+      void codexResets.readIfOld()
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh({ full: true })),
     vscode.window.onDidChangeWindowState(state => {
       if (!state.focused) return
 
       void loop.refresh({ full: true })
-      codexResets.readIfOld()
+      void codexResets.readIfOld()
     }),
   )
 
   void prune()
   void loop.refresh()
-  void codexResets.read()
+  void codexResets.readIfOld()
   void offerClaudeMod(context, log)
 
   return context.extensionMode === vscode.ExtensionMode.Test ? { collapsedState: collapsed.collapsedState } : undefined

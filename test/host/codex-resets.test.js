@@ -68,14 +68,17 @@ async function installFakeCodex(answers) {
 /**
  * Create the reset commands with the Codex item on, for a home folder each settings read names.
  * @param {() => string} [home] - Gives the Codex home folder for each settings read.
+ * @param {string} [storageDirectory] - The directory shared between simulated windows.
  * @returns {{ resets: ReturnType<typeof createCodexResets>, warnings: string[] }} The commands, and the warnings they logged.
  */
-function createResets(home = () => '/codex/home') {
+function createResets(home = () => '/codex/home', storageDirectory) {
   /** The warnings logged. */
   const warnings = []
 
   /** The commands under test. */
   const resets = createCodexResets({
+    storageDirectory,
+
     /**
      * Read settings with the Codex item on.
      * @returns {object} The settings.
@@ -179,4 +182,42 @@ test('uses the reset in the same Codex home it was read from, even when the sett
   assert.deepEqual(requests.slice(0, consumed + 1).map(request => request.home), Array(consumed + 1).fill('/codex/first'))
   assert.equal(requests[consumed].params.creditId, 'credit-1')
   assert.deepEqual(callsTo('showInformationMessage'), [['Your Codex usage limits were reset.']])
+})
+
+test('shares new live readings with an inactive window using the same Codex home', async t => {
+  /** The two reset controllers and one for a different Codex home. */
+  const active = createResets(() => '/codex/home', root).resets
+  const inactive = createResets(() => '/codex/home', root).resets
+  const other = createResets(() => '/codex/other', root).resets
+
+  t.after(() => [active, inactive, other].forEach(resets => resets.dispose()))
+
+  /** The fake live answers before and after usage changes. */
+  const first = structuredClone(detailedAnswer)
+  const second = structuredClone(detailedAnswer)
+
+  first.result.rateLimits.primary.resetsAt = 1_800_000_000
+  second.result.rateLimits.primary.usedPercent = 32
+  second.result.rateLimitResetCredits.credits[0].expiresAt = 1_800_001_000
+
+  /** The first program's request log. */
+  const logPath = await installFakeCodex({ [methods.read]: first })
+
+  assert.equal(await inactive.latest('/codex/home'), null)
+
+  await active.fetchNow()
+
+  assert.deepEqual((await inactive.latest('/codex/home')).limits.fiveHour, { percentUsed: 100, resetsAt: new Date(1_800_000_000_000) })
+  assert.equal(await other.latest('/codex/other'), null)
+  await inactive.readIfOld()
+  assert.equal((await readFakeLog(logPath)).length, 1)
+
+  await installFakeCodex({ [methods.read]: second })
+  await active.fetchNow()
+
+  /** The new reading consumed by the inactive window. */
+  const status = await inactive.latest('/codex/home')
+
+  assert.equal(status.limits.fiveHour.percentUsed, 32)
+  assert.deepEqual(status.resets.credits[0].expiresAt, new Date(1_800_001_000_000))
 })
