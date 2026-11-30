@@ -18,7 +18,7 @@
   "bugs": {
     "url": "https://github.com/CassidyDC/vscode-statumo/issues"
   },
-  "icon": "images/icon.png",
+  "icon": "images/logo.png",
   "galleryBanner": {
     "color": "#212328",
     "theme": "dark"
@@ -47,7 +47,7 @@
   "files": [
     "src/",
     "claude-mod/",
-    "images/icon.png",
+    "images/logo.png",
     "images/statumo-hover.png",
     "images/statumo-icons-*.woff",
     "images/statumo-status-bar.png",

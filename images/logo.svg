@@ -1,9 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
-    <linearGradient id="tile" x1="0.33" y1="0" x2="0.67" y2="1">
-      <stop offset="0" stop-color="#272934"/>
-      <stop offset="1" stop-color="#0E0F13"/>
-    </linearGradient>
     <linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="14" y1="60" x2="86" y2="60">
       <stop offset="0" stop-color="#22E39A"/>
       <stop offset="0.5" stop-color="#FFC53D"/>
@@ -13,15 +9,14 @@
       <feGaussianBlur stdDeviation="4"/>
     </filter>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#tile)"/>
-  <rect x="9" y="9" width="238" height="238" rx="53" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/>
-  <g transform="translate(40 40) scale(1.76)">
-    <path d="M18.82 77 A36 36 0 1 1 81.18 77" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="10" stroke-linecap="round"/>
+  <g transform="translate(-2 -2) scale(2.6)">
+    <path d="M18.82 77 A36 36 0 1 1 81.18 77" fill="none" stroke="#7F8594" stroke-opacity="0.3" stroke-width="10" stroke-linecap="round"/>
     <path d="M18.82 77 A36 36 0 0 1 78.67 37.23" fill="none" stroke="url(#arc)" stroke-opacity="0.5" stroke-width="10" stroke-linecap="round" filter="url(#glow)"/>
     <path d="M18.82 77 A36 36 0 0 1 78.67 37.23" fill="none" stroke="url(#arc)" stroke-width="10" stroke-linecap="round"/>
-    <polygon points="67.52,45.7 52.42,62.19 47.58,55.81" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
-    <circle cx="50" cy="59" r="6" fill="#FFFFFF"/>
-    <circle cx="50" cy="59" r="2.2" fill="#16171D"/>
+    <polygon points="67.52,45.7 52.42,62.19 47.58,55.81" fill="#1B1C23" stroke="#1B1C23" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="50" cy="59" r="6" fill="#FFFFFF" stroke="#1B1C23" stroke-width="2.5"/>
+    <polygon points="67.52,45.7 52.42,62.19 47.58,55.81" fill="#FFFFFF"/>
+    <circle cx="50" cy="59" r="2.2" fill="#1B1C23"/>
     <circle cx="78.67" cy="37.23" r="6.5" fill="#FFFFFF" stroke="#1B1C23" stroke-width="3"/>
   </g>
 </svg>

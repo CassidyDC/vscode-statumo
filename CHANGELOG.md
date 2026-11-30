@@ -26,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Start the Claude Code item with the Claude logo in place of the name Claude, and the Codex item with the Codex logo in place of the name Codex.
 - Mark the hover's **Usage Resets** section with a gift icon instead of a restart icon, which looked like a button.
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
-- Replace the extension icon's three gauges with a single gauge whose arc runs from green through amber to red, and keep its source as `images/icon.svg`.
+- Replace the extension icon's three gauges with a single gauge whose arc runs from green through amber to red, drawn on a transparent background, and keep its source as `images/logo.svg`.
 
 ### Fixed
 
