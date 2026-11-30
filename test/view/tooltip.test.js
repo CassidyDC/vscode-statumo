@@ -109,7 +109,7 @@ test('lays out each tooltip section as one table of label and note, heading-size
 
   assert.equal(sections.length, 5)
   assert.equal(sections[0], '<table><tr><td><h2>Codex - Statumo</h2></td></tr></table>')
-  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>$/)
+  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
   assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Last Activity<.*<\/table>$/)
@@ -133,7 +133,7 @@ test('leaves a gap row after the footer\'s last row', () => {
   /** The tooltip's footer. */
   const footer = buildTooltip('Codex', makeUsage(), thresholds, now).split('\n\n---\n\n').at(-1)
 
-  assert.match(footer, /<\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>$/)
+  assert.match(footer, /<\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>/)
 })
 
 test('shows the last activity and when the limits were read in their own rows', () => {
@@ -235,16 +235,17 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(tooltip, /codicon-gift"><\/span>\u00a0Usage Resets/)
   assert.match(tooltip, /<td align="right"><span style="[^"]*">Next: Full reset, expires Dec 2<\/span><\/td>/)
   assert.doesNotMatch(tooltip, /Weekly \+ 5 hr/)
-  assert.match(tooltip, /<h2>2 <span[^>]*><small><small>available<\/small><\/small><\/span><small><small><span[^>]*> · <\/span><a href="command:statumo\.useCodexReset">Use reset<\/a><\/small><\/small><\/h2>/)
-  assert.doesNotMatch(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">/)
-  assert.match(spentTooltip, /<h2>0 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2>/)
+  assert.match(tooltip, /<tr><td><h2>2 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2><\/td><td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td><\/tr><\/table>/)
+  assert.doesNotMatch(tooltip, /<h2>[^]*?Use reset[^]*?<\/h2>/)
+  assert.doesNotMatch(tooltip, / · <\/span><a href="command:statumo\.useCodexReset">/)
+  assert.match(spentTooltip, /<tr><td colspan="1"><h2>0 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2><\/td><\/tr><\/table>/)
   assert.doesNotMatch(spentTooltip, /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Usage Resets/)
 
   /** The tooltip of resets that came without their details. */
   const countOnly = buildTooltip('Codex', makeUsage({ resets: { availableCount: 3, credits: null } }), thresholds, now)
 
-  assert.match(countOnly, /command:statumo\.useCodexReset/)
+  assert.match(countOnly, /<td><h2>3 .*<\/h2><\/td><td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
   assert.doesNotMatch(countOnly, /Next:/)
   assert.doesNotMatch(countOnly, /Usage Resets<\/b><\/td><td/)
 
@@ -302,7 +303,7 @@ test('offers to hide a fully used item until its limit resets, and to show a hid
    * @param {string} tooltip - The tooltip.
    * @returns {string | undefined} The cell's HTML, or undefined when the title has none.
    */
-  const titleLinks = tooltip => tooltip.split('\n\n---\n\n')[0].match(/<td align="right">(.*)<\/td><\/tr><\/table>$/)?.[1]
+  const titleLinks = tooltip => tooltip.split('\n\n---\n\n')[0].match(/<td align="right">(.*)<\/td><\/tr><\/table>/)?.[1]
 
   assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt })), `${hideLink(resetsAt, 'fiveHour')}${dot}${refreshLink}`)
   assert.equal(titleLinks(tooltipFor({ percentUsed: 40, resetsAt }, { percentUsed: 100, resetsAt: weeklyResetsAt })), `${hideLink(weeklyResetsAt, 'sevenDay')}${dot}${refreshLink}`)

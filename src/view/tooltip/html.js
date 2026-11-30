@@ -200,43 +200,39 @@ function commandArgsLink(command, args, text) {
 }
 
 /**
- * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller
- * twice, then an optional link after a dimmed dot. The link sits inside the heading so it shares the
- * count's baseline, and is made smaller twice so it's the size of the hover's other links.
+ * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller twice.
  * @param {number} count - The count.
  * @param {string} word - What is counted, such as `available`, unescaped.
- * @param {string | null} [link] - A command link, as HTML, or null for none.
  * @returns {string} The count's HTML.
  */
-function countAmount(count, word, link = null) {
-  /** The dot and link after the word, made smaller twice. */
-  const end = link ? `<small><small>${dim(' · ')}${link}</small></small>` : ''
-
-  return `<h2>${count} ${dim(`<small><small>${escapeHtml(word)}</small></small>`)}${end}</h2>`
+function countAmount(count, word) {
+  return `<h2>${count} ${dim(`<small><small>${escapeHtml(word)}</small></small>`)}</h2>`
 }
 
 /**
  * Build a section's table: an empty row that spaces it from the rule above, a bold label with an
- * optional dimmed note aligned to the right edge, then the content across the full width.
+ * optional dimmed note aligned to the right edge, then the content across the full width, or with an
+ * optional link aligned to the right edge across from it.
  *
- * A full-width table is the only way the hover sanitizer allows right alignment, so the note ends
- * where the bar ends. The content sits in the table too, so it has the same inset as the label and
+ * A full-width table is the only way the hover sanitizer allows right alignment, so the note and link
+ * end where the bar ends. The content sits in the table too, so it has the same inset as the label and
  * note, since the sanitizer won't let table cells lose their default padding and spacing.
  * @param {string} label - The section's label, as HTML.
  * @param {string | null} note - The note across from the label, as HTML, or null for none.
  * @param {string} content - The section's content, as HTML.
  * @param {number} contentGap - How many pixels tall the empty row above the content is, or 0 for none.
+ * @param {string | null} [contentLink] - A link across from the content, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
-function sectionTable(label, note, content, contentGap) {
+function sectionTable(label, note, content, contentGap, contentLink = null) {
   /** How many columns the table has, and the note's table cell. */
-  const columns = note ? 2 : 1
+  const columns = note || contentLink ? 2 : 1
   const noteCell = note ? `<td align="right">${note}</td>` : ''
 
   /** The row that holds the label and note, the empty row above the content, and the content's row. */
   const heading = `<tr><td><b>${label}</b></td>${noteCell}</tr>`
   const spacer = contentGap ? gapRow(columns, contentGap) : ''
-  const body = `<tr><td colspan="${columns}">${content}</td></tr>`
+  const body = contentLink ? `<tr><td>${content}</td><td align="right">${contentLink}</td></tr>` : `<tr><td colspan="${columns}">${content}</td></tr>`
   return `<table width="100%">${gapRow(columns)}${heading}${spacer}${body}</table>`
 }
 
@@ -250,6 +246,19 @@ function sectionTable(label, note, content, contentGap) {
  */
 function tooltipSection(label, note, value, bar) {
   return sectionTable(label, dimNote(note), `${value}${bar ?? ''}`, 0)
+}
+
+/**
+ * Build one tooltip section that shows a count with an optional command link across from it: the label
+ * and an optional note, then the count, with the link aligned to the right edge in the hover's normal text.
+ * @param {string} label - The section's label, as HTML.
+ * @param {string | null} note - The note across from the label, unescaped, or null for none.
+ * @param {string} value - The section's count, as HTML.
+ * @param {string | null} link - The command link across from the count, as HTML, or null for none.
+ * @returns {string} The section's HTML.
+ */
+function countSection(label, note, value, link) {
+  return sectionTable(label, dimNote(note), value, 0, link)
 }
 
 /**
@@ -275,4 +284,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { amount, commandArgsLink, commandLink, countAmount, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { amount, commandArgsLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }

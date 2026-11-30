@@ -10,7 +10,7 @@ import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../..
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, commandArgsLink, commandLink, countAmount, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandArgsLink, commandLink, countAmount, countSection, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -94,7 +94,7 @@ function shortResetTitle(title) {
 
 /**
  * Build the tooltip section for the account's usage resets: what the next one resets and when it
- * expires across from the label, then how many there are, with a link that uses one beside the count.
+ * expires across from the label, then how many there are, with a link that uses one at the right edge across from the count.
  * @param {import('../../providers/codex/live.js').ResetCredits} resets - The account's resets.
  * @param {Date} now - The current time.
  * @returns {string} The section's HTML.
@@ -107,7 +107,7 @@ function resetSection(resets, now) {
 
   /** What the next reset resets, and when it expires. */
   const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
-  return tooltipSection(label, detail, countAmount(resets.availableCount, 'available', link), null)
+  return countSection(label, detail, countAmount(resets.availableCount, 'available'), link)
 }
 
 /**
