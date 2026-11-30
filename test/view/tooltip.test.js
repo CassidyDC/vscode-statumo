@@ -266,7 +266,7 @@ test('puts a Refresh link at the right of the title when the tool has a refresh 
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Code Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
   assert.doesNotMatch(withRefresh, /codicon-refresh/)
   assert.match(without, /^<table><tr><td><h2><span class="codicon codicon-statumo-codex"><\/span>\u00a0Codex Usage<\/h2><\/td><\/tr><\/table>/)
 })
