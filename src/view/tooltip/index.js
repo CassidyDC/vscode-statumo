@@ -47,8 +47,11 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, collaps
   /** The provider icon shown beside its usage title. */
   const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null
 
+  /** The account name used in the usage title. */
+  const titleName = { 'Claude Code': 'Claude', Codex: 'ChatGPT' }[name] ?? name
+
   return [
-    tooltipTitle(`${name === 'Claude Code' ? 'Claude' : name} Usage`, links, icon),
+    tooltipTitle(`${titleName} Usage`, links, icon),
     contextSection(usage.session, now, settings),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),

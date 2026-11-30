@@ -108,7 +108,7 @@ test('lays out each tooltip section as one table of label and note, heading-size
   const sections = tooltip.split('\n\n---\n\n')
 
   assert.equal(sections.length, 5)
-  assert.equal(sections[0], `<table><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0Codex Usage</h2></td></tr></table>`)
+  assert.equal(sections[0], `<table><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0ChatGPT Usage</h2></td></tr></table>`)
   assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
@@ -268,7 +268,7 @@ test('puts a Refresh link at the right of the title when the tool has a refresh 
 
   assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
   assert.doesNotMatch(withRefresh, /codicon-refresh/)
-  assert.match(without, /^<table><tr><td><h2><span class="codicon codicon-statumo-codex"><\/span>\u00a0Codex Usage<\/h2><\/td><\/tr><\/table>/)
+  assert.match(without, /^<table><tr><td><h2><span class="codicon codicon-statumo-codex"><\/span>\u00a0ChatGPT Usage<\/h2><\/td><\/tr><\/table>/)
 })
 
 test('offers to hide a fully used item until its limit resets, and to show a hidden one again', () => {
