@@ -261,13 +261,12 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
-test('puts a Refresh link at the right of the title when the tool has a refresh command', () => {
+test('puts a refresh icon at the right of the title when the tool has a refresh command', () => {
   /** A tooltip with a refresh command, and one without. */
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
-  assert.doesNotMatch(withRefresh, /codicon-refresh/)
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
   assert.match(without, /^<table><tr><td><h2><span class="codicon codicon-statumo-codex"><\/span>\u00a0ChatGPT Usage<\/h2><\/td><\/tr><\/table>/)
 })
 
@@ -285,9 +284,9 @@ test('offers to hide a fully used item until its limit resets, and to show a hid
    */
   const hideLink = (until, window) => `<a href="command:statumo.collapseItem?${encodeURIComponent(JSON.stringify(['claude', until.getTime(), window]))}">Hide until reset</a>`
 
-  /** The link that shows the Claude item again, and the title's Refresh link. */
+  /** The link that shows the Claude item again, and the title's refresh icon. */
   const showLink = `<a href="command:statumo.expandItem?${encodeURIComponent(JSON.stringify(['claude']))}">Show again</a>`
-  const refreshLink = '<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh</a>'
+  const refreshLink = '<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"></span></a>'
 
   /**
    * Build the Claude tooltip for a 5-hour and a weekly reading.

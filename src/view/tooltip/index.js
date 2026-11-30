@@ -3,7 +3,7 @@
  * @file Assemble a tool's hover tooltip from its title, context, rate-limit, and footer sections.
  */
 
-import { commandLink, dim, tooltipTitle } from './html.js'
+import { commandIconLink, dim, tooltipTitle } from './html.js'
 import { collapseLink, contextSection, footerSection, limitSection, resetSection } from './sections.js'
 
 /**
@@ -24,7 +24,7 @@ import { collapseLink, contextSection, footerSection, limitSection, resetSection
  */
 
 /**
- * Build a tool's hover tooltip as Markdown with HTML: a title with optional **Hide until reset** or **Show again** and **Refresh** links, then context and each window
+ * Build a tool's hover tooltip as Markdown with HTML: a title with optional **Hide until reset** or **Show again** and a refresh icon, then context and each window
  * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom.
  * The Fable window only has a section once it's reported, and the usage resets only once they're read.
  *
@@ -33,13 +33,13 @@ import { collapseLink, contextSection, footerSection, limitSection, resetSection
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
- * @param {string | null} [refreshCommand] - The command the **Refresh** link on the title runs, or null for no link.
+ * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
  * @param {CollapseState | null} [collapse] - The tool's id and whether its item is collapsed, or null for no link to collapse or expand it.
  * @returns {string} The tooltip's Markdown.
  */
 function buildTooltip(name, usage, settings, now, refreshCommand = null, collapse = null) {
-  /** The **Refresh** link on the title. */
-  const refresh = refreshCommand ? commandLink(refreshCommand, 'Refresh', `Fetch ${name} usage now`) : null
+  /** The refresh icon on the title. */
+  const refresh = refreshCommand ? commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`) : null
 
   /** The title's links: the hide or show link, then the refresh link, separated by a dimmed dot. */
   const links = [collapseLink(usage.limits, collapse, now), refresh].filter(Boolean).join(dim(' · ')) || null

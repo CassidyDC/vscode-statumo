@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Show Codex usage resets in the Codex hover: which one expires next across from the section's heading, and how many are left with a **Use reset** link across from the count, and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm. Statumo reads the resets again from the Codex app server before it asks, so the confirmation never names a reset from an earlier or failed read, or from another Codex home folder.
 - Read Codex's current limits from the Codex app server every few minutes, using the program the Codex extension ships for this platform, and show them when they're newer than the session logs' limits, or before Codex has written any session log.
 - Keep Claude's weekly Fable limit current by having Claude Code fetch the account's usage again every 15 minutes once it's been used since the last fetch, running `/usage` in the background without using tokens or leaving a session behind. The `statumo.claude.usageRefreshMinutes` setting sets how often, and `0` turns it off.
-- Add a **Refresh** link at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
+- Add a refresh icon at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
 - Link the extension's page to its GitHub repository, issues, and README.
 - Show each provider’s icon and usage title in its hover, with a Statumo attribution in the footer.
 

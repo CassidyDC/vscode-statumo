@@ -190,6 +190,17 @@ function commandLink(command, text, title = null) {
 }
 
 /**
+ * Build an icon link that runs a command when clicked.
+ * @param {string} command - The command's id.
+ * @param {string} icon - The codicon id, such as `refresh`.
+ * @param {string} title - What the link does, unescaped.
+ * @returns {string} The link's HTML.
+ */
+function commandIconLink(command, icon, title) {
+  return `<a href="command:${command}" title="${escapeHtml(title)}"><span class="codicon codicon-${icon}"></span></a>`
+}
+
+/**
  * Build a link that runs a command with arguments when clicked, which the hover passes to the command in order.
  * @param {string} command - The command's id.
  * @param {unknown[]} args - The command's arguments, which must survive JSON.
@@ -285,4 +296,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { amount, commandArgsLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { amount, commandArgsLink, commandIconLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
