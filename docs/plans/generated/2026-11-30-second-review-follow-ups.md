@@ -6,7 +6,7 @@ The first review's 13 steps and the context idle cut-off are on the `review-foll
 
 This plan lists that work in the recommended order. Phase 1 can ship as one commit, and then the branch is merged. Each later item is its own commit, on a new branch.
 
-A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch. Step 3a, the usage resets layout, was added at the user's request.
+A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch. Steps 3a (the usage resets layout) and 3b (the **Refresh** link) were added at the user's request.
 
 Every commit follows `AGENTS.md`:
 
@@ -65,6 +65,20 @@ Every commit follows `AGENTS.md`:
 
 **README.** Check that the hover paragraph still describes the section correctly.
 
+### 3b. Label the title's refresh link **Refresh**
+
+**Problem.** The link at the right of each hover's title is a bare `refresh` codicon ([src/view/tooltip/index.js:42](../../../src/view/tooltip/index.js#L42)), which reads less clearly than the hover's other links, which are all text.
+
+**Fix.**
+
+- In `buildTooltip`, build the link with `commandLink(refreshCommand, 'Refresh')` in place of `commandIconLink(…)`. Keep the `Fetch ${name} usage now` hover title: give `commandLink` in [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) an optional `title` parameter, escaped like `commandIconLink`'s.
+- `commandIconLink` then has no callers, so delete it and drop it from the export list (step 4's export trim).
+- Update the JSDoc in [src/view/tooltip/index.js](../../../src/view/tooltip/index.js) that says "refresh icon".
+
+**Test.** Update the title test in [test/view/tooltip.test.js:250](../../../test/view/tooltip.test.js#L250) to expect `<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh</a>` in the right-aligned cell, and no `codicon-refresh`.
+
+**README.** Lines 46, 85, 86 and 107 say "refresh icon": change them to the **Refresh** link.
+
 ### 4. Trim unused exports
 
 Export only what other modules use:
@@ -81,9 +95,9 @@ Export only what other modules use:
 
 Before removing each export, check it with `git grep -w <name> -- src scripts test test-host claude-mod`. `deactivate` in `src/extension.js` stays, because VS Code calls it.
 
-**Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, tighten the usage resets section, and trim unused exports`
+**Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, tighten the usage resets section, label the refresh link, and trim unused exports`
 
-**Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it. The usage resets section is unreleased too, so edit its `Added` bullet ([CHANGELOG.md:16](../../../CHANGELOG.md#L16)) rather than adding a `Changed` entry.
+**Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it. The usage resets section is unreleased too, so edit its `Added` bullet ([CHANGELOG.md:16](../../../CHANGELOG.md#L16)) rather than adding a `Changed` entry. Likewise, edit the refresh icon's `Added` bullet ([CHANGELOG.md:19](../../../CHANGELOG.md#L19)) to say a **Refresh** link.
 
 ### 4a. Merge the branch
 
@@ -243,3 +257,4 @@ The app server's account methods aren't a public API, so a Codex update can chan
   - Hide an item, then remove its 5-hour reading (for example, by turning on a fresh Codex home): the hover still offers **Show again**.
   - With a screen reader, an idle chat's item is read with "no recent chat".
   - The Codex hover's **Usage Resets** section shows `Next: Full reset, expires …` across from its label, and **Use reset** right of the count.
+  - Each hover's title has a **Refresh** link in place of the icon, and it still fetches that tool's usage.
