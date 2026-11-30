@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test'
 import { findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { consumeReset, createLivePoller, readLiveStatus } from '../../src/providers/codex/live.js'
-import { writeFakeCodex } from '../support/fake-app-server.js'
+import { writeFakeCodex } from '../support/fake-programs.js'
 
 /**
  * The temporary folder the fixtures live in.

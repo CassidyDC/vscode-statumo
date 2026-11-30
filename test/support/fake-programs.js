@@ -1,0 +1,116 @@
+/**
+ * Fake Claude Code and Codex programs.
+ * @file Write fake Claude Code and Codex programs, and fake extensions that hold them, so tests never run the real ones.
+ */
+
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+/**
+ * What a fake Codex answers the live status read with: one window, and one reset with its details.
+ * @type {object}
+ */
+const rateLimitsAnswer = {
+  result: {
+    rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } },
+    rateLimitResetCredits: { availableCount: 1, credits: [{ id: 'smoke-credit', status: 'available', title: 'Full reset' }] },
+  },
+}
+
+/**
+ * The folder Codex's program goes in on this platform, inside the Codex extension's `bin` folder.
+ * @type {string}
+ */
+const codexPlatform = `${{ darwin: 'macos', linux: 'linux', win32: 'windows' }[process.platform]}-${{ arm64: 'aarch64', x64: 'x86_64' }[process.arch]}`
+
+/**
+ * Write a fake Codex program. Its `app-server` answers `initialize`, ignores notifications, and
+ * answers each other request with the reply for its method, or the `*` reply, echoing the request
+ * and `CODEX_HOME` back. With a log file, it appends each request it answers there as a JSON line.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - How the program answers.
+ * @param {Record<string, object>} options.answers - The reply for each method, such as `{ result }` or `{ error }`, with `*` for any other.
+ * @param {string} [options.logPath] - The file the program logs requests to.
+ * @returns {Promise<string>} The program's path.
+ */
+async function writeFakeCodex(filePath, { answers, logPath }) {
+  await fs.writeFile(filePath, `#!/usr/bin/env node
+const fs = require('node:fs')
+const readline = require('node:readline')
+const answers = ${JSON.stringify(answers)}
+const logPath = ${JSON.stringify(logPath ?? null)}
+const lines = readline.createInterface({ input: process.stdin })
+lines.on('line', line => {
+  const message = JSON.parse(line)
+  if (message.method === 'initialize') return console.log(JSON.stringify({ id: message.id, result: {} }))
+  if (message.id === undefined) return
+  const echo = { method: message.method, params: message.params, home: process.env.CODEX_HOME }
+  if (logPath) fs.appendFileSync(logPath, JSON.stringify(echo) + '\\n')
+  console.log(JSON.stringify({ id: message.id, ...(answers[message.method] ?? answers['*'] ?? { result: null }), echo }))
+})
+`)
+
+  await fs.chmod(filePath, 0o755)
+
+  return filePath
+}
+
+/**
+ * Write a fake Claude Code command line that logs each run, lists the plugins and marketplaces it's
+ * given, and answers every other command with nothing.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - What the program logs and lists.
+ * @param {string} options.logPath - The file the program logs its arguments and `CLAUDE_CONFIG_DIR` to.
+ * @param {object[]} [options.plugins] - What `claude plugin list` prints, by default the Usage mod, installed and newer than any copy.
+ * @param {object[]} [options.marketplaces] - What `claude plugin marketplace list` prints, by default none.
+ * @returns {Promise<string>} The program's path.
+ */
+async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@statumo', version: '999.0.0', scope: 'user' }], marketplaces = [] }) {
+  await fs.writeFile(filePath, `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
+if (args[0] === '--version') console.log('9.9.9 (Claude Code)')
+else if (args[0] === 'plugin' && args[1] === 'list') console.log(${JSON.stringify(JSON.stringify(plugins))})
+else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'list') console.log(${JSON.stringify(JSON.stringify(marketplaces))})
+else if (args[0] === 'plugin') console.log('[]')
+`)
+
+  await fs.chmod(filePath, 0o755)
+
+  return filePath
+}
+
+/**
+ * Write a fake extension: a manifest with no code, and a program inside it.
+ * @param {string} extensionsFolder - The extensions folder.
+ * @param {string} id - The extension's id, such as `openai.chatgpt`.
+ * @param {string} programPath - Where the program goes, inside the extension's folder.
+ * @param {(filePath: string) => Promise<unknown>} writeProgram - Writes the program.
+ * @returns {Promise<string>} The extension's folder.
+ */
+async function writeFakeExtension(extensionsFolder, id, programPath, writeProgram) {
+  /** The extension's publisher and name, and its folder. */
+  const [publisher, name] = id.split('.')
+  const folder = path.join(extensionsFolder, `${id}-0.0.1`)
+
+  await fs.mkdir(path.dirname(path.join(folder, programPath)), { recursive: true })
+  await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ name, publisher, version: '0.0.1', engines: { vscode: '*' } }))
+  await writeProgram(path.join(folder, programPath))
+
+  return folder
+}
+
+/**
+ * Read the JSON lines a fake program logged.
+ * @param {string} logPath - The log file.
+ * @returns {Promise<any[]>} Each logged line, parsed, or none before the first.
+ */
+async function readFakeLog(logPath) {
+  /** The log's text, or nothing before the first line. */
+  const text = await fs.readFile(logPath, 'utf8').catch(() => '')
+
+  return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
+}
+
+export { codexPlatform, rateLimitsAnswer, readFakeLog, writeFakeClaude, writeFakeCodex, writeFakeExtension }
