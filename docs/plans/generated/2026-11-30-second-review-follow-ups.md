@@ -309,6 +309,15 @@ Hiding until reset is stored in VS Code's global state, which every window share
 
 Open two windows, hide an item in one, then switch to the other. Check that the item is hidden as soon as that window has focus, and that **Show again** there brings it back in the first window once it's focused again. If a focused window still shows the old state, read the state through a file in the extension's global storage folder instead, or watch for the change. Write down the outcome in the README's hover paragraph.
 
+**Outcome (2026-12-01).** Hiding reaches other windows, and no change is needed. A one-off experiment ran two windows of the downloaded VS Code 1.148 with one user data folder, each running Statumo with its test API:
+
+- Window A hid Codex until its weekly reset while it didn't have focus. Window B's global state had the hide 190–215 ms later.
+- **Show again** in window B cleared it, and window A's global state had the change about 220 ms later, still without focus.
+
+VS Code's main process sends each change to an extension's global state to every window's extension host (`MainThreadStorage` forwards it with `$acceptValue`), so the stored state is current everywhere almost at once. The item redraws at the window's next refresh: within 3 seconds while it has focus, or as soon as it gets focus. The README's hover paragraph now says so.
+
+The same forwarding replaces an extension's unsaved writes with the saved value, which could drop a hide made while another write was saving. Statumo now saves each hide or show before the next.
+
 ### 14. Keep one Codex app server running
 
 Today Statumo starts a new `codex app-server` for every read: every 5 minutes, on focus after a minute, and up to 4 times per reset: up to 3 reads before the confirmation, and 1 after ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). The protocol has an `account/rateLimits/updated` notification, so one long-lived server could push changes as they happen. Before deciding:
@@ -318,6 +327,20 @@ Today Statumo starts a new `codex app-server` for every read: every 5 minutes, o
 - decide when to stop the server: when the window loses focus, or after a few idle minutes.
 
 The app server's account methods aren't a public API, so a Codex update can change them. Do this only if spawning a server per read turns out to be a real cost.
+
+**Outcome (2026-12-01): keep one server per read.** Measured on an Apple silicon Mac with the Codex extension's `codex-cli 0.171.0-alpha.13.2`:
+
+| Measure | One read, as Statumo does it (5 runs) | One server kept running |
+| --- | --- | --- |
+| Time to answer `initialize` | 89–255 ms | Once |
+| Time to answer `account/rateLimits/read` | 831–1,135 ms, mostly the request to OpenAI | The same request each time |
+| CPU per read | 0.10–0.12 s | — |
+| Memory | 86–88 MB, for about a second | 55–64 MB, all the time |
+| CPU while idle | — | 0% over 3 minutes |
+
+- Every 5 minutes, a read costs about 0.04% of one core on average, and a kept server would save only the start: under a quarter of a second, and part of the CPU.
+- `account/rateLimits/updated` didn't arrive in 3 idle minutes. The only notifications were `remoteControl/status/changed` and `account/updated`, right after `initialize`. Its type calls it a "sparse rolling rate-limit update" to merge into the last read, so it most likely comes only from turns this server runs. Statumo's server runs no turns, so it wouldn't learn of use in Codex's own sessions without reading again anyway. This wasn't checked against a running Codex turn, which would spend usage.
+- So there's no server to stop. If this is revisited, `codex app-server daemon` and `proxy` now manage a shared local app server, which would avoid Statumo running its own.
 
 ---
 
