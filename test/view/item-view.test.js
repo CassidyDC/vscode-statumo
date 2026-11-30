@@ -138,7 +138,9 @@ test('shows an empty context ring once the chat has gone longer than the idle cu
 
   assert.match(viewFor(3, 4).text, /\$\(statumo-cx-50\)\s51%/)
   assert.match(viewFor(5, 4).text, /^Claude\s\$\(statumo-cx-0\)\s\$\(statumo-5h-0\)/)
-  assert.match(viewFor(5, 4).label, /no context yet/)
+  assert.match(viewFor(3, 4).label, /context 51% used/)
+  assert.match(viewFor(5, 4).label, /^Claude Code no recent chat, /)
+  assert.doesNotMatch(viewFor(5, 4).label, /no context yet/)
   assert.match(viewFor(5, 4).tooltip, /No recent chat in this workspace/)
   assert.match(viewFor(5, 4).tooltip, /Last chat 5h ago/)
   assert.match(viewFor(48, 0).text, /51%/)

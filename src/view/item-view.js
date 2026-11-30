@@ -4,7 +4,7 @@
  */
 
 import { fetchUsageCommandIds } from '../commands.js'
-import { getToolLevel } from '../usage/levels.js'
+import { getToolLevel, isContextStale } from '../usage/levels.js'
 import { formatClock } from './format.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
@@ -95,10 +95,13 @@ function buildItemView(tool, usage, settings, now, { collapsedUntil = null } = {
   /** Whether the session is working or idle. */
   const activity = getActivity(usage.session, now)
 
+  /** How a screen reader reads the context when it shows no percent: an idle chat has reported, unlike a missing one. */
+  const noContext = isContextStale(usage.session, now, settings.contextIdleHours) ? 'no recent chat' : 'no context yet'
+
   /** How a screen reader reads each segment. */
   const parts = [
     ...(activity ? [activity] : []),
-    segments.context.value === null ? 'no context yet' : `context ${segments.context.value} used`,
+    segments.context.value === null ? noContext : `context ${segments.context.value} used`,
     ...segments.windows.map(window => `${windowNames[window.key]} ${window.value === null ? 'not reported yet' : `${window.value} used`}`),
   ]
 
