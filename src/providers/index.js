@@ -12,7 +12,7 @@ import { claudeIconIds, codexIconIds } from '../view/rings.js'
  * @typedef {object} Tool
  * @property {'claude' | 'codex'} id - The tool's settings key.
  * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
- * @property {{ idle: string, working: string }} [icons] - The tool's logo icons, which start its item in place of its name: one while idle, and one that spins while working.
+ * @property {{ idle: string, working: string }} [icons] - The tool's logo icons, which start its item in place of its name: one while idle, and a smaller one that sits inside VS Code's spinner while working.
  * @property {string} name - The tool's full name.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.

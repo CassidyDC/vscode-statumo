@@ -65,7 +65,7 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   assert.equal(view.label, 'Claude Code no context yet, 5-hour limit 10% used, weekly limit 20% used, weekly Fable limit 92% used')
 })
 
-test('starts with the tool logo, spinning while working, and counts a quiet working session as idle', () => {
+test('starts with the tool logo, inside a spinner while working, and counts a quiet working session as idle', () => {
   /**
    * Build the Claude item for a session with the given activity, last written some minutes ago.
    * @param {'working' | 'idle' | null} activity - The session's activity.
@@ -80,7 +80,7 @@ test('starts with the tool logo, spinning while working, and counts a quiet work
     access: null,
   }, thresholds, now)
 
-  assert.equal(viewFor('working', 1).text, '$(statumo-claude-working~spin) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+  assert.equal(viewFor('working', 1).text, '$(statumo-claude-working)$(loading~spin) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('working', 1).isWorking, true)
   assert.equal(viewFor('working', 1).label, 'Claude Code working, no context yet, 5-hour limit not reported yet, weekly limit not reported yet')
   assert.equal(viewFor('idle', 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')

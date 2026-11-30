@@ -100,7 +100,15 @@ async function buildSvgFont(glyphs) {
 
   stream.end()
 
-  return done
+  /** The overlay glyphs' names, and the font with their advance widths set to 0. */
+  const overlays = new Set(glyphs.filter(glyph => glyph.isOverlay).map(glyph => glyph.id))
+
+  return (await done).replace(/<glyph\b[^>]*>/g, element => {
+    /** The glyph's name. */
+    const name = element.match(/glyph-name="([^"]*)"/)?.[1]
+
+    return overlays.has(name) ? element.replace(/horiz-adv-x="[^"]*"/, 'horiz-adv-x="0"') : element
+  })
 }
 
 /**

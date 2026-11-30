@@ -79,7 +79,7 @@ function createStatusItem(tool) {
    * Draw the tool's usage on the item, or hide it when there's nothing to show or it's turned off.
    *
    * Only the parts that changed are assigned, since each assignment redraws the item. The tooltip is
-   * only assigned when its Markdown changes. The logo spins with VS Code's `~spin` modifier, so a working
+   * only assigned when its Markdown changes. The spinner turns with VS Code's `~spin` modifier, so a working
    * session changes nothing between reads, and an open tooltip stays put.
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's usage.
    * @param {import('../settings.js').Settings} settings - The current settings.

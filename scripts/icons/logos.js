@@ -1,11 +1,10 @@
 /**
  * Logo glyphs.
- * @file Draw the Claude and Codex logos that start each tool's status bar item, and the Claude logo with the arc it spins inside while working.
+ * @file Draw the Claude and Codex logos that start each tool's status bar item, and the smaller logos that sit inside VS Code's spinning loading icon while a session works.
  */
 
 import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
 import { absolutePath, boundingCircle, fitPath, outlinePoints } from './paths.js'
-import { arcSegment } from './shapes.js'
 
 /**
  * The Claude logo, as the Claude Code extension's `claude-logo.svg` draws it on a 24-unit grid.
@@ -20,69 +19,46 @@ const claudeLogo = 'M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698
 const codexLogo = 'M13.798 23.976a5.7 5.7 0 0 1-2.26-.456 6.1 6.1 0 0 1-1.903-1.27 5.7 5.7 0 0 1-1.88.311 5.75 5.75 0 0 1-2.95-.79 6.2 6.2 0 0 1-2.188-2.159q-.81-1.366-.809-3.045 0-.695.19-1.51a6.4 6.4 0 0 1-1.475-2.038A5.95 5.95 0 0 1 0 10.573Q0 9.278.547 8.08q.547-1.2 1.523-2.062a5.5 5.5 0 0 1 2.307-1.223A5.7 5.7 0 0 1 5.472 2.35 6.1 6.1 0 0 1 7.565.623 5.8 5.8 0 0 1 10.206 0q1.19 0 2.26.456a6.1 6.1 0 0 1 1.903 1.27 5.7 5.7 0 0 1 1.88-.311q1.594 0 2.95.79a6 6 0 0 1 2.165 2.159q.832 1.366.832 3.045 0 .695-.19 1.51a6.3 6.3 0 0 1 1.475 2.062q.523 1.15.523 2.422a5.9 5.9 0 0 1-.547 2.493q-.547 1.2-1.546 2.086a5.4 5.4 0 0 1-2.284 1.199 5.56 5.56 0 0 1-1.118 2.445 5.9 5.9 0 0 1-2.07 1.727 5.8 5.8 0 0 1-2.64.623m-5.876-2.997q1.19 0 2.07-.504l4.472-2.589a.53.53 0 0 0 .238-.455v-2.062L8.945 18.7a.96.96 0 0 1-1.047 0l-4.496-2.613a.7.7 0 0 1-.024.168v.287q0 1.224.571 2.254a4.24 4.24 0 0 0 1.642 1.583q1.047.6 2.331.599m.238-3.908a.6.6 0 0 0 .262.072q.118 0 .238-.072l1.784-1.031-5.734-3.357q-.522-.312-.523-.935V6.545a4.3 4.3 0 0 0-1.903 1.63 4.25 4.25 0 0 0-.714 2.398q0 1.176.595 2.254.594 1.08 1.546 1.63zm5.638 5.323q1.26 0 2.284-.576a4.3 4.3 0 0 0 1.618-1.582q.595-1.008.595-2.254v-5.179a.47.47 0 0 0-.238-.431l-1.808-1.055v6.689q0 .624-.524.935l-4.496 2.613a4.3 4.3 0 0 0 2.57.84m.904-8.776v-3.26l-2.688-1.535-2.712 1.535v3.26l2.712 1.535zM7.756 5.97q0-.623.523-.935l4.496-2.613a4.3 4.3 0 0 0-2.569-.84q-1.26 0-2.284.576A4.3 4.3 0 0 0 6.304 3.74q-.57 1.008-.57 2.254v5.155q0 .287.237.455l1.785 1.055zM19.84 17.43a4.16 4.16 0 0 0 1.88-1.63 4.33 4.33 0 0 0 .713-2.397q0-1.176-.595-2.254-.594-1.08-1.546-1.63l-4.449-2.59q-.143-.096-.261-.072a.46.46 0 0 0-.238.072L13.56 7.936l5.758 3.38a.9.9 0 0 1 .38.384q.143.216.143.528zM15.059 5.25q.524-.335 1.047 0l4.52 2.662V7.48q0-1.15-.57-2.181A4.14 4.14 0 0 0 18.46 3.62q-1.023-.623-2.379-.623-1.19 0-2.07.503L9.54 6.09a.53.53 0 0 0-.238.455v2.062z'
 
 /**
- * The outer radius and thickness of the arc that spins around the Claude logo while a session works,
- * and the gap between it and the logo.
+ * How far from its center the Claude logo reaches while idle, in the 16-unit grid.
  * @type {number}
  */
-const claudeArcOuter = 8
-const claudeArcThickness = 1.1
-const claudeArcGap = 0.75
+const claudeLogoRadius = 6.15
 
 /**
- * How much of a turn the arc covers.
+ * How far from its center the Codex logo reaches while idle: half its 15-unit size, leaving half a
+ * unit around each edge like codicons.
  * @type {number}
  */
-const claudeArcFraction = 0.3
+const codexLogoRadius = 7.5
 
 /**
- * Fit the Claude logo inside the arc's gap, centered on the grid, so the arc turns around it.
+ * How far from its center either logo reaches while a session works, so it sits inside VS Code's
+ * `loading` icon, whose ring's inner edge is about 4.35 units from the center, with a small gap.
+ * @type {number}
+ */
+const workingLogoRadius = 4
+
+/**
+ * Fit a logo to the 16-unit grid, centered on the circle around it, so it sits in the middle of the
+ * box and of the spinner it can sit inside.
+ * @param {string} d - The logo's path data, on any grid.
+ * @param {number} radius - How far from the center the logo reaches.
  * @returns {string} The logo's path data, in the 16-unit grid.
  */
-function fitClaudeLogo() {
-  /** The logo's outline, the circle around it, and how much to scale it by to fit inside the arc's gap. */
-  const logo = absolutePath(claudeLogo)
+function fitLogo(d, radius) {
+  /** The logo's outline, the circle around it, and how much to scale it by. */
+  const logo = absolutePath(d)
   const bounds = boundingCircle(outlinePoints(logo))
-  const k = (claudeArcOuter - claudeArcThickness - claudeArcGap) / bounds.radius
+  const k = radius / bounds.radius
   return fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
 }
 
 /**
- * Draw the Claude logo glyph, centered, with an arc from 12 o'clock around it while a session works,
- * which the item spins. The logo is the same size either way, so the item doesn't jump between them.
- * @param {boolean} hasArc - Whether to draw the arc.
- * @param {string} logo - The logo's path data, fitted inside the arc by `fitClaudeLogo`.
+ * Draw a logo glyph.
+ * @param {string} logo - The logo's path data, fitted by `fitLogo`.
  * @returns {string} The glyph's SVG.
  */
-function claudeSvg(hasArc, logo) {
-  /** The arc, when there is one, then the logo. */
-  const d = (hasArc ? arcSegment(claudeArcOuter, claudeArcOuter - claudeArcThickness, 0, claudeArcFraction) : '') + logo
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`
-}
-
-/**
- * The size the Codex logo draws at inside its 16-unit box, leaving half a unit around each edge like codicons.
- * @type {number}
- */
-const codexLogoSize = 15
-
-/**
- * Fit the Codex logo to the box, centered on the middle of its petals so it spins in place.
- * @returns {string} The logo's path data, in the 16-unit grid.
- */
-function fitCodexLogo() {
-  /** The logo's outline, the circle around it, and how much to scale it by to fill the box. */
-  const logo = absolutePath(codexLogo)
-  const bounds = boundingCircle(outlinePoints(logo))
-  const k = codexLogoSize / 2 / bounds.radius
-  return fitPath(logo, bounds.x - 8 / k, bounds.y - 8 / k, k)
-}
-
-/**
- * Draw the Codex logo glyph.
- * @param {string} logo - The logo's path data, fitted by `fitCodexLogo`.
- * @returns {string} The glyph's SVG.
- */
-function codexSvg(logo) {
+function logoSvg(logo) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${logo}"/></svg>`
 }
 
@@ -93,19 +69,18 @@ function codexSvg(logo) {
 const logoCodePointBase = 0xe190
 
 /**
- * Every logo glyph: the Claude logo alone and with its arc, then the Codex logo.
+ * Every logo glyph: the Claude logo, then the Codex logo, each at full size for an idle session and
+ * smaller for a working one. The working glyphs take no width, so each draws inside the spinning
+ * `loading` icon that follows it, which VS Code animates; it spins only a few of its own icons.
  * @returns {import('./glyphs.js').Glyph[]} The glyphs.
  */
 function collectLogoGlyphs() {
-  /** Each logo, fitted once for all of its glyphs. */
-  const claude = fitClaudeLogo()
-  const codex = fitCodexLogo()
-
   /** The glyphs, before their code points. */
   const glyphs = [
-    { id: claudeIconIds.idle, description: 'Claude logo', svg: claudeSvg(false, claude) },
-    { id: claudeIconIds.working, description: 'Claude logo with its working arc', svg: claudeSvg(true, claude) },
-    { id: codexIconIds.idle, description: 'Codex logo', svg: codexSvg(codex) },
+    { id: claudeIconIds.idle, description: 'Claude logo', svg: logoSvg(fitLogo(claudeLogo, claudeLogoRadius)) },
+    { id: claudeIconIds.working, description: 'Claude logo inside the working spinner', svg: logoSvg(fitLogo(claudeLogo, workingLogoRadius)), isOverlay: true },
+    { id: codexIconIds.idle, description: 'Codex logo', svg: logoSvg(fitLogo(codexLogo, codexLogoRadius)) },
+    { id: codexIconIds.working, description: 'Codex logo inside the working spinner', svg: logoSvg(fitLogo(codexLogo, workingLogoRadius)), isOverlay: true },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
 }

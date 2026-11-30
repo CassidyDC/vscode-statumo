@@ -21,6 +21,7 @@ const ringCodePointBase = 0xe100
  * @property {string} description - The icon's description.
  * @property {number} codePoint - The glyph's code point.
  * @property {Buffer} svg - The glyph's SVG.
+ * @property {boolean} [isOverlay] - Whether the glyph takes no width, so it draws over the icon after it.
  */
 
 /**

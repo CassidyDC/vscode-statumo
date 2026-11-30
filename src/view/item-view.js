@@ -6,6 +6,7 @@
 import { fetchUsageCommandIds } from '../commands.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
 import { formatReset } from './format.js'
+import { spinnerIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -40,24 +41,25 @@ function getActivity(session, now) {
 }
 
 /**
- * The part that starts a tool's item: its logo when it has one, spinning while a session works, or else its name.
+ * The part that starts a tool's item: its logo when it has one, inside a spinner while a session works, or else its name.
  *
- * VS Code animates `~spin` itself. Changing the item's text instead redraws an open hover each time,
- * since VS Code counts its tooltip as changed with each new text, which makes the hover flicker.
+ * The working logo takes no width, so it draws inside VS Code's `loading` icon after it, which VS Code
+ * spins itself with `~spin`. VS Code spins only a few of its own icons, so the logo can't spin, and
+ * animating the item's text instead redraws an open hover each time, which makes the hover flicker.
  * @param {{ label: string, icons?: { idle: string, working: string } }} tool - The tool's short name and logo icons.
  * @param {'working' | 'idle' | null} activity - Whether the session is working or idle.
  * @returns {string} The part's text.
  */
 function toolMark(tool, activity) {
   if (!tool.icons) return tool.label
-  return activity === 'working' ? `$(${tool.icons.working}~spin)` : `$(${tool.icons.idle})`
+  return activity === 'working' ? `$(${tool.icons.working})$(${spinnerIconId}~spin)` : `$(${tool.icons.idle})`
 }
 
 /**
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
- * @property {string} text - The item's text: the tool's logo, spinning while a session works, or else its name, then context and each window.
- * @property {boolean} isWorking - Whether the session is working, so the logo spins.
+ * @property {string} text - The item's text: the tool's logo, inside a spinner while a session works, or else its name, then context and each window.
+ * @property {boolean} isWorking - Whether the session is working, so the spinner turns.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
  * @property {string} label - The screen reader label.
