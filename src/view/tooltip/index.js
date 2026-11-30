@@ -44,8 +44,11 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, collaps
   /** The title's links: the hide or show link, then the refresh link, separated by a dimmed dot. */
   const links = [collapseLink(usage.limits, collapse, now), refresh].filter(Boolean).join(dim(' · ')) || null
 
+  /** The provider icon shown beside its usage title. */
+  const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null
+
   return [
-    tooltipTitle(`${name} - Statumo`, links),
+    tooltipTitle(`${name} Usage`, links, icon),
     contextSection(usage.session, now, settings),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),

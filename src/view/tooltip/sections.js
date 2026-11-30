@@ -10,7 +10,7 @@ import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../..
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, commandArgsLink, commandLink, countAmount, countSection, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandArgsLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -132,7 +132,7 @@ function planLabel({ plan, access = null }) {
  * other limits.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
- * @returns {string} The footer's HTML, or nothing when there is nothing to show.
+ * @returns {string} The footer's HTML, including its attribution.
  */
 function footerSection(usage, now) {
   /** The workspace's session, the plan's description, and the footer's rows. */
@@ -159,7 +159,7 @@ function footerSection(usage, now) {
 
   if (activityAge) rows.push(footerRow('Last Activity', activityAge))
 
-  return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
+  return `<table>${gapRow(3)}${rows.join('')}<tr><td colspan="3">${dim('Provided by Statumo')}</td></tr>${gapRow(3, footerEndGap)}</table>`
 }
 
 export { collapseLink, contextSection, footerSection, limitSection, resetSection }
