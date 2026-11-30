@@ -261,4 +261,4 @@ function createLivePoller({ getTarget, isWanted, onChange, warn, intervalMs = 5 
   }
 }
 
-export { consumeReset, createLivePoller, readLiveStatus, toLiveLimits, toResetCredits }
+export { consumeReset, createLivePoller, readLiveStatus }

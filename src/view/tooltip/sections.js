@@ -162,4 +162,4 @@ function footerSection(usage, now) {
   return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 }
 
-export { collapseLink, contextSection, footerSection, limitSection, planLabel, resetSection }
+export { collapseLink, contextSection, footerSection, limitSection, resetSection }

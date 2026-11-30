@@ -149,19 +149,6 @@ function bar([fromX, fromY], [toX, toY], width) {
 }
 
 /**
- * Outline a rectangle.
- * @param {number} x - The left edge.
- * @param {number} y - The top edge.
- * @param {number} width - The width.
- * @param {number} height - The height.
- * @param {boolean} [isHole] - Whether the rectangle cuts a hole.
- * @returns {string} The path data.
- */
-function rect(x, y, width, height, isHole = false) {
-  return polygon([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], isHole)
-}
-
-/**
  * Outline a rectangle with rounded corners, clockwise for a fill or counterclockwise for a hole.
  * @param {number} x - The left edge.
  * @param {number} y - The top edge.
@@ -288,4 +275,4 @@ function strokedFigure(outside, faces, width) {
   return roundedGrownPolygon(outside, width / 2) + faces.map(face => polygon(shrunkPolygon(face, width / 2), true)).join('')
 }
 
-export { annulus, arcBand, arcSegment, bar, circle, polygon, rect, roundedRect, strokedFigure }
+export { annulus, arcBand, arcSegment, bar, circle, polygon, roundedRect, strokedFigure }

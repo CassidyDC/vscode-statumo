@@ -200,17 +200,6 @@ function commandArgsLink(command, args, text) {
 }
 
 /**
- * Build a link drawn as an icon that runs a command when clicked, with a title that names what it does on hover.
- * @param {string} command - The command's id.
- * @param {string} icon - The codicon id, such as `refresh`.
- * @param {string} title - What the link does, unescaped.
- * @returns {string} The link's HTML.
- */
-function commandIconLink(command, icon, title) {
-  return `<a href="command:${command}" title="${escapeHtml(title)}"><span class="codicon codicon-${icon}"></span></a>`
-}
-
-/**
  * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller
  * twice, then an optional link after a dimmed dot. The link sits inside the heading so it shares the
  * count's baseline, and is made smaller twice so it's the size of the hover's other links.
@@ -264,17 +253,6 @@ function tooltipSection(label, note, value, bar) {
 }
 
 /**
- * Build one tooltip section with a command link across from its label in place of a note.
- * @param {string} label - The section's label, as HTML.
- * @param {string | null} link - The link, as HTML, or null for none.
- * @param {string} content - The section's content, as HTML.
- * @returns {string} The section's HTML.
- */
-function actionSection(label, link, content) {
-  return sectionTable(label, link, content, 0)
-}
-
-/**
  * Build one tooltip section that shows a dimmed status in place of an amount: the label and an
  * optional note, the status, then an optional bar.
  * @param {string} label - The section's label, as HTML.
@@ -297,4 +275,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { actionSection, amount, commandArgsLink, commandIconLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { amount, commandArgsLink, commandLink, countAmount, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }

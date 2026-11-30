@@ -80,4 +80,4 @@ function isContextStale(session, now, idleHours) {
   return now.getTime() - session.updatedAt.getTime() > idleHours * 3_600_000
 }
 
-export { getToolLevel, getWindowLevel, isContextStale, isLimitStale, percentLeft, percentUsed }
+export { getToolLevel, getWindowLevel, isContextStale, isLimitStale, percentUsed }

@@ -80,22 +80,4 @@ function createTerminalProgress(initialMessage, stream = process.stderr) {
   }
 }
 
-/**
- * Show progress while asynchronous work runs, stopping it however the work ends.
- * @template T
- * @param {string} message - The first stage.
- * @param {(update: (message: string) => void) => Promise<T>} operation - The work, which may report later stages.
- * @returns {Promise<T>} The work's result.
- */
-async function withTerminalProgress(message, operation) {
-  /** The progress. */
-  const progress = createTerminalProgress(message)
-
-  try {
-    return await operation(progress.update)
-  } finally {
-    progress.stop()
-  }
-}
-
-export { createTerminalProgress, withTerminalProgress }
+export { createTerminalProgress }
