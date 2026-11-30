@@ -6,7 +6,7 @@ The first review's 13 steps and the context idle cut-off are on the `review-foll
 
 This plan lists that work in the recommended order. Phase 1 can ship as one commit, and then the branch is merged. Each later item is its own commit, on a new branch.
 
-A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch.
+A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch. Step 3a, the usage resets layout, was added at the user's request.
 
 Every commit follows `AGENTS.md`:
 
@@ -46,6 +46,25 @@ Every commit follows `AGENTS.md`:
 
 **Fix.** Delete the blank line.
 
+### 3a. Tighten the **Usage Resets** section
+
+**Problem.** In the Codex hover, `resetSection` ([src/view/tooltip/sections.js:90](../../../src/view/tooltip/sections.js#L90)) puts **Use reset** across from the **Usage Resets** label, and the `Next: …` line on its own row under the count. The next reset's title from Codex, such as `Full reset (Weekly + 5 hr)`, makes that line long.
+
+**Fix.**
+
+- Move the `Next: …` detail across from the label, as the section's dimmed note (`dimNote(detail)`), where **Use reset** is now.
+- Put **Use reset** right of the `x available` count, on the same line, after a dimmed ` · `. Add it inside the count's `<h2>`, or give `countAmount` in [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) an optional `link` parameter, so it sits on the count's baseline. Keep it at normal text size, not the count's `<small><small>` word.
+- Drop a trailing parenthesized part from the title in the hover only, so `Full reset (Weekly + 5 hr)` shows as `Full reset`. Strip `/\s*\([^)]*\)$/`, and keep the full title when nothing is left. The confirmation dialog in [src/codex-resets.js](../../../src/codex-resets.js) keeps the full title, since it names exactly what's used.
+- With no resets left, the count shows with no link, as now. With no details (`credits: null`), the label has no note.
+
+**Test.** Update the resets test in [test/view/tooltip.test.js](../../../test/view/tooltip.test.js):
+
+- the note cell holds `Next: Full reset, expires Dec 2`, with no `(Weekly + 5 hr)`;
+- the **Use reset** link follows the `2 available` count, and is no longer in the `align="right"` cell;
+- a title that's only parentheses, or has none, shows unchanged.
+
+**README.** Check that the hover paragraph still describes the section correctly.
+
 ### 4. Trim unused exports
 
 Export only what other modules use:
@@ -62,9 +81,9 @@ Export only what other modules use:
 
 Before removing each export, check it with `git grep -w <name> -- src scripts test test-host claude-mod`. `deactivate` in `src/extension.js` stays, because VS Code calls it.
 
-**Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, and trim unused exports`
+**Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, tighten the usage resets section, and trim unused exports`
 
-**Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it.
+**Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it. The usage resets section is unreleased too, so edit its `Added` bullet ([CHANGELOG.md:16](../../../CHANGELOG.md#L16)) rather than adding a `Changed` entry.
 
 ### 4a. Merge the branch
 
@@ -223,3 +242,4 @@ The app server's account methods aren't a public API, so a Codex update can chan
 - Manual check with `npm run install:local`:
   - Hide an item, then remove its 5-hour reading (for example, by turning on a fresh Codex home): the hover still offers **Show again**.
   - With a screen reader, an idle chat's item is read with "no recent chat".
+  - The Codex hover's **Usage Resets** section shows `Next: Full reset, expires …` across from its label, and **Use reset** right of the count.
