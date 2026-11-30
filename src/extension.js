@@ -30,9 +30,16 @@ const sessionFileMaxAgeMs = 30 * 86_400_000
 const pruneIntervalMs = 86_400_000
 
 /**
+ * What the extension gives the extension host smoke test, and nothing else: a way to read which items
+ * are hidden until reset, which is kept in global state that tests can't otherwise read.
+ * @typedef {object} TestApi
+ * @property {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => import('./collapsed-items.js').CollapsedState | null} collapsedState - Until when a tool's item is collapsed, and which limit it waits on.
+ */
+
+/**
  * Activate the extension: create the items, then refresh them on a timer and on changes.
  * @param {vscode.ExtensionContext} context - The extension's context.
- * @returns {void}
+ * @returns {TestApi | undefined} The test API while VS Code runs the extension's tests, or nothing otherwise, so other extensions see nothing.
  */
 function activate(context) {
   /** The Statumo output channel. */
@@ -195,6 +202,8 @@ function activate(context) {
   void loop.refresh()
   void codexResets.read()
   void offerClaudeMod(context, log)
+
+  return context.extensionMode === vscode.ExtensionMode.Test ? { collapsedState: collapsed.collapsedState } : undefined
 }
 
 /**
