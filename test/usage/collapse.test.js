@@ -105,6 +105,48 @@ test('keeps an item collapsed until its weekly reset past the 5-hour reset, whil
   assert.equal(isStillCollapsed(entry, { sevenDay: { percentUsed: 100, resetsAt: weeklyResetsAt } }, weeklyResetsAt), false)
 })
 
+test('waits for each write to global state to be saved before the next', async () => {
+  /** The state, whose writes are saved only when released, and the writes started. */
+  const globalState = memoryState()
+  const started = []
+  const pending = []
+
+  /** The state's own write. */
+  const update = globalState.update
+
+  /**
+   * Start a write, saving it once released.
+   * @param {string} key - The value's key.
+   * @param {any} value - The value.
+   * @returns {Promise<void>} Resolves once saved.
+   */
+  globalState.update = (key, value) => {
+    started.push(key)
+    return new Promise(resolve => pending.push(() => update(key, value).then(resolve)))
+  }
+
+  /** The store under test, and its two overlapping writes. */
+  const store = createCollapsedItems({ globalState, toolIds: ['claude', 'codex'] })
+  const expanding = store.expand('codex')
+  const collapsing = store.collapse('claude', resetsAt.getTime(), 'fiveHour', now)
+
+  await Promise.resolve()
+  await Promise.resolve()
+
+  assert.deepEqual(started, ['statumo.collapsedUntil.codex'])
+
+  pending.shift()()
+  await expanding
+  await Promise.resolve()
+
+  assert.deepEqual(started, ['statumo.collapsedUntil.codex', 'statumo.collapsedUntil.claude'])
+
+  pending.shift()()
+
+  assert.deepEqual(await collapsing, { until: resetsAt, window: 'fiveHour' })
+  assert.deepEqual([...globalState.values.keys()], ['statumo.collapsedUntil.claude'])
+})
+
 test('keeps each tool\'s collapse in global state, ignoring stale links, and forgets one that has ended', async () => {
   /** The state, and the store under test. */
   const globalState = memoryState()

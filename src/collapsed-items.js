@@ -31,6 +31,31 @@ function stateKey(toolId) {
  */
 function createCollapsedItems({ globalState, toolIds }) {
   /**
+   * The last write to global state, which the next one waits for.
+   * @type {Promise<void>}
+   */
+  let lastWrite = Promise.resolve()
+
+  /**
+   * Save a tool's collapse, or clear it, once every earlier write is saved.
+   *
+   * VS Code's global state replaces what an extension wrote but hasn't saved yet with the saved value
+   * each time an earlier write is saved, so writes that overlap, such as a collapse made while a
+   * refresh is clearing another tool's ended one, can lose the later write.
+   * @param {string} toolId - The tool's id.
+   * @param {{ resetsAt: number, window: string } | undefined} value - The collapse, or undefined to clear it.
+   * @returns {Promise<void>} Resolves once this write is saved.
+   */
+  function write(toolId, value) {
+    /** This write, after the earlier ones. */
+    const next = lastWrite.then(() => globalState.update(stateKey(toolId), value))
+
+    lastWrite = next.catch(() => {})
+
+    return next
+  }
+
+  /**
    * Collapse a tool's item until a limit resets, ignoring an unknown tool or limit, or a time that isn't in the future.
    * @param {unknown} toolId - The tool's id, as a hover link gives it.
    * @param {unknown} resetsAt - When the limit resets, in epoch milliseconds.
@@ -45,7 +70,7 @@ function createCollapsedItems({ globalState, toolIds }) {
 
     if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= now.getTime()) return null
 
-    await globalState.update(stateKey(toolId), { resetsAt, window })
+    await write(toolId, { resetsAt, window })
 
     return { until: new Date(resetsAt), window }
   }
@@ -56,7 +81,7 @@ function createCollapsedItems({ globalState, toolIds }) {
    * @returns {Promise<void>} Resolves once the state is saved.
    */
   async function expand(toolId) {
-    if (typeof toolId === 'string' && toolIds.includes(toolId)) await globalState.update(stateKey(toolId), undefined)
+    if (typeof toolId === 'string' && toolIds.includes(toolId)) await write(toolId, undefined)
   }
 
   /**
