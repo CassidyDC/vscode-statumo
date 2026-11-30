@@ -1,7 +1,7 @@
 {
   "name": "statumo",
   "displayName": "Statumo",
-  "description": "See Claude Code and Codex context use and rate limits in the VS Code status bar.",
+  "description": "View Claude Code and Codex context use and rate limits in the VS Code status bar.",
   "version": "0.1.0",
   "publisher": "jacobcassidy",
   "license": "MIT",
