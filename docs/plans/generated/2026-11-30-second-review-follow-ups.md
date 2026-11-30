@@ -6,7 +6,7 @@ The first review's 13 steps and the context idle cut-off are on the `review-foll
 
 This plan lists that work in the recommended order. Phase 1 can ship as one commit, and then the branch is merged. Each later item is its own commit, on a new branch.
 
-A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch. Steps 3a (the usage resets layout) and 3b (the **Refresh** link) were added at the user's request.
+A third pass checked this plan against the code and corrected steps 4, 5, 6, 8 and 9. It also added step 4a, merging the branch. Steps 3a (the usage resets layout), 3b (the **Refresh** link) and 3c (one **Hide until reset** in the title, for either limit) were added at the user's request. Step 3c replaces step 1's fix and phase 4's old step 11.
 
 Every commit follows `AGENTS.md`:
 
@@ -25,12 +25,7 @@ Every commit follows `AGENTS.md`:
 
 **Problem.** If a hidden item's 5-hour reading disappears, the hover's 5-hour section returns `statusSection(label, null, 'Not reported yet', null)` early, with no link ([src/view/tooltip/sections.js:68](../../../src/view/tooltip/sections.js#L68)). The item stays hidden until its stored reset time, and the only way back is **Statumo: Show Hidden Usage**.
 
-**Fix.**
-
-- Give `statusSection` in [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) the same optional `link` parameter `tooltipSection` already has, joined to the note with a dimmed ` · `.
-- In `limitSection`, pass `collapseLink(limit, collapse, now)` to the not-reported section. `collapseLink` already returns **Show again** whenever `collapse.collapsedUntil` is set, and returns nothing for a missing reading otherwise, because `canCollapse(null)` is false.
-
-**Test.** In [test/view/tooltip.test.js](../../../test/view/tooltip.test.js), a hidden item with `fiveHour: null` has the **Show again** link with the `expandItem` arguments.
+**Fix.** Step 3c moves **Show again** to the hover's title, where it shows whenever the item is hidden, whatever the readings say. Its tooltip test covers this case.
 
 ### 2. Read an idle chat aloud as "no recent chat"
 
@@ -79,6 +74,38 @@ Every commit follows `AGENTS.md`:
 
 **README.** Lines 46, 85, 86 and 107 say "refresh icon": change them to the **Refresh** link.
 
+### 3c. Move **Hide until reset** to the title, for either limit
+
+**Problem.** **Hide until reset** sits in the 5-hour section and only looks at the 5-hour limit ([src/view/tooltip/sections.js:41-51](../../../src/view/tooltip/sections.js#L41-L51)). A full weekly limit blocks for days but can't be hidden. And when the 5-hour reading disappears, the link disappears with it (step 1).
+
+**Behavior.**
+
+- The title's right cell shows the hide link, then the **Refresh** link from step 3b, separated by a dimmed ` · `: `Hide until reset · Refresh`. While the item is hidden it shows `Show again · Refresh`. With no refresh command, only the hide link shows. With neither, the title has no right cell, as now.
+- There is one **Hide until reset** link. It shows when the 5-hour or weekly limit is fully used, current and has a reset time. It hides the item until the later reset of the full limits: the weekly reset when both are full, otherwise the reset of whichever one is full.
+- The weekly Fable limit doesn't count: it blocks only one model, so the tool is still usable.
+- The item comes back at the stored reset time, or sooner once the stored limit's current reading drops below 100%, such as after a Codex usage reset. While the weekly limit stays full, the 5-hour limit resetting doesn't bring it back.
+- **Show again** in the title works whatever the readings say, so step 1's missing-reading case is covered here.
+
+**Fix.**
+
+- [src/usage/collapse.js](../../../src/usage/collapse.js):
+  - Keep `canCollapse(reading, now)` for one reading.
+  - Add `collapseTarget(limits, now)`, which returns `{ window, resetsAt }` for the full `fiveHour` or `sevenDay` reading with the later `resetsAt`, or null when neither is full.
+  - `isStillCollapsed(entry, limits, now)` reads `limits[entry.window ?? 'fiveHour']`, so an entry stored before this change still works.
+- [src/collapsed-items.js](../../../src/collapsed-items.js): `collapse(toolId, resetsAt, window)` stores `{ resetsAt, window }`, and rejects a `window` other than `fiveHour` or `sevenDay`. `collapsedUntil` passes `usage?.limits ?? {}` to `isStillCollapsed`.
+- [src/extension.js](../../../src/extension.js): `collapseItem(toolId, resetsAt, window)` passes the window on, and its message names the limit: "until its 5-hour limit resets at 3:00 PM" or "until its weekly limit resets on Dec 4, 3:00 PM" (with the day, as the weekly section's reset note shows it).
+- [src/view/tooltip/sections.js](../../../src/view/tooltip/sections.js): `collapseLink(limits, collapse, now)` uses `collapseTarget`, and its `collapseItem` arguments become `[toolId, resetsAt, window]`. Remove the link from `limitSection` and its `collapse` parameter, and export `collapseLink`.
+- [src/view/tooltip/index.js](../../../src/view/tooltip/index.js): `buildTooltip` joins `collapseLink(usage.limits, collapse, now)` and the refresh link with `dim(' · ')`, dropping the missing ones, and passes the result to `tooltipTitle`. Update the JSDoc.
+
+**Tests.**
+
+- [test/usage/collapse.test.js](../../../test/usage/collapse.test.js): `collapseTarget` picks the 5-hour reset when only it is full, the weekly reset when only it is full or when both are, ignores a full Fable limit, and returns null for stale or missing readings. `isStillCollapsed` keeps a weekly entry hidden after the 5-hour reset, expands it when the weekly reading drops below 100%, and treats an entry with no `window` as `fiveHour`. The store rejects an unknown window.
+- [test/view/tooltip.test.js](../../../test/view/tooltip.test.js): the title cell holds `Hide until reset · Refresh` with the right `collapseItem` arguments, holds `Show again · Refresh` when hidden, even with `fiveHour: null`, and the 5-hour section no longer has a link. Update the existing **Hide until reset** test at line 272.
+
+**README.** Rewrite the hover paragraph ([README.md:20](../../../README.md#L20)): the link is at the right of the title, and either limit being full offers it, hiding until the later reset.
+
+**Changelog.** Edit the hiding until reset bullet ([CHANGELOG.md:12](../../../CHANGELOG.md#L12)) the same way.
+
 ### 4. Trim unused exports
 
 Export only what other modules use:
@@ -95,7 +122,7 @@ Export only what other modules use:
 
 Before removing each export, check it with `git grep -w <name> -- src scripts test test-host claude-mod`. `deactivate` in `src/extension.js` stays, because VS Code calls it.
 
-**Commit message:** `Keep Show again in a hidden item's hover, read an idle chat aloud correctly, tighten the usage resets section, label the refresh link, and trim unused exports`
+**Commit message:** `Move hiding until reset to the hover's title for either limit, read an idle chat aloud correctly, tighten the usage resets section, label the refresh link, and trim unused exports`
 
 **Changelog.** Edit the `Added` bullets for hiding until reset and for the idle cut-off if they need it. The usage resets section is unreleased too, so edit its `Added` bullet ([CHANGELOG.md:16](../../../CHANGELOG.md#L16)) rather than adding a `Changed` entry. Likewise, edit the refresh icon's `Added` bullet ([CHANGELOG.md:19](../../../CHANGELOG.md#L19)) to say a **Refresh** link.
 
@@ -163,7 +190,7 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 
 In [test-host/suite.js](../../../test-host/suite.js), add three checks:
 
-- Run `statumo.collapseItem` with `'codex'` and a reset time an hour away, and check that the global state records it.
+- Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'fiveHour'`, and check that the global state records it.
 - Run `statumo.expandItem` with `'codex'`, and check that the state is cleared.
 - Run `statumo.showCollapsedItems` after hiding both tools, and check that both are cleared.
 
@@ -223,14 +250,7 @@ Limit the workflow's `push` trigger to `main` (`push: { branches: [main] }`), an
 
 ### 11. Hide until the weekly reset
 
-A weekly limit at 100% blocks for days. Offer **Hide until reset** in the weekly section too, storing the later of the two reset times:
-
-- [src/usage/collapse.js](../../../src/usage/collapse.js): `canCollapse` and `isStillCollapsed` take the window that's full.
-- [src/collapsed-items.js](../../../src/collapsed-items.js): store `{ resetsAt, window }`.
-- [src/view/tooltip/sections.js](../../../src/view/tooltip/sections.js): `limitSection` passes the link for `sevenDay` as well as `fiveHour`.
-- README: update the hover paragraph. Changelog: edit the hiding until reset bullet.
-
-Decide with the user whether the weekly Fable limit counts. It blocks only one model, so it probably shouldn't.
+Moved into step 3c.
 
 ### 12. Check that hiding reaches other open windows
 
@@ -254,7 +274,8 @@ The app server's account methods aren't a public API, so a Codex update can chan
 - After phase 2: `npm run test:extension` passes locally, and nothing under the real `~/.claude` or `~/.codex` changes.
 - After phase 3: `npm run package` builds a VSIX that contains `extension/src/extension.js`, the icon `.woff` and `extension/claude-mod/`, and `npm run install:local` still activates.
 - Manual check with `npm run install:local`:
-  - Hide an item, then remove its 5-hour reading (for example, by turning on a fresh Codex home): the hover still offers **Show again**.
+  - With a full limit, the title shows `Hide until reset · Refresh`. Hide the item, then remove its 5-hour reading (for example, by turning on a fresh Codex home): the title still offers **Show again**.
+  - With the weekly limit full, hiding lasts until the weekly reset, past the next 5-hour reset.
   - With a screen reader, an idle chat's item is read with "no recent chat".
   - The Codex hover's **Usage Resets** section shows `Next: Full reset, expires …` across from its label, and **Use reset** right of the count.
   - Each hover's title has a **Refresh** link in place of the icon, and it still fetches that tool's usage.
