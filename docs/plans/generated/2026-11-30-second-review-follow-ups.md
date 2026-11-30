@@ -73,7 +73,7 @@ Every commit follows `AGENTS.md`:
 - `commandIconLink` then has no callers. Step 6 removes it.
 - Update the JSDoc in [src/view/tooltip/index.js](../../../src/view/tooltip/index.js) that says "refresh icon".
 
-**Test.** Update the title test in [test/view/tooltip.test.js:250](../../../test/view/tooltip.test.js#L250) to expect `<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh</a>` in the right-aligned cell, and no `codicon-refresh`.
+**Test.** In [test/view/tooltip.test.js](../../../test/view/tooltip.test.js), rename the test "puts a refresh icon at the right of the title when the tool has a refresh command" to "puts a Refresh link at the right of the title when the tool has a refresh command", and have it expect `<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh</a>` in the right-aligned cell, and no `codicon-refresh`.
 
 **README.** Lines 46, 85, 86 and 107 say "refresh icon": change them to the **Refresh** link.
 
@@ -128,7 +128,7 @@ Every commit follows `AGENTS.md`:
   - `collapseTarget` picks the 5-hour reset when only it is full, and the weekly reset when only it is full or when both are. It ignores a full Fable limit, and returns null for stale or missing readings.
   - `isStillCollapsed` keeps a weekly entry hidden after the 5-hour reset, expands it when the weekly reading drops below 100%, and treats an entry with no `window` as `fiveHour`.
   - The store rejects an unknown window, and `collapsedState` returns the window it stored.
-- [test/view/tooltip.test.js](../../../test/view/tooltip.test.js): the title cell holds `Hide until reset · Refresh` with the right `collapseItem` arguments, and holds `Show again · Refresh` when hidden, even with `fiveHour: null`. The 5-hour section no longer has a link. Update the existing **Hide until reset** test at line 272.
+- [test/view/tooltip.test.js](../../../test/view/tooltip.test.js): the title cell holds `Hide until reset · Refresh` with the right `collapseItem` arguments, and holds `Show again · Refresh` when hidden, even with `fiveHour: null`. The 5-hour section no longer has a link. Rename the existing test "offers to hide a fully used item until its 5-hour reset, and to show a hidden one again" to "offers to hide a fully used item until its limit resets, and to show a hidden one again", and update it.
 - [test/view/item-view.test.js](../../../test/view/item-view.test.js): a hidden item's label names the weekly limit and its day.
 - [test/refresh.test.js](../../../test/refresh.test.js): rename the `collapsedUntil` option and its expected draws.
 
@@ -203,6 +203,7 @@ These modules import `vscode`, so only the extension host smoke test reaches the
   - `workspace.getConfiguration`;
   - `extensions.getExtension`;
   - `ThemeColor`, `MarkdownString`, `StatusBarAlignment` and `ProgressLocation`.
+- The fake status bar item's properties (`text`, `tooltip`, `color`, `backgroundColor`, `accessibilityInformation` and any others `status-item.js` sets) are setters that log each assignment, so a test can see when nothing was assigned.
 - Each fake records its calls, and each dialog answers from a queue the test sets. Export a `reset()` that clears both between tests.
 - Add a `fakeContext({ extensionPath })` helper for [src/mod/prompt.js](../../../src/mod/prompt.js), which takes VS Code's extension context. It has the `extensionPath` the module reads, and a `globalState` with `get` and `update` that keeps values in a `Map`, so tests can check what was stored.
 - Never run the real `codex` or `claude` programs:
@@ -246,16 +247,16 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 
 ### 10. Cover the hover commands in the smoke test
 
-In [test-host/suite.js](../../../test-host/suite.js), add four checks:
+In [test-host/suite.js](../../../test-host/suite.js), add four checks, in this order, after the existing **Use reset** check ([test-host/suite.js:57](../../../test-host/suite.js#L57)). That check reads Codex's live status first, so its 5-hour reading is there for the third check.
 
-- Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'sevenDay'`, and check that the global state records both the time and the window.
-- Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'fiveHour'`, run `statumo.refresh`, and check that the state is cleared.
-- Run `statumo.expandItem` with `'codex'`, and check that the state is cleared.
-- Run `statumo.showCollapsedItems` after hiding both tools, and check that both are cleared.
+1. Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'sevenDay'`, and check that the global state records both the time and the window.
+2. Run `statumo.expandItem` with `'codex'`, and check that the state is cleared.
+3. Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'fiveHour'`, run `statumo.refresh`, and check that the state is cleared.
+4. Hide both tools until their weekly reset, run `statumo.showCollapsedItems`, and check that both are cleared.
 
 Stub `showInformationMessage` to answer `undefined`, as the test does for `showWarningMessage`.
 
-The fake Codex reports a 5-hour reading at 40% ([test-host/run.js:26](../../../test-host/run.js#L26)) and no weekly reading. So a hide that waits on `fiveHour` is undone by the next refresh, which the second check confirms, while one that waits on `sevenDay` stays. Keep the first check on `sevenDay` for that reason.
+The fake Codex reports a 5-hour reading at 40% ([test-host/run.js:26](../../../test-host/run.js#L26)) and no weekly reading. So a hide that waits on `fiveHour` is undone by the next refresh, which the third check confirms, while one that waits on `sevenDay` stays. Keep the first and fourth checks on `sevenDay` for that reason.
 
 To read the state, have `activate` in [src/extension.js](../../../src/extension.js) return a small test API, `{ collapsedState }`, only when `context.extensionMode === vscode.ExtensionMode.Test`. In any other mode it returns `undefined`, so other extensions see nothing. The suite reads the API from `extension.exports`, and calls `collapsedState('codex', null, new Date())` with no usage, so it reads only what was stored.
 
