@@ -4,7 +4,7 @@
 
 The first review's 13 steps and the context idle cut-off are on the `review-follow-ups` branch. A second review of the workspace found no serious correctness bugs. It did find three small bugs, gaps in unit test coverage for the code that talks to VS Code, some cleanup, and two feature ideas.
 
-This plan lists that work in the recommended order. Phase 1 lands as four commits on `review-follow-ups`, and then the branch is merged. Each later item is its own commit, on a new branch.
+This plan lists that work in the recommended order. Phase 1 lands as five commits on `review-follow-ups`, and then the branch is merged. Each later item is its own commit, on a new branch.
 
 A third pass checked this plan against the code and corrected the export trim, the `vscode` fake, the smoke test, the folder move and the manifest steps. The user then added the usage resets layout (step 3), the **Refresh** link (step 4), and one **Hide until reset** in the title for either limit (step 5), which also covers the missing **Show again** bug. A fourth pass split phase 1 into commits, moved the CI trigger change before the first push, folded the CI check into the merge, and renumbered the steps.
 
@@ -19,7 +19,7 @@ Every commit follows `AGENTS.md`:
 
 ---
 
-## Phase 1: Fixes, hover layout and hiding (four commits, then merge)
+## Phase 1: Fixes, hover layout and hiding (five commits, then merge)
 
 ### Commit 1: fixes
 
@@ -113,10 +113,13 @@ Every commit follows `AGENTS.md`:
   - [src/view/status-item.js](../../../src/view/status-item.js): `render`;
   - [src/view/item-view.js](../../../src/view/item-view.js): `buildItemView`. Its hidden label ([line 88](../../../src/view/item-view.js#L88)) uses `windowNames[collapsed.window]` and `formatReset`, as above;
   - [src/view/tooltip/index.js](../../../src/view/tooltip/index.js): the `CollapseState` typedef becomes `{ toolId, collapsed }`.
-- [src/extension.js](../../../src/extension.js): `collapseItem(toolId, resetsAt, window)` passes the window on, and its message names the limit and day, as above. Update the comments at lines 74 and 100–102 that say "5-hour".
+- [src/extension.js](../../../src/extension.js):
+  - `collapseItem(toolId, resetsAt, window)` passes the window on, and its message names the limit and day, as above.
+  - The refresh loop's options ([line 96](../../../src/extension.js#L96)) pass `collapsedState: collapsed.collapsedState` in place of `collapsedUntil: collapsed.collapsedUntil`, with the option renamed in `startRefreshLoop` to match.
+  - Update the comments at lines 74 and 100–102 that say "5-hour".
 - [src/view/tooltip/sections.js](../../../src/view/tooltip/sections.js): `collapseLink(limits, collapse, now)` uses `collapseTarget`, and its `collapseItem` arguments become `[toolId, resetsAt, window]`. Remove the link from `limitSection` and its `collapse` parameter, and export `collapseLink`.
 - [src/view/tooltip/index.js](../../../src/view/tooltip/index.js): `buildTooltip` joins `collapseLink(usage.limits, collapse, now)` and the refresh link with `dim(' · ')`, dropping the missing ones, and passes the result to `tooltipTitle`. Update the JSDoc.
-- Before committing, run `git grep -n "5-hour\|collapsedUntil" -- src test` and check every remaining hit is still true.
+- Before committing, run `git grep -n "5-hour\|collapsedUntil" -- src test README.md` and check every remaining hit is still true. `package.json`'s "5-hour" text is only the ring icons' descriptions, so it doesn't need checking.
 
 **Tests.**
 
@@ -128,7 +131,7 @@ Every commit follows `AGENTS.md`:
 - [test/view/item-view.test.js](../../../test/view/item-view.test.js): a hidden item's label names the weekly limit and its day.
 - [test/refresh.test.js](../../../test/refresh.test.js): rename the `collapsedUntil` option and its expected draws.
 
-**README.** Rewrite the hover paragraph ([README.md:20](../../../README.md#L20)): the link is at the right of the title, and either limit being full offers it, hiding until the later reset. Say the weekly Fable limit doesn't count.
+**README.** Rewrite the hover paragraph ([README.md:20](../../../README.md#L20)): the link is at the right of the title, and either limit being full offers it, hiding until the later reset. Say the weekly Fable limit doesn't count. Also change **Statumo: Show Hidden Usage** ([README.md:88](../../../README.md#L88)) from "hidden until its 5-hour reset" to "hidden until its limit resets".
 
 **Commit message:** `Hide usage from the hover's title until either full limit resets`
 
@@ -167,14 +170,15 @@ Limit the `push` trigger to `main` (`push: { branches: [main] }`), and keep `pul
 
 `review-follow-ups` holds 16 commits from the first review, plus this plan and steps 1–7. None are pushed.
 
-1. With the user's go-ahead, push the branch and open a pull request against `main`. CI runs once, for the pull request.
-2. Watch the first CI run. The smoke test passes on macOS. On Linux it relies on:
+1. Run the manual checks under **Verification** with `npm run install:local`, and fix anything they show.
+2. With the user's go-ahead, push the branch and open a pull request against `main`. CI runs once, for the pull request.
+3. Watch the first CI run. The smoke test passes on macOS. On Linux it relies on:
    - VS Code loading the fake `openai.chatgpt` and `anthropic.claude-code` extensions from the temporary extensions folder;
    - the fake Codex program being in `bin/linux-x86_64/`.
 
    Fix whatever the run shows, on the branch.
-3. Merge once CI passes.
-4. Start phases 2–4 on new branches from `main`.
+4. Merge once CI passes.
+5. Start phases 2–4 on new branches from `main`.
 
 ---
 
@@ -202,7 +206,7 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 - Map the `vscode` import to the fake with a resolve hook. `node:test`'s `mock.module` doesn't work here: `vscode` isn't installed outside VS Code, so it fails with `ERR_MODULE_NOT_FOUND` even with `--experimental-test-module-mocks`. A hook registered with `registerHooks` from `node:module` does work (tested on Node 26 with `src/settings.js`):
   - Add `test/support/vscode-hooks.js`, which calls `registerHooks` with a `resolve` hook that answers `vscode` with the fake's URL and passes every other specifier on.
   - Change the `test` script to `node --import ./test/support/vscode-hooks.js --test "test/**/*.test.js"`.
-  - `registerHooks` needs Node 22.15 or later. Pin `node-version: 22.15` or later in [.github/workflows/ci.yml](../../../.github/workflows/ci.yml).
+  - `registerHooks` needs Node 22.15 or later. CI's `node-version: 22` ([.github/workflows/ci.yml](../../../.github/workflows/ci.yml)) already installs the latest 22.x release, so leave it. Don't write `22.15`, which would lock CI to an older release. Add `"node": ">=22.15"` to `engines` in `package.json`, so running the tests on an older Node gives a clear warning.
 - Existing tests that never import `vscode` don't change.
 
 **Tests to add.**
@@ -302,7 +306,7 @@ The app server's account methods aren't a public API, so a Codex update can chan
 - After each commit: `npm run lint` and `npm test`.
 - After phase 2: `npm run test:extension` passes locally, and nothing under the real `~/.claude` or `~/.codex` changes.
 - After phase 3: `npm run package` builds a VSIX that contains `extension/src/extension.js`, the icon `.woff` and `extension/claude-mod/`, and `npm run install:local` still activates.
-- Manual check with `npm run install:local`, after phase 1:
+- Manual check with `npm run install:local`, after phase 1 and before step 8's push:
   - With a full limit, the title shows `Hide until reset · Refresh`. Hide the item, then remove its 5-hour reading (for example, by turning on a fresh Codex home): the title still offers **Show again**.
   - With the weekly limit full, hiding lasts until the weekly reset, past the next 5-hour reset, and the message names the weekly limit and its day.
   - A full weekly Fable limit alone doesn't offer **Hide until reset**.
