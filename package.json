@@ -10,6 +10,14 @@
     "email": "hello@jacobcassidy.com",
     "url": "https://jacobcassidy.com"
   },
+  "homepage": "https://github.com/CassidyDC/vscode-statumo#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CassidyDC/vscode-statumo.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CassidyDC/vscode-statumo/issues"
+  },
   "icon": "images/icon.png",
   "galleryBanner": {
     "color": "#212328",
@@ -837,10 +845,10 @@
   },
   "scripts": {
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ .",
-    "package": "vsce package --no-rewrite-relative-links --allow-missing-repository",
+    "package": "vsce package --no-rewrite-relative-links",
     "test": "node --import ./test/support/vscode-hooks.js --test \"test/**/*.test.js\"",
     "build:icons": "node scripts/build-icons.js",
-    "install:local": "vsce package --no-rewrite-relative-links --allow-missing-repository --out statumo.vsix && code --install-extension statumo.vsix --force",
+    "install:local": "vsce package --no-rewrite-relative-links --out statumo.vsix && code --install-extension statumo.vsix --force",
     "test:extension": "node test-host/run.js"
   },
   "devDependencies": {
