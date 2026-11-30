@@ -1,11 +1,13 @@
 /**
  * Tooltip tests.
- * @file Check the tooltip's sections, footer rows, plan label, escaping, and progress bars.
+ * @file Check the tooltip's title and its logo, sections, footer rows, plan label, escaping, and progress bars.
  */
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { test } from 'node:test'
 import { buildTooltip } from '../../src/view/tooltip/index.js'
+import { logoImage } from '../../src/view/tooltip/logo.js'
 
 /**
  * A fixed current time for every test.
@@ -108,7 +110,7 @@ test('lays out each tooltip section as one table of label and note, heading-size
   const sections = tooltip.split('\n\n---\n\n')
 
   assert.equal(sections.length, 5)
-  assert.equal(sections[0], '<table><tr><td><h2>Codex - Statumo</h2></td></tr></table>')
+  assert.equal(sections[0], `<table><tr><td><h2>${logoImage}\u00a0Codex - Statumo</h2></td></tr></table>`)
   assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
@@ -177,11 +179,11 @@ test('names the plan with how the tool signs in', () => {
   assert.equal(planLine(null, null), undefined)
 })
 
-test('escapes HTML in session titles so only the progress bars are HTML', () => {
+test('escapes HTML in session titles so the logo in the title is the only image', () => {
   /** Usage whose title is an HTML tag. */
   const usage = makeUsage()
   usage.session.title = '<img src=x onerror=alert(1)>'
-  assert.doesNotMatch(buildTooltip('Codex', usage, thresholds, now), /(?<!\\)<img/)
+  assert.doesNotMatch(buildTooltip('Codex', usage, thresholds, now).replace(logoImage, ''), /(?<!\\)<img/)
 })
 
 test('draws progress bars from theme colors, coloring low windows', () => {
@@ -260,14 +262,30 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
+test('starts the title with the Statumo logo, cropped to its gauge, from an image the extension ships', () => {
+  /** The image's size and the SVG its data URI holds. */
+  const [, encoded, width, height] = logoImage.match(/^<img src="data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)" width="(\d+)" height="(\d+)" alt="">$/) ?? []
+  const svg = Buffer.from(encoded, 'base64').toString('utf8')
+
+  /** The logo's own SVG, and the files the extension ships. */
+  const source = fs.readFileSync(new URL('../../images/logo.svg', import.meta.url), 'utf8')
+  const { files } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+
+  assert.equal(svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="14 38 228 174">${source}</svg>`)
+  assert.match(source, /^<svg /)
+  assert.deepEqual([width, height], ['21', '16'])
+  assert.ok(files.includes('images/logo.svg'))
+  assert.ok(buildTooltip('Codex', makeUsage(), thresholds, now).startsWith(`<table><tr><td><h2>${logoImage}\u00a0Codex - Statumo</h2>`))
+})
+
 test('puts a Refresh link at the right of the title when the tool has a refresh command', () => {
   /** A tooltip with a refresh command, and one without. */
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><img [^>]*>\u00a0Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh<\/a><\/td><\/tr><\/table>/)
   assert.doesNotMatch(withRefresh, /codicon-refresh/)
-  assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
+  assert.match(without, /^<table><tr><td><h2><img [^>]*>\u00a0Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
 })
 
 test('offers to hide a fully used item until its limit resets, and to show a hidden one again', () => {

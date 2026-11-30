@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep Claude's weekly Fable limit current by having Claude Code fetch the account's usage again every 15 minutes once it's been used since the last fetch, running `/usage` in the background without using tokens or leaving a session behind. The `statumo.claude.usageRefreshMinutes` setting sets how often, and `0` turns it off.
 - Add a **Refresh** link at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
 - Link the extension's page to its GitHub repository, issues, and README.
+- Show the Statumo logo at the start of each hover's title.
 
 ### Changed
 

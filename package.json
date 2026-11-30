@@ -48,6 +48,7 @@
     "src/",
     "claude-mod/",
     "images/logo.png",
+    "images/logo.svg",
     "images/statumo-hover.png",
     "images/statumo-icons-*.woff",
     "images/statumo-status-bar.png",
