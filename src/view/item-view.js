@@ -5,7 +5,7 @@
 
 import { fetchUsageCommandIds } from '../commands.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
-import { formatClock } from './format.js'
+import { formatReset } from './format.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -72,20 +72,20 @@ function toolMark(tool, activity) {
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
  * @param {object} [options] - How the item shows.
- * @param {Date | null} [options.collapsedUntil] - When a collapsed item expands again, or null while it isn't collapsed.
+ * @param {import('../collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
  * @returns {ItemView} The item's content.
  */
-function buildItemView(tool, usage, settings, now, { collapsedUntil = null } = {}) {
+function buildItemView(tool, usage, settings, now, { collapsed = null } = {}) {
   /** The tooltip, which links to collapsing or expanding the item when the tool has an id. */
-  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, tool.id ? { toolId: tool.id, collapsedUntil } : null)
+  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, tool.id ? { toolId: tool.id, collapsed } : null)
 
-  if (collapsedUntil) {
+  if (collapsed) {
     return {
       text: toolMark(tool, null),
       isWorking: false,
       tooltip,
       level: null,
-      label: `${tool.name} usage hidden until the 5-hour limit resets at ${formatClock(collapsedUntil, settings.timeFormat ?? '12h')}`,
+      label: `${tool.name} usage hidden until its ${windowNames[collapsed.window]} resets ${formatReset(collapsed.until, now, { timeFormat: settings.timeFormat })}`,
     }
   }
 

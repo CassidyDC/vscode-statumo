@@ -1,9 +1,16 @@
 /**
  * Collapsed item state.
- * @file Remember which tools' items are collapsed to their logo until their 5-hour limit resets, shared by every window.
+ * @file Remember which tools' items are collapsed to their logo until a full limit resets, shared by every window.
  */
 
-import { isStillCollapsed } from './usage/collapse.js'
+import { collapseWindows, isStillCollapsed } from './usage/collapse.js'
+
+/**
+ * Until when a tool's item is collapsed, and which limit it waits on.
+ * @typedef {object} CollapsedState
+ * @property {Date} until - When the item expands again.
+ * @property {import('./usage/collapse.js').CollapseWindow} window - The limit whose reset expands it.
+ */
 
 /**
  * The global state key that records until when a tool's item is collapsed.
@@ -20,24 +27,27 @@ function stateKey(toolId) {
  * @param {object} options - Where the state lives, and which tools there are.
  * @param {import('vscode').Memento} options.globalState - The extension's global state.
  * @param {readonly string[]} options.toolIds - The tools' ids.
- * @returns {{ collapse: (toolId: unknown, resetsAt: unknown, now?: Date) => Promise<Date | null>, expand: (toolId: unknown) => Promise<void>, expandAll: () => Promise<void>, collapsedUntil: (toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => Date | null }} The store.
+ * @returns {{ collapse: (toolId: unknown, resetsAt: unknown, window: unknown, now?: Date) => Promise<CollapsedState | null>, expand: (toolId: unknown) => Promise<void>, expandAll: () => Promise<void>, collapsedState: (toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => CollapsedState | null }} The store.
  */
 function createCollapsedItems({ globalState, toolIds }) {
   /**
-   * Collapse a tool's item until a reset time, ignoring an unknown tool or a time that isn't in the future.
+   * Collapse a tool's item until a limit resets, ignoring an unknown tool or limit, or a time that isn't in the future.
    * @param {unknown} toolId - The tool's id, as a hover link gives it.
-   * @param {unknown} resetsAt - When the 5-hour limit resets, in epoch milliseconds.
+   * @param {unknown} resetsAt - When the limit resets, in epoch milliseconds.
+   * @param {unknown} window - The limit, `fiveHour` or `sevenDay`.
    * @param {Date} [now] - The current time.
-   * @returns {Promise<Date | null>} When the item expands again, or null when nothing was collapsed.
+   * @returns {Promise<CollapsedState | null>} Until when the item is collapsed, or null when nothing was collapsed.
    */
-  async function collapse(toolId, resetsAt, now = new Date()) {
+  async function collapse(toolId, resetsAt, window, now = new Date()) {
     if (typeof toolId !== 'string' || !toolIds.includes(toolId)) return null
+
+    if (typeof window !== 'string' || !collapseWindows.includes(window)) return null
 
     if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= now.getTime()) return null
 
-    await globalState.update(stateKey(toolId), { resetsAt })
+    await globalState.update(stateKey(toolId), { resetsAt, window })
 
-    return new Date(resetsAt)
+    return { until: new Date(resetsAt), window }
   }
 
   /**
@@ -58,26 +68,26 @@ function createCollapsedItems({ globalState, toolIds }) {
   }
 
   /**
-   * Tell until when a tool's item stays collapsed, forgetting a collapse that has ended.
+   * Tell until when a tool's item stays collapsed, and which limit it waits on, forgetting a collapse that has ended.
    * @param {string} toolId - The tool's id.
    * @param {import('./usage/model.js').ToolUsage | null} usage - The tool's latest usage.
    * @param {Date} now - The current time.
-   * @returns {Date | null} When the item expands, or null when it isn't collapsed.
+   * @returns {CollapsedState | null} Until when the item is collapsed, or null when it isn't.
    */
-  function collapsedUntil(toolId, usage, now) {
+  function collapsedState(toolId, usage, now) {
     /** The stored collapse. */
     const entry = globalState.get(stateKey(toolId))
 
     if (!entry) return null
 
-    if (isStillCollapsed(entry, usage?.limits.fiveHour ?? null, now)) return new Date(entry.resetsAt)
+    if (isStillCollapsed(entry, usage?.limits ?? {}, now)) return { until: new Date(entry.resetsAt), window: entry.window ?? 'fiveHour' }
 
     void expand(toolId)
 
     return null
   }
 
-  return { collapse, expand, expandAll, collapsedUntil }
+  return { collapse, expand, expandAll, collapsedState }
 }
 
 export { createCollapsedItems }

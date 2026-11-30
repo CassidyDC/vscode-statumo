@@ -13,10 +13,10 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
  * @param {() => boolean} [options.isFocused] - Whether the window has focus.
  * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
- * @param {(toolId: string, usage: object | null, now: Date) => Date | null} [options.collapsedUntil] - Until when the tool's item is collapsed.
+ * @param {(toolId: string, usage: object | null, now: Date) => object | null} [options.collapsedState] - Until when the tool's item is collapsed, and which limit it waits on.
  * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], drawn: object[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, collapsedUntil } = {}) {
+function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, collapsedState } = {}) {
   /** How many reads and renders ran, how each render was asked to draw, and the warnings logged. */
   const reads = [0]
   const renders = [0]
@@ -46,7 +46,7 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, col
      * @param {object} usage - The usage.
      * @param {object} settings - The settings.
      * @param {Date} now - The current time.
-     * @param {{ collapsedUntil: Date | null }} options - How to draw.
+     * @param {{ collapsed: object | null }} options - How to draw.
      * @returns {void}
      */
     render: (usage, settings, now, options) => {
@@ -79,7 +79,7 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read, col
      */
     readFolders: () => [],
     isFocused,
-    collapsedUntil,
+    collapsedState,
     log: {
       /**
        * Record a warning.
@@ -223,9 +223,9 @@ test('draws a collapsed item collapsed until it expands', async () => {
   const { loop, drawn } = fakeLoop({
     /**
      * Give the collapse while it lasts.
-     * @returns {Date | null} When the item expands, or null.
+     * @returns {object | null} Until when the item is collapsed, and which limit it waits on, or null.
      */
-    collapsedUntil: () => (isCollapsed ? until : null),
+    collapsedState: () => (isCollapsed ? { until, window: 'sevenDay' } : null),
   })
 
   await loop.refresh()
@@ -233,7 +233,7 @@ test('draws a collapsed item collapsed until it expands', async () => {
   await loop.refresh()
   loop.dispose()
 
-  assert.deepEqual(drawn, [{ collapsedUntil: until }, { collapsedUntil: null }])
+  assert.deepEqual(drawn, [{ collapsed: { until, window: 'sevenDay' } }, { collapsed: null }])
 })
 
 test('logs a repeated read failure once', async () => {

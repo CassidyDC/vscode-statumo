@@ -13,7 +13,8 @@ import { pruneClaudeSessions } from './providers/claude/index.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
 import { readSettings } from './settings.js'
-import { formatClock } from './view/format.js'
+import { formatReset } from './view/format.js'
+import { windowNames } from './view/segments.js'
 import { createStatusItem } from './view/status-item.js'
 
 /**
@@ -71,7 +72,7 @@ function activate(context) {
     onClaudeCache: claudeUsage.fetchIfDue,
   })
 
-  /** Each tool's item, and which items are collapsed to their logo until their 5-hour limit resets. */
+  /** Each tool's item, and which items are collapsed to their logo until a full limit resets. */
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
   const collapsed = createCollapsedItems({ globalState: context.globalState, toolIds: tools.map(tool => tool.id) })
 
@@ -93,20 +94,21 @@ function activate(context) {
      */
     isFocused: () => vscode.window.state.focused,
     log,
-    collapsedUntil: collapsed.collapsedUntil,
+    collapsedState: collapsed.collapsedState,
   })
 
   /**
-   * Collapse a tool's item until its 5-hour limit resets, from the hover's link, and say how to bring it back.
+   * Collapse a tool's item until a full limit resets, from the hover's link, and say how to bring it back.
    * @param {unknown} toolId - The tool's id.
-   * @param {unknown} resetsAt - When the 5-hour limit resets, in epoch milliseconds.
+   * @param {unknown} resetsAt - When the limit resets, in epoch milliseconds.
+   * @param {unknown} window - The limit, `fiveHour` or `sevenDay`.
    * @returns {Promise<void>} Resolves once the item is redrawn and the message answered.
    */
-  const collapseItem = async (toolId, resetsAt) => {
-    /** When the item expands again, or null when the link was stale. */
-    const until = await collapsed.collapse(toolId, resetsAt)
+  const collapseItem = async (toolId, resetsAt, window) => {
+    /** Until when the item is collapsed, and which limit it waits on, or null when the link was stale. */
+    const state = await collapsed.collapse(toolId, resetsAt, window)
 
-    if (!until) return
+    if (!state) return
 
     await loop.refresh()
 
@@ -115,7 +117,7 @@ function activate(context) {
     const show = 'Show Now'
 
     /** The button chosen. */
-    const choice = await vscode.window.showInformationMessage(`${name} usage is hidden until its 5-hour limit resets at ${formatClock(until, readSettings().timeFormat)}. Its logo stays in the status bar; hover it to show the usage again.`, show)
+    const choice = await vscode.window.showInformationMessage(`${name} usage is hidden until its ${windowNames[state.window]} resets ${formatReset(state.until, new Date(), { timeFormat: readSettings().timeFormat })}. Its logo stays in the status bar; hover it to show the usage again.`, show)
 
     if (choice === show) await expandItem(toolId)
   }

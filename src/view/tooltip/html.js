@@ -257,14 +257,10 @@ function sectionTable(label, note, content, contentGap) {
  * @param {string | null} note - The note across from the label, unescaped, or null for none.
  * @param {string} value - The section's amount, as HTML.
  * @param {string | null} bar - The section's progress bar, or null for none.
- * @param {string | null} [link] - A command link after the note, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
-function tooltipSection(label, note, value, bar, link = null) {
-  /** The note and link across from the label. */
-  const end = [dimNote(note), link].filter(Boolean).join(dim(' · ')) || null
-
-  return sectionTable(label, end, `${value}${bar ?? ''}`, 0)
+function tooltipSection(label, note, value, bar) {
+  return sectionTable(label, dimNote(note), `${value}${bar ?? ''}`, 0)
 }
 
 /**

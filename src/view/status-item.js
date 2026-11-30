@@ -10,7 +10,7 @@ import { buildItemView } from './item-view.js'
 /**
  * A tool's status bar item.
  * @typedef {object} StatusItem
- * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date, options?: { collapsedUntil?: Date | null }) => void} render - Draws the tool's usage, collapsed to its logo until a time when asked, or hides the item when there's none.
+ * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date, options?: { collapsed?: import('../collapsed-items.js').CollapsedState | null }) => void} render - Draws the tool's usage, collapsed to its logo until a limit resets when asked, or hides the item when there's none.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
  * @property {() => void} dispose - Removes the item.
@@ -85,10 +85,10 @@ function createStatusItem(tool) {
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @param {Date} now - The current time.
    * @param {object} [options] - How the item shows.
-   * @param {Date | null} [options.collapsedUntil] - When a collapsed item expands again, or null while it isn't collapsed.
+   * @param {import('../collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
    * @returns {void}
    */
-  function render(usage, settings, now, { collapsedUntil = null } = {}) {
+  function render(usage, settings, now, { collapsed = null } = {}) {
     /** The tool's settings. */
     const { enabled, clickCommand } = settings.tools[tool.id]
 
@@ -98,7 +98,7 @@ function createStatusItem(tool) {
     }
 
     /** What the item shows now, and the command a click runs. */
-    const view = buildItemView(tool, usage, settings, now, { collapsedUntil })
+    const view = buildItemView(tool, usage, settings, now, { collapsed })
     const command = clickCommand || undefined
 
     if (command !== last.command) item.command = command

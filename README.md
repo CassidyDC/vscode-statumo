@@ -17,7 +17,7 @@ The Codex logo spins while the Codex session the item follows is working, from w
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
 
-Once a tool's 5-hour limit is fully used, its hover's 5-hour section offers **Hide until reset**, which shrinks the item to the tool's logo, with no percents or warning color, in every window until the limit resets. The item comes back on its own at the reset, or sooner when a reading shows the limit is no longer full, such as after a Codex usage reset. **Show again** in the hover, or **Statumo: Show Hidden Usage**, brings it back right away.
+Once a tool's 5-hour or weekly limit is fully used, its hover offers **Hide until reset** at the right of the title, which shrinks the item to the tool's logo, with no percents or warning color, in every window until the full limit resets. When both are full, it waits for the later reset, usually the weekly one. The weekly Fable limit doesn't count, since it blocks only one model. The item comes back on its own at the reset, or sooner when a reading shows that limit is no longer full, such as after a Codex usage reset. **Show again** in the same place, or **Statumo: Show Hidden Usage**, brings it back right away.
 
 ![The Claude Code hover: context, 5-hour limit, weekly limit, and weekly Fable limit sections, each with a percent and progress bar, above the session title, folder, plan, and reading ages](images/statumo-hover.png)
 
@@ -85,7 +85,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 - **Statumo: Fetch Claude Code Usage Now** has Claude Code fetch your account's usage right away, which updates every limit, including the weekly Fable limit. The **Refresh** link at the right of the Claude hover's title runs it too.
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The **Refresh** link at the right of the Codex hover's title runs it too.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.
-- **Statumo: Show Hidden Usage** shows every item hidden until its 5-hour reset in full again.
+- **Statumo: Show Hidden Usage** shows every item hidden until its limit resets in full again.
 
 ## Privacy
 

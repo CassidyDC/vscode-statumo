@@ -269,24 +269,52 @@ test('puts a Refresh link at the right of the title when the tool has a refresh 
   assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
 })
 
-test('offers to hide a fully used item until its 5-hour reset, and to show a hidden one again', () => {
-  /** When the 5-hour window resets, and the link's encoded arguments. */
+test('offers to hide a fully used item until its limit resets, and to show a hidden one again', () => {
+  /** When the 5-hour and weekly windows reset, and the hover's dimmed dot. */
   const resetsAt = new Date(2026, 10, 22, 14, 30)
-  const args = encodeURIComponent(JSON.stringify(['claude', resetsAt.getTime()]))
+  const weeklyResetsAt = new Date(2026, 10, 24, 15, 0)
+  const dot = '<span style="color:var(--vscode-descriptionForeground);"> · </span>'
 
   /**
-   * Build the Claude tooltip for a 5-hour reading.
+   * Build the link that hides the Claude item until a limit resets.
+   * @param {Date} until - When the limit resets.
+   * @param {string} window - The limit.
+   * @returns {string} The link's HTML.
+   */
+  const hideLink = (until, window) => `<a href="command:statumo.collapseItem?${encodeURIComponent(JSON.stringify(['claude', until.getTime(), window]))}">Hide until reset</a>`
+
+  /** The link that shows the Claude item again, and the title's Refresh link. */
+  const showLink = `<a href="command:statumo.expandItem?${encodeURIComponent(JSON.stringify(['claude']))}">Show again</a>`
+  const refreshLink = '<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now">Refresh</a>'
+
+  /**
+   * Build the Claude tooltip for a 5-hour and a weekly reading.
    * @param {object | null} fiveHour - The 5-hour reading.
-   * @param {Date | null} [collapsedUntil] - When a collapsed item expands again.
+   * @param {object | null} [sevenDay] - The weekly reading.
+   * @param {object | null} [collapsed] - Until when the item is collapsed, and which limit it waits on.
+   * @param {object | null} [sevenDayFable] - The weekly Fable reading.
    * @returns {string} The tooltip.
    */
-  const tooltipFor = (fiveHour, collapsedUntil = null) => buildTooltip('Claude Code', makeUsage({ limits: { fiveHour, sevenDay: null } }), thresholds, now, null, { toolId: 'claude', collapsedUntil })
+  const tooltipFor = (fiveHour, sevenDay = null, collapsed = null, sevenDayFable = null) => buildTooltip('Claude Code', makeUsage({ limits: { fiveHour, sevenDay, sevenDayFable } }), thresholds, now, 'statumo.fetchClaudeUsage', { toolId: 'claude', collapsed })
 
-  assert.ok(tooltipFor({ percentUsed: 100, resetsAt }).includes(`<a href="command:statumo.collapseItem?${args}">Hide until reset</a>`))
-  assert.match(tooltipFor({ percentUsed: 100, resetsAt }), /Resets at 2:30 PM<\/span><span[^>]*> · <\/span><a /)
-  assert.doesNotMatch(tooltipFor({ percentUsed: 99, resetsAt }), /Hide until reset/)
-  assert.doesNotMatch(tooltipFor({ percentUsed: 100, resetsAt: new Date(2026, 10, 22, 9, 0) }), /Hide until reset/)
-  assert.doesNotMatch(tooltipFor({ percentUsed: 100, resetsAt: null }), /Hide until reset/)
+  /**
+   * Read the title's right cell from a tooltip.
+   * @param {string} tooltip - The tooltip.
+   * @returns {string | undefined} The cell's HTML, or undefined when the title has none.
+   */
+  const titleLinks = tooltip => tooltip.split('\n\n---\n\n')[0].match(/<td align="right">(.*)<\/td><\/tr><\/table>$/)?.[1]
+
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt })), `${hideLink(resetsAt, 'fiveHour')}${dot}${refreshLink}`)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 40, resetsAt }, { percentUsed: 100, resetsAt: weeklyResetsAt })), `${hideLink(weeklyResetsAt, 'sevenDay')}${dot}${refreshLink}`)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt }, { percentUsed: 100, resetsAt: weeklyResetsAt })), `${hideLink(weeklyResetsAt, 'sevenDay')}${dot}${refreshLink}`)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 99, resetsAt })), refreshLink)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 40, resetsAt }, null, null, { percentUsed: 100, resetsAt: weeklyResetsAt })), refreshLink)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt: new Date(2026, 10, 22, 9, 0) })), refreshLink)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt: null })), refreshLink)
+  assert.equal(titleLinks(tooltipFor({ percentUsed: 100, resetsAt }, null, { until: resetsAt, window: 'fiveHour' })), `${showLink}${dot}${refreshLink}`)
+  assert.equal(titleLinks(tooltipFor(null, null, { until: weeklyResetsAt, window: 'sevenDay' })), `${showLink}${dot}${refreshLink}`)
+  assert.equal(titleLinks(buildTooltip('Claude Code', makeUsage({ limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null } }), thresholds, now, null, { toolId: 'claude', collapsed: null })), hideLink(resetsAt, 'fiveHour'))
   assert.doesNotMatch(buildTooltip('Claude Code', makeUsage({ limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null } }), thresholds, now), /Hide until reset/)
-  assert.ok(tooltipFor({ percentUsed: 100, resetsAt }, resetsAt).includes(`<a href="command:statumo.expandItem?${encodeURIComponent(JSON.stringify(['claude']))}">Show again</a>`))
+  assert.match(tooltipFor({ percentUsed: 100, resetsAt }).split('\n\n---\n\n')[2], /<td align="right"><span[^>]*>Resets at 2:30 PM<\/span><\/td><\/tr>/)
+  assert.equal(tooltipFor({ percentUsed: 100, resetsAt }).split('\n\n---\n\n').slice(1).join('').includes('command:statumo.collapseItem'), false)
 })

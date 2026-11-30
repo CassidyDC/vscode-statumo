@@ -101,9 +101,12 @@ test('starts with the tool logo, spinning while working, and counts a quiet work
   assert.equal(viewFor(null, 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
 })
 
-test('collapses to the idle logo with no warning color until the 5-hour reset', () => {
+test('collapses to the idle logo with no warning color until the limit resets, and names the limit and day', () => {
   /** When the 5-hour window resets. */
   const resetsAt = new Date(2026, 10, 22, 14, 30)
+
+  /** When the weekly window resets, two days later. */
+  const weeklyResetsAt = new Date(2026, 10, 24, 15, 0)
 
   /** The collapsed view of a working session at its limit. */
   const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
@@ -112,13 +115,23 @@ test('collapses to the idle logo with no warning color until the 5-hour reset', 
     limitsUpdatedAt: now,
     plan: null,
     access: null,
-  }, thresholds, now, { collapsedUntil: resetsAt })
+  }, thresholds, now, { collapsed: { until: resetsAt, window: 'fiveHour' } })
+
+  /** The collapsed view of an item waiting on its weekly limit. */
+  const weekly = buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, {
+    session: null,
+    limits: { fiveHour: { percentUsed: 40, resetsAt }, sevenDay: { percentUsed: 100, resetsAt: weeklyResetsAt } },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+  }, thresholds, now, { collapsed: { until: weeklyResetsAt, window: 'sevenDay' } })
 
   assert.equal(view.text, '$(statumo-claude)')
   assert.equal(view.isWorking, false)
   assert.equal(view.level, null)
-  assert.equal(view.label, 'Claude Code usage hidden until the 5-hour limit resets at 2:30 PM')
+  assert.equal(view.label, 'Claude Code usage hidden until its 5-hour limit resets today at 2:30 PM')
   assert.match(view.tooltip, /Show again/)
+  assert.equal(weekly.label, 'Codex usage hidden until its weekly limit resets Nov 24 at 3:00 PM')
 })
 
 test('shows an empty context ring once the chat has gone longer than the idle cut-off without activity', () => {

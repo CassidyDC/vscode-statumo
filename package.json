@@ -76,7 +76,7 @@
       },
       {
         "command": "statumo.collapseItem",
-        "title": "Hide Usage Until the 5-Hour Limit Resets",
+        "title": "Hide Usage Until Its Limit Resets",
         "category": "Statumo"
       },
       {
