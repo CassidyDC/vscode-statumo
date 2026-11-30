@@ -49,7 +49,7 @@ Every commit follows `AGENTS.md`:
 
 **Fix.**
 
-- Move the `Next: …` detail across from the label, as the section's dimmed note (`dimNote(detail)`), where **Use reset** is now.
+- Move the `Next: …` detail across from the label, where **Use reset** is now. Build the section with `tooltipSection(label, detail, countAmount(…), null)` in place of `actionSection`: `tooltipSection` already dims and escapes the note across from the label. (`dimNote` isn't exported from `html.js`, so `sections.js` can't call it.) `actionSection` then has no callers; step 6 removes it.
 - Put **Use reset** right of the `x available` count, on the same line, after a dimmed ` · `. Give `countAmount` in [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) an optional `link` parameter that adds them inside the count's `<h2>`, so they share its baseline.
 - Make the link the same size as the hover's other links, such as **Hide until reset**. Inside the `<h2>` it would take the heading's size, so wrap it in `<small>` tags (the sanitizer allows them), and check the size in a real hover with `npm run install:local`. Add or remove a `<small>` until it matches.
 - Drop a trailing parenthesized part from the title in the hover only, so `Full reset (Weekly + 5 hr)` shows as `Full reset`. Strip `/\s*\([^)]*\)$/`, and keep the full title when nothing is left. The confirmation dialog in [src/codex-resets.js](../../../src/codex-resets.js) keeps the full title, since it names exactly what's used.
@@ -118,6 +118,7 @@ Every commit follows `AGENTS.md`:
   - The refresh loop's options ([line 96](../../../src/extension.js#L96)) pass `collapsedState: collapsed.collapsedState` in place of `collapsedUntil: collapsed.collapsedUntil`, with the option renamed in `startRefreshLoop` to match.
   - Update the comments at lines 74 and 100–102 that say "5-hour".
 - [src/view/tooltip/sections.js](../../../src/view/tooltip/sections.js): `collapseLink(limits, collapse, now)` uses `collapseTarget`, and its `collapseItem` arguments become `[toolId, resetsAt, window]`. Remove the link from `limitSection` and its `collapse` parameter, and export `collapseLink`.
+- [src/view/tooltip/html.js](../../../src/view/tooltip/html.js): `limitSection`'s 5-hour section was the only caller that passed `tooltipSection` a link, so remove its `link` parameter and the ` · ` joining of the note and link.
 - [src/view/tooltip/index.js](../../../src/view/tooltip/index.js): `buildTooltip` joins `collapseLink(usage.limits, collapse, now)` and the refresh link with `dim(' · ')`, dropping the missing ones, and passes the result to `tooltipTitle`. Update the JSDoc.
 - Before committing, run `git grep -n "5-hour\|collapsedUntil" -- src test README.md` and check every remaining hit is still true. `package.json`'s "5-hour" text is only the ring icons' descriptions, so it doesn't need checking.
 
@@ -150,7 +151,7 @@ Export only what other modules use:
 | [src/providers/codex/live.js](../../../src/providers/codex/live.js) | `toLiveLimits`, `toResetCredits` | Used only inside the file. |
 | [src/usage/levels.js](../../../src/usage/levels.js) | `percentLeft` | Used only inside the file. |
 | [src/view/format.js](../../../src/view/format.js) | `formatDuration` | Used only inside the file. |
-| [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) | `commandIconLink` | Unused since step 4, so delete the function too. |
+| [src/view/tooltip/html.js](../../../src/view/tooltip/html.js) | `actionSection`, `commandIconLink` | Unused since steps 3 and 4, so delete the functions too. |
 | [src/view/tooltip/sections.js](../../../src/view/tooltip/sections.js) | `planLabel` | Used only inside the file. |
 | [src/files/paths.js](../../../src/files/paths.js) | `expandHome` | Used only inside the file. |
 
@@ -206,7 +207,7 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 - Add a `fakeContext({ extensionPath })` helper for [src/mod/prompt.js](../../../src/mod/prompt.js), which takes VS Code's extension context. It has the `extensionPath` the module reads, and a `globalState` with `get` and `update` that keeps values in a `Map`, so tests can check what was stored.
 - Never run the real `codex` or `claude` programs:
   - `codex-resets.js` finds `codex` in the Codex extension's `bin/<platform>/` folder and starts `codex app-server`. `mod/prompt.js` and `claude-cli.js` find `claude` in the Claude Code extension's `resources/native-binary/` folder, or on `PATH`, and run `claude plugin …`.
-  - [test-host/run.js](../../../test-host/run.js) already writes fake programs and fake extension folders (`writeFakeClaude`, `writeFakeExtension`, and the fake Codex program). Move those helpers into `test/support/fake-programs.js`, and have `test-host/run.js` import them from there.
+  - [test-host/run.js](../../../test-host/run.js) already writes fake programs and fake extension folders (`writeFakeClaude`, `writeFakeCodex`, `writeFakeExtension`, and the fake Codex's `rateLimitsAnswer`). Move those helpers into `test/support/fake-programs.js`, and have `test-host/run.js` import them from there.
   - Each unit test writes its fakes to a temporary folder, and the fake `vscode.extensions.getExtension` returns that folder as the extension's `extensionPath`. Tests that need `claude` to be missing set `PATH` to an empty temporary folder, and restore it afterwards.
 - Map the `vscode` import to the fake with a resolve hook. `node:test`'s `mock.module` doesn't work here: `vscode` isn't installed outside VS Code, so it fails with `ERR_MODULE_NOT_FOUND` even with `--experimental-test-module-mocks`. A hook registered with `registerHooks` from `node:module` does work (tested on Node 26 with `src/settings.js`):
   - Add `test/support/vscode-hooks.js`, which calls `registerHooks` with a `resolve` hook that answers `vscode` with the fake's URL and passes every other specifier on.
@@ -245,15 +246,18 @@ These modules import `vscode`, so only the extension host smoke test reaches the
 
 ### 10. Cover the hover commands in the smoke test
 
-In [test-host/suite.js](../../../test-host/suite.js), add three checks:
+In [test-host/suite.js](../../../test-host/suite.js), add four checks:
 
 - Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'sevenDay'`, and check that the global state records both the time and the window.
+- Run `statumo.collapseItem` with `'codex'`, a reset time an hour away and `'fiveHour'`, run `statumo.refresh`, and check that the state is cleared.
 - Run `statumo.expandItem` with `'codex'`, and check that the state is cleared.
 - Run `statumo.showCollapsedItems` after hiding both tools, and check that both are cleared.
 
 Stub `showInformationMessage` to answer `undefined`, as the test does for `showWarningMessage`.
 
-To read the state, have `activate` in [src/extension.js](../../../src/extension.js) return a small test API, `{ collapsedState }`, only when `context.extensionMode === vscode.ExtensionMode.Test`. In any other mode it returns `undefined`, so other extensions see nothing. The suite reads the API from `extension.exports`.
+The fake Codex reports a 5-hour reading at 40% ([test-host/run.js:26](../../../test-host/run.js#L26)) and no weekly reading. So a hide that waits on `fiveHour` is undone by the next refresh, which the second check confirms, while one that waits on `sevenDay` stays. Keep the first check on `sevenDay` for that reason.
+
+To read the state, have `activate` in [src/extension.js](../../../src/extension.js) return a small test API, `{ collapsedState }`, only when `context.extensionMode === vscode.ExtensionMode.Test`. In any other mode it returns `undefined`, so other extensions see nothing. The suite reads the API from `extension.exports`, and calls `collapsedState('codex', null, new Date())` with no usage, so it reads only what was stored.
 
 Don't use a test-only command: every id in `commandIds` must be contributed in `package.json`, which [test/commands.test.js](../../../test/commands.test.js) checks. Don't read VS Code's `state.vscdb` database either, since its format isn't public.
 
@@ -265,7 +269,7 @@ Don't use a test-only command: every id in `commandIds` must be contributed in `
 
 ### 11. Group the VS Code glue in one folder (optional)
 
-Moving `src/settings.js` costs more than it gains. About ten JSDoc type references point at it, such as `import('../settings.js').Settings`. Lint checks only their syntax, not whether the path exists, so a missed one would break silently. Leave `settings.js`, `src/extension.js` (which `package.json`'s `main` points at) and `src/commands.js` where they are.
+Moving `src/settings.js` costs more than it gains. Twelve JSDoc type references point at it, such as `import('../settings.js').Settings`. Lint checks only their syntax, not whether the path exists, so a missed one would break silently. Leave `settings.js`, `src/extension.js` (which `package.json`'s `main` points at) and `src/commands.js` where they are.
 
 If the top level still feels crowded, move only these into `src/host/`:
 
