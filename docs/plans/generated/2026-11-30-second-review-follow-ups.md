@@ -256,7 +256,7 @@ In [test-host/suite.js](../../../test-host/suite.js), add four checks, in this o
 
 Stub `showInformationMessage` to answer `undefined`, as the test does for `showWarningMessage`.
 
-The fake Codex reports a 5-hour reading at 40% ([test-host/run.js:26](../../../test-host/run.js#L26)) and no weekly reading. So a hide that waits on `fiveHour` is undone by the next refresh, which the third check confirms, while one that waits on `sevenDay` stays. Keep the first and fourth checks on `sevenDay` for that reason.
+The fake Codex reports a 5-hour reading at 40% ([test-host/run.js:26](../../../test-host/run.js#L26)) and no weekly reading. So a hide that waits on `fiveHour` is undone by the next refresh, which the third check confirms, while one that waits on `sevenDay` stays. Keep the first and fourth checks on `sevenDay` for that reason. `collapseItem` already refreshes the items before its message ([src/extension.js:111](../../../src/extension.js#L111)), so the third check's hide is cleared before its own `statumo.refresh`. Keep that refresh anyway, so the check doesn't depend on how `collapseItem` works inside.
 
 To read the state, have `activate` in [src/extension.js](../../../src/extension.js) return a small test API, `{ collapsedState }`, only when `context.extensionMode === vscode.ExtensionMode.Test`. In any other mode it returns `undefined`, so other extensions see nothing. The suite reads the API from `extension.exports`, and calls `collapsedState('codex', null, new Date())` with no usage, so it reads only what was stored.
 
@@ -308,7 +308,7 @@ Open two windows, hide an item in one, then switch to the other. Check that the 
 
 ### 14. Keep one Codex app server running
 
-Today Statumo starts a new `codex app-server` for every read: every 5 minutes, on focus after a minute, and up to 3 times per reset ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). The protocol has an `account/rateLimits/updated` notification, so one long-lived server could push changes as they happen. Before deciding:
+Today Statumo starts a new `codex app-server` for every read: every 5 minutes, on focus after a minute, and up to 4 times per reset: up to 3 reads before the confirmation, and 1 after ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). The protocol has an `account/rateLimits/updated` notification, so one long-lived server could push changes as they happen. Before deciding:
 
 - measure how long one start takes, and how much CPU it uses;
 - check that `account/rateLimits/updated` arrives on its own, with no request;
