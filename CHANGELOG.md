@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
 - Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the same error background and foreground colors as a full item. The label follows the clock setting and adds the date for later resets.
 - Title the Claude and Codex hovers **Claude Usage** and **ChatGPT Usage** to reflect their shared account limits.
 - Describe in the README's privacy section every program Statumo runs, when each runs without asking, which settings turn each off, and what Statumo keeps from the sign-in files it opens.
