@@ -44,7 +44,10 @@ Steps that open VS Code windows, such as `npm run test:extension` or a remote wi
 
 **Fix.** If nothing runs in the workspace, declare `"capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow. If something does run there, declare `"limited"` with a `description`, and skip that work in an untrusted window (`vscode.workspace.isTrusted`).
 
-**Decision.** Ask before choosing `true` or `"limited"`.
+**Decision (the user's).** Ask before implementing whether to declare `true` or `"limited"`:
+
+- `true` keeps Statumo fully on in Restricted Mode. It's the recommended choice if the check finds nothing that runs in, or loads from, a workspace folder.
+- `"limited"` keeps the items showing in Restricted Mode, but skips anything that would run in a workspace folder, and the `description` tells users what's off.
 
 **Changelog.** `Changed`: Statumo now works in Restricted Mode.
 
