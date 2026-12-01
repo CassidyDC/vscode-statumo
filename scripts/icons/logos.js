@@ -33,11 +33,12 @@ const claudeLogoRadius = 7.5
 const codexLogoRadius = 7.5
 
 /**
- * How far from its center either logo reaches while a session works, so it sits inside VS Code's
- * `loading` icon, whose ring's inner edge is about 4.35 units from the center, with a small gap.
+ * How far from its center either logo reaches while a session works, centered in VS Code's `loading`
+ * icon. The ring's inner edge is about 4.35 units from the center, so the logo's tips reach past it
+ * and the turning arc passes over them, which keeps the logo large enough to make out.
  * @type {number}
  */
-const workingLogoRadius = 4
+const workingLogoRadius = 5
 
 /**
  * Fit a logo to the 16-unit grid, centered on the circle around it, so it sits in the middle of the
