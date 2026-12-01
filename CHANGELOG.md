@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Stop showing a chat's context once it has gone 4 hours without activity, since neither tool marks a chat as closed: the item shows an empty context ring, a screen reader reads it as no recent chat, and the hover says when the last chat was used. The `statumo.contextIdleHours` setting sets how long, and `0` turns it off.
-- Add **Hide until reset** at the right of the hover's title once the 5-hour or weekly limit is fully used, which shrinks the item to the tool's logo until the full limit resets, in every window, waiting for the later reset when both are full. The weekly Fable limit doesn't count. **Show again** in the same place and **Statumo: Show Hidden Usage** bring it back sooner.
 - Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: it shrinks inside VS Code's spinning loading icon during a turn, and stands alone otherwise. The spin is VS Code's own, so the item's hover stays open while a session works. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
 - Show the Codex logo inside VS Code's spinning loading icon while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
 - Show Codex usage resets in the Codex hover: which one expires next across from the section's heading, and how many are left with a **Use reset** link across from the count, and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm. Statumo reads the resets again from the Codex app server before it asks, so the confirmation never names a reset from an earlier or failed read, or from another Codex home folder.
@@ -21,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and reset time in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.
 - Title the Claude and Codex hovers **Claude Usage** and **ChatGPT Usage** to reflect their shared account limits.
 - Describe in the README's privacy section every program Statumo runs, when each runs without asking, which settings turn each off, and what Statumo keeps from the sign-in files it opens.
 - Check only the Codex logs likely to have changed on most refreshes: new logs, logs changed in the last hour, and this workspace's logs. Every recent log is checked every 2 minutes, when the window gets focus, and on **Statumo: Refresh Usage**.
@@ -32,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Keep status bar usage and hide/show state up to date in inactive windows. Windows in the same VS Code profile share Codex live usage for the same Codex home.
+- Keep status bar usage up to date in inactive windows. Windows in the same VS Code profile share Codex live usage for the same Codex home.
 
 - Keep following a resumed Codex session whose log is filed under a day more than 30 days ago, instead of dropping it.
 - Find the workspace of a Codex session whose log Statumo first read before Codex wrote its first line, instead of never matching it to the workspace.

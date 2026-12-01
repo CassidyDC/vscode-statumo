@@ -1,6 +1,6 @@
 /**
  * Status bar item tests.
- * @file Check that a status bar item assigns only what changed, animates only while shown and working, and shows only its logo while hidden until reset, with a fake VS Code API.
+ * @file Check that a status bar item assigns only what changed, animates only while shown and working, and compacts with an error foreground and expands when the limit clears, with a fake VS Code API.
  */
 
 import assert from 'node:assert/strict'
@@ -85,15 +85,31 @@ test('animates only while it is shown and its session is working', () => {
   assert.equal(item.isAnimating(), false)
 })
 
-test('shows only its logo while hidden until reset', () => {
+test('compacts with an error foreground and expands when the limit clears', () => {
   /** The item under test, and the fake VS Code item behind it. */
   const item = createStatusItem(tool)
   const [fake] = statusBarItems
 
-  item.render(usageFor('working', 100), settings, now, { collapsed: { until: new Date(2026, 10, 22, 14, 30), window: 'fiveHour' } })
+  item.render(usageFor('working', 95), settings, now)
 
-  assert.equal(fake.text, '$(statumo-claude)')
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+
+  item.render(usageFor('working', 100), settings, now)
+
+  assert.equal(fake.text, '$(statumo-claude) 2:30 PM')
   assert.equal(fake.backgroundColor, undefined)
-  assert.equal(fake.accessibilityInformation.label, 'Claude Code usage hidden until its 5-hour limit resets today at 2:30 PM')
+  assert.equal(fake.color.id, 'errorForeground')
+  assert.equal(fake.accessibilityInformation.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
   assert.equal(item.isAnimating(), false)
+
+  item.render(usageFor('working', 95), settings, now)
+
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+  assert.equal(fake.color.id, 'statusBarItem.errorForeground')
+  assert.equal(item.isAnimating(), true)
+
+  item.render(usageFor('idle', 100), settings, new Date(2026, 10, 22, 14, 30))
+
+  assert.match(fake.text, /statumo-5h-0/)
+  assert.equal(fake.color, undefined)
 })

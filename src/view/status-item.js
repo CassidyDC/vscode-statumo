@@ -10,7 +10,7 @@ import { buildItemView } from './item-view.js'
 /**
  * A tool's status bar item.
  * @typedef {object} StatusItem
- * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date, options?: { collapsed?: import('../host/collapsed-items.js').CollapsedState | null }) => void} render - Draws the tool's usage, collapsed to its logo until a limit resets when asked, or hides the item when there's none.
+ * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, compacting it while a limit is full, or hides the item when there's no usage.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
  * @property {() => void} dispose - Removes the item.
@@ -84,11 +84,9 @@ function createStatusItem(tool) {
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's usage.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @param {Date} now - The current time.
-   * @param {object} [options] - How the item shows.
-   * @param {import('../host/collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
    * @returns {void}
    */
-  function render(usage, settings, now, { collapsed = null } = {}) {
+  function render(usage, settings, now) {
     /** The tool's settings. */
     const { enabled, clickCommand } = settings.tools[tool.id]
 
@@ -98,7 +96,7 @@ function createStatusItem(tool) {
     }
 
     /** What the item shows now, and the command a click runs. */
-    const view = buildItemView(tool, usage, settings, now, { collapsed })
+    const view = buildItemView(tool, usage, settings, now)
     const command = clickCommand || undefined
 
     if (command !== last.command) item.command = command
@@ -107,9 +105,9 @@ function createStatusItem(tool) {
 
     if (view.tooltip !== last.view?.tooltip) item.tooltip = toTooltip(view.tooltip)
 
-    if (!last.view || view.level !== last.view.level) {
-      item.backgroundColor = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
-      item.color = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
+    if (!last.view || view.level !== last.view.level || view.isCompact !== last.view.isCompact) {
+      item.backgroundColor = view.level && !view.isCompact ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
+      item.color = view.isCompact ? new vscode.ThemeColor('errorForeground') : view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
     }
 
     if (view.label !== last.view?.label) item.accessibilityInformation = { label: view.label }

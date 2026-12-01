@@ -11,14 +11,12 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
  * Build a loop over one fake tool whose reads wait until released.
  * @param {object} [options] - How the fake tool behaves.
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
- * @param {(toolId: string, usage: object | null, now: Date) => object | null} [options.collapsedState] - Until when the tool's item is collapsed, and which limit it waits on.
- * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], drawn: object[], warnings: string[] }} The loop, and records of what it did.
+ * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ read, collapsedState } = {}) {
-  /** How many reads and renders ran, how each render was asked to draw, and the warnings logged. */
+function fakeLoop({ read } = {}) {
+  /** How many reads and renders ran, and which warnings were logged. */
   const reads = [0]
   const renders = [0]
-  const drawn = []
   const warnings = []
 
   /** The fake tool. */
@@ -40,16 +38,11 @@ function fakeLoop({ read, collapsedState } = {}) {
   /** The fake tool's item. */
   const item = {
     /**
-     * Count the render, and keep how it was asked to draw.
-     * @param {object} usage - The usage.
-     * @param {object} settings - The settings.
-     * @param {Date} now - The current time.
-     * @param {{ collapsed: object | null }} options - How to draw.
+     * Count the render.
      * @returns {void}
      */
-    render: (usage, settings, now, options) => {
+    render: () => {
       renders[0] += 1
-      drawn.push(options)
     },
 
     /**
@@ -75,7 +68,6 @@ function fakeLoop({ read, collapsedState } = {}) {
      * @returns {string[]} No paths.
      */
     readFolders: () => [],
-    collapsedState,
     log: {
       /**
        * Record a warning.
@@ -87,7 +79,7 @@ function fakeLoop({ read, collapsedState } = {}) {
       },
     },
   })
-  return { loop, reads, renders, drawn, warnings }
+  return { loop, reads, renders, warnings }
 }
 
 test('folds refreshes asked for during a pass into one more pass', async () => {
@@ -186,7 +178,7 @@ test('passes a full read to the tools, including to a pass queued while one runs
   const { loop } = fakeLoop({
     /**
      * Record whether the read is full, waiting on the first read only.
-     * @param {object} settings - The settings.
+     * @param {object} settings - The current settings.
      * @param {string[]} folders - The workspace folders.
      * @param {Date} now - The current time.
      * @param {{ full: boolean }} options - How thoroughly to read.
@@ -210,28 +202,6 @@ test('passes a full read to the tools, including to a pass queued while one runs
   assert.deepEqual(fulls, [false, true, false])
 })
 
-test('draws a collapsed item collapsed until it expands', async () => {
-  /** When the item expands, and whether it's still collapsed. */
-  const until = new Date(2026, 10, 22, 14, 30)
-  let isCollapsed = true
-
-  /** A loop over an item collapsed until then. */
-  const { loop, drawn } = fakeLoop({
-    /**
-     * Give the collapse while it lasts.
-     * @returns {object | null} Until when the item is collapsed, and which limit it waits on, or null.
-     */
-    collapsedState: () => (isCollapsed ? { until, window: 'sevenDay' } : null),
-  })
-
-  await loop.refresh()
-  isCollapsed = false
-  await loop.refresh()
-  loop.dispose()
-
-  assert.deepEqual(drawn, [{ collapsed: { until, window: 'sevenDay' } }, { collapsed: null }])
-})
-
 test('logs a repeated read failure once', async () => {
   /** A loop whose reads always fail. */
   const { loop, warnings } = fakeLoop({
@@ -249,36 +219,21 @@ test('logs a repeated read failure once', async () => {
   assert.deepEqual(warnings, ["Couldn't read Claude Code usage: broken"])
 })
 
-test('rereads usage and shared visibility on the timer without a focus event', async t => {
+test('rereads and redraws on the timer without a focus event', async t => {
   t.after(() => mock.timers.reset())
   mock.timers.enable({ apis: ['setInterval'] })
 
-  /** A collapse another window can set between refreshes. */
-  const hidden = { until: new Date('2026-12-02T00:00:00Z'), window: 'sevenDay' }
-
-  /** The shared collapse, initially unset. */
-  let state = null
-
-  /** A loop that reads the shared state when rendering. */
-  const { loop, reads, drawn } = fakeLoop({
-    /**
-     * Give the current shared collapse.
-     * @returns {object | null} The collapse.
-     */
-    collapsedState: () => state,
-  })
+  /** The running loop and its read and render counts. */
+  const { loop, reads, renders } = fakeLoop()
 
   t.after(() => loop.dispose())
   await loop.refresh()
 
-  state = hidden
   mock.timers.tick(refreshIntervalMs)
   await new Promise(resolve => setImmediate(resolve))
-
-  state = null
   mock.timers.tick(refreshIntervalMs)
   await new Promise(resolve => setImmediate(resolve))
 
   assert.equal(reads[0], 3)
-  assert.deepEqual(drawn.map(options => options.collapsed), [null, hidden, null])
+  assert.equal(renders[0], 3)
 })

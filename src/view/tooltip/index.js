@@ -3,8 +3,8 @@
  * @file Assemble a tool's hover tooltip from its title, context, rate-limit, and footer sections.
  */
 
-import { commandIconLink, dim, tooltipTitle } from './html.js'
-import { collapseLink, contextSection, footerSection, limitSection, resetSection } from './sections.js'
+import { commandIconLink, tooltipTitle } from './html.js'
+import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
 
 /**
  * The settings a tooltip reads.
@@ -17,14 +17,7 @@ import { collapseLink, contextSection, footerSection, limitSection, resetSection
  */
 
 /**
- * A tool's id, and until when its item is collapsed to its logo, for the title's hide link.
- * @typedef {object} CollapseState
- * @property {string} toolId - The tool's id, which the link passes to its command.
- * @property {import('../../host/collapsed-items.js').CollapsedState | null} collapsed - Until when the item is collapsed, and which limit it waits on, or null while it isn't collapsed.
- */
-
-/**
- * Build a tool's hover tooltip as Markdown with HTML: a title with optional **Hide until reset** or **Show again** and a refresh icon, then context and each window
+ * Build a tool's hover tooltip as Markdown with HTML: a title with an optional refresh icon, then context and each window
  * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom.
  * The Fable window only has a section once it's reported, and the usage resets only once they're read.
  *
@@ -34,15 +27,11 @@ import { collapseLink, contextSection, footerSection, limitSection, resetSection
  * @param {TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
  * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
- * @param {CollapseState | null} [collapse] - The tool's id and whether its item is collapsed, or null for no link to collapse or expand it.
  * @returns {string} The tooltip's Markdown.
  */
-function buildTooltip(name, usage, settings, now, refreshCommand = null, collapse = null) {
+function buildTooltip(name, usage, settings, now, refreshCommand = null) {
   /** The refresh icon on the title. */
   const refresh = refreshCommand ? commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`) : null
-
-  /** The title's links: the hide or show link, then the refresh link, separated by a dimmed dot. */
-  const links = [collapseLink(usage.limits, collapse, now), refresh].filter(Boolean).join(dim(' · ')) || null
 
   /** The provider icon shown beside its usage title. */
   const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null
@@ -51,7 +40,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, collaps
   const titleName = { 'Claude Code': 'Claude', Codex: 'ChatGPT' }[name] ?? name
 
   return [
-    tooltipTitle(`${titleName} Usage`, links, icon),
+    tooltipTitle(`${titleName} Usage`, refresh, icon),
     contextSection(usage.session, now, settings),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),

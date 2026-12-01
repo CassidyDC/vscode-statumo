@@ -4,8 +4,9 @@
  */
 
 import { fetchUsageCommandIds } from '../commands.js'
+import { collapseTarget } from '../usage/collapse.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
-import { formatReset } from './format.js'
+import { formatCompactReset, formatReset } from './format.js'
 import { spinnerIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
@@ -59,6 +60,7 @@ function toolMark(tool, activity) {
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
  * @property {string} text - The item's text: the tool's logo, inside a spinner while a session works, or else its name, then context and each window.
+ * @property {boolean} isCompact - Whether to show just the provider and reset with an error foreground.
  * @property {boolean} isWorking - Whether the session is working, so the spinner turns.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
@@ -67,27 +69,31 @@ function toolMark(tool, activity) {
 
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
- * and its tooltip has the full breakdown. A collapsed item shows only the tool's logo, without a color,
- * and its tooltip offers to show it in full again.
+ * and its tooltip has the full breakdown. A full 5-hour or weekly limit compacts the item to its logo
+ * and reset time.
  * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
- * @param {object} [options] - How the item shows.
- * @param {import('../host/collapsed-items.js').CollapsedState | null} [options.collapsed] - Until when a collapsed item stays collapsed, and which limit it waits on, or null while it isn't collapsed.
  * @returns {ItemView} The item's content.
  */
-function buildItemView(tool, usage, settings, now, { collapsed = null } = {}) {
-  /** The tooltip, which links to collapsing or expanding the item when the tool has an id. */
-  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, tool.id ? { toolId: tool.id, collapsed } : null)
+function buildItemView(tool, usage, settings, now) {
+  /** The full tooltip and the limit that blocks usage, if any. */
+  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null)
+  const target = collapseTarget(usage.limits, now)
 
-  if (collapsed) {
+  if (target) {
+    /** The short reset label and the more descriptive screen reader text. */
+    const reset = target.resetsAt ? formatCompactReset(target.resetsAt, now, settings.timeFormat) : 'Reset time unknown'
+    const when = target.resetsAt ? `resets ${formatReset(target.resetsAt, now, { timeFormat: settings.timeFormat })}` : 'reset time unknown'
+
     return {
-      text: toolMark(tool, null),
+      text: [toolMark(tool, null), reset].join(gap),
+      isCompact: true,
       isWorking: false,
       tooltip,
-      level: null,
-      label: `${tool.name} usage hidden until its ${windowNames[collapsed.window]} resets ${formatReset(collapsed.until, now, { timeFormat: settings.timeFormat })}`,
+      level: 'error',
+      label: `${tool.name} ${windowNames[target.window]} reached, ${when}`,
     }
   }
 
@@ -109,6 +115,7 @@ function buildItemView(tool, usage, settings, now, { collapsed = null } = {}) {
 
   return {
     text: [toolMark(tool, activity), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
+    isCompact: false,
     isWorking: activity === 'working',
     tooltip,
     level: getToolLevel(usage.limits, settings, now),

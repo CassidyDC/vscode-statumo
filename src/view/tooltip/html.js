@@ -201,17 +201,6 @@ function commandIconLink(command, icon, title) {
 }
 
 /**
- * Build a link that runs a command with arguments when clicked, which the hover passes to the command in order.
- * @param {string} command - The command's id.
- * @param {unknown[]} args - The command's arguments, which must survive JSON.
- * @param {string} text - The link's text, unescaped.
- * @returns {string} The link's HTML.
- */
-function commandArgsLink(command, args, text) {
-  return `<a href="command:${command}?${encodeURIComponent(JSON.stringify(args))}">${escapeHtml(text)}</a>`
-}
-
-/**
  * Format a count as a second-level heading, like an amount: the number, then a dimmed word made smaller twice.
  * @param {number} count - The count.
  * @param {string} word - What is counted, such as `available`, unescaped.
@@ -296,4 +285,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { amount, commandArgsLink, commandIconLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { amount, commandIconLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }

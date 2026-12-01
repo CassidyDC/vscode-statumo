@@ -5,12 +5,11 @@
 
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
-import { collapseTarget } from '../../usage/collapse.js'
 import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, commandArgsLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -33,26 +32,6 @@ function contextSection(session, now = new Date(), settings = {}) {
   const note = `${formatTokens(tokens)} / ${formatTokens(window)} tokens`
   if (percent === null) return statusSection(label, note, 'Unknown', null)
   return tooltipSection(label, note, amount(Math.round(percent), 'used'), progressBar(percent))
-}
-
-/**
- * The hover link that collapses a tool's item until its full limits reset, or expands it again. It
- * collapses until the later reset of the full 5-hour and weekly limits, and expands a collapsed item
- * whatever the readings say.
- * @param {Partial<import('../../usage/model.js').Limits>} limits - The tool's readings.
- * @param {import('./index.js').CollapseState | null} collapse - The tool's id and whether its item is collapsed, or null for no link.
- * @param {Date} now - The current time.
- * @returns {string | null} The link's HTML, or null when there's none.
- */
-function collapseLink(limits, collapse, now) {
-  if (!collapse) return null
-
-  if (collapse.collapsed) return commandArgsLink(commandIds.expandItem, [collapse.toolId], 'Show again')
-
-  /** The limit the item would collapse until. */
-  const target = collapseTarget(limits, now)
-
-  return target ? commandArgsLink(commandIds.collapseItem, [collapse.toolId, target.resetsAt.getTime(), target.window], 'Hide until reset') : null
 }
 
 /**
@@ -162,4 +141,4 @@ function footerSection(usage, now) {
   return `<table>${gapRow(3)}${rows.join('')}<tr><td colspan="3">${dim('Provided by Statumo')}</td></tr>${gapRow(3, footerEndGap)}</table>`
 }
 
-export { collapseLink, contextSection, footerSection, limitSection, resetSection }
+export { contextSection, footerSection, limitSection, resetSection }

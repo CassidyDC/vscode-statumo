@@ -5,7 +5,7 @@
 
 /**
  * The ids of the commands Statumo contributes.
- * @type {{ refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, installClaudeMod: string, collapseItem: string, expandItem: string, showCollapsedItems: string }}
+ * @type {{ refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, installClaudeMod: string }}
  */
 const commandIds = {
   refresh: 'statumo.refresh',
@@ -13,9 +13,6 @@ const commandIds = {
   fetchClaudeUsage: 'statumo.fetchClaudeUsage',
   fetchCodexUsage: 'statumo.fetchCodexUsage',
   installClaudeMod: 'statumo.installClaudeMod',
-  collapseItem: 'statumo.collapseItem',
-  expandItem: 'statumo.expandItem',
-  showCollapsedItems: 'statumo.showCollapsedItems',
 }
 
 /**
@@ -28,5 +25,5 @@ const fetchUsageCommandIds = { claude: commandIds.fetchClaudeUsage, codex: comma
  * The commands a hover's links may run.
  * @type {string[]}
  */
-const hoverCommandIds = [commandIds.useCodexReset, commandIds.fetchClaudeUsage, commandIds.fetchCodexUsage, commandIds.collapseItem, commandIds.expandItem]
+const hoverCommandIds = [commandIds.useCodexReset, commandIds.fetchClaudeUsage, commandIds.fetchCodexUsage]
 export { commandIds, fetchUsageCommandIds, hoverCommandIds }

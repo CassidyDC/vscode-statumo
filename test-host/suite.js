@@ -1,6 +1,6 @@
 /**
  * Extension host smoke test.
- * @file Activate Statumo inside VS Code, run its refresh command, cancel a Codex usage reset, checking nothing was consumed, hide and show usage, and check the Usage mod with the test profile.
+ * @file Activate Statumo inside VS Code, run its refresh command, verify that canceling a Codex usage reset consumes nothing, and check the Usage mod with the test profile.
  */
 
 import assert from 'node:assert/strict'
@@ -67,45 +67,6 @@ async function run() {
   assert.equal(requests.filter(request => request.method === 'account/rateLimitResetCredit/consume').length, 0)
   assert.ok(requests.every(request => request.home === process.env.CODEX_HOME), 'every request used the test Codex home')
   console.log('✔ cancels a Codex usage reset without consuming it')
-
-  /** Statumo's test API, the message dialog, replaced while usage is hidden so it answers nothing, and an hour from now. */
-  const api = extension.exports
-  const showInformationMessage = vscode.window.showInformationMessage
-  const inAnHour = Date.now() + 3_600_000
-
-  assert.equal(typeof api?.collapsedState, 'function', 'Statumo gives its test API in the test host')
-
-  /**
-   * Answer the dialog as if it were dismissed.
-   * @returns {Promise<undefined>} No choice.
-   */
-  vscode.window.showInformationMessage = async () => undefined
-
-  try {
-    await vscode.commands.executeCommand('statumo.collapseItem', 'codex', inAnHour, 'sevenDay')
-    assert.deepEqual(await api.collapsedState('codex', null, new Date()), { until: new Date(inAnHour), window: 'sevenDay' })
-    console.log('✔ hides Codex usage until its weekly reset')
-
-    await vscode.commands.executeCommand('statumo.expandItem', 'codex')
-    assert.equal(await api.collapsedState('codex', null, new Date()), null)
-    console.log('✔ shows hidden Codex usage again')
-
-    // The fake Codex reports its 5-hour limit at 40%, so the next refresh shows the item again.
-    await vscode.commands.executeCommand('statumo.collapseItem', 'codex', inAnHour, 'fiveHour')
-    await vscode.commands.executeCommand('statumo.refresh')
-    assert.equal(await api.collapsedState('codex', null, new Date()), null)
-    console.log('✔ shows usage again once a refresh finds the limit no longer full')
-
-    await vscode.commands.executeCommand('statumo.collapseItem', 'claude', inAnHour, 'sevenDay')
-    await vscode.commands.executeCommand('statumo.collapseItem', 'codex', inAnHour, 'sevenDay')
-    assert.ok(await api.collapsedState('claude', null, new Date()) && await api.collapsedState('codex', null, new Date()), 'both tools are hidden')
-    await vscode.commands.executeCommand('statumo.showCollapsedItems')
-    assert.equal(await api.collapsedState('claude', null, new Date()), null)
-    assert.equal(await api.collapsedState('codex', null, new Date()), null)
-    console.log('✔ shows all hidden usage again')
-  } finally {
-    vscode.window.showInformationMessage = showInformationMessage
-  }
 
   await vscode.commands.executeCommand('statumo.installClaudeMod')
 

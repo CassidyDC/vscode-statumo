@@ -1,9 +1,9 @@
 /**
  * Collapsed items.
- * @file Decide whether a tool's item can collapse to its logo until a full limit resets, and whether it stays collapsed.
+ * @file Decide whether a tool's item can collapse to its logo and reset time while a limit is full.
  */
 
-import { isLimitStale, percentUsed } from './levels.js'
+import { isLimitStale } from './levels.js'
 
 /**
  * A limit whose being full can collapse an item: the 5-hour or weekly limit. The weekly Fable limit
@@ -18,13 +18,13 @@ import { isLimitStale, percentUsed } from './levels.js'
 const collapseWindows = Object.freeze(['fiveHour', 'sevenDay'])
 
 /**
- * Whether a reading is fully used and current, with a reset time, so its item can collapse until then.
+ * Whether a reading is fully used and current.
  * @param {import('./model.js').LimitReading | null} reading - The limit's reading.
  * @param {Date} now - The current time.
  * @returns {boolean} True when the item can collapse.
  */
 function canCollapse(reading, now) {
-  return Boolean(reading?.resetsAt && !isLimitStale(reading, now) && percentUsed(reading) >= 100)
+  return Boolean(reading && reading.percentUsed >= 100 && !isLimitStale(reading, now))
 }
 
 /**
@@ -32,7 +32,7 @@ function canCollapse(reading, now) {
  * resets later, since the tool is blocked until both have reset.
  * @param {import('./model.js').Limits} limits - The tool's latest readings.
  * @param {Date} now - The current time.
- * @returns {{ window: CollapseWindow, resetsAt: Date } | null} The limit and when it resets, or null when neither is full.
+ * @returns {{ window: CollapseWindow, resetsAt: Date | null } | null} The limit and when it resets, or null when neither is full.
  */
 function collapseTarget(limits, now) {
   /** The target so far. */
@@ -42,32 +42,15 @@ function collapseTarget(limits, now) {
     /** The limit's reading. */
     const reading = limits[window] ?? null
 
-    if (canCollapse(reading, now) && (!target || reading.resetsAt.getTime() >= target.resetsAt.getTime())) target = { window, resetsAt: reading.resetsAt }
+    if (!canCollapse(reading, now)) continue
+
+    // A full limit with no reported reset leaves the time when usage resumes unknown.
+    if (!reading.resetsAt) return { window, resetsAt: null }
+
+    if (!target || reading.resetsAt >= target.resetsAt) target = { window, resetsAt: reading.resetsAt }
   }
 
   return target
 }
 
-/**
- * Whether a collapsed item stays collapsed: until the reset time stored when it collapsed, and only
- * while no current reading of the stored limit says otherwise. A reading below 100%, such as after a
- * usage reset, or one whose reset has passed, expands it. A reading's reset time doesn't need to match
- * the stored one, since each source reports a slightly different time. An entry stored before items
- * could collapse until the weekly reset names no limit, and waits on the 5-hour limit.
- * @param {{ resetsAt: number, window?: CollapseWindow } | null | undefined} entry - When the item was collapsed until, in epoch milliseconds, and which limit it waits on, or nothing when it isn't collapsed.
- * @param {Partial<import('./model.js').Limits>} limits - The tool's latest readings.
- * @param {Date} now - The current time.
- * @returns {boolean} True while the item stays collapsed.
- */
-function isStillCollapsed(entry, limits, now) {
-  if (!entry || !(now.getTime() < entry.resetsAt)) return false
-
-  /** The latest reading of the limit the item waits on. */
-  const reading = limits[entry.window ?? 'fiveHour'] ?? null
-
-  if (!reading) return true
-
-  return !isLimitStale(reading, now) && percentUsed(reading) >= 100
-}
-
-export { canCollapse, collapseTarget, collapseWindows, isStillCollapsed }
+export { collapseTarget }

@@ -28,10 +28,9 @@ const refreshIntervalMs = 3000
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
  * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
- * @param {(toolId: string, usage: import('./usage/model.js').ToolUsage | null, now: Date) => Promise<import('./host/collapsed-items.js').CollapsedState | null> | import('./host/collapsed-items.js').CollapsedState | null} [options.collapsedState] - Until when a tool's item is collapsed to its logo, and which limit it waits on, or null while it isn't.
  * @returns {RefreshLoop} The loop.
  */
-function startRefreshLoop({ tools, items, readSettings, readFolders, log, collapsedState = () => null }) {
+function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
   /** The last failure message of each tool, by tool id. */
   const lastErrors = new Map()
 
@@ -63,13 +62,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, collap
       /** The tool's usage. */
       const usage = await tool.read(settings, folders, now, { full })
 
-      /** The current visibility choice. */
-      const collapsed = await collapsedState(tool.id, usage, now)
-
       // A read that finishes after the loop was disposed draws nothing, since the item is gone.
       if (isDisposed) return
 
-      item.render(usage, settings, now, { collapsed })
+      item.render(usage, settings, now)
       lastErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */

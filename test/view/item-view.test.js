@@ -101,12 +101,12 @@ test('starts with the tool logo, inside a spinner while working, and counts a qu
   assert.equal(viewFor(null, 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
 })
 
-test('collapses to the idle logo with no warning color until the limit resets, and names the limit and day', () => {
+test('compacts full limits to an idle logo and a reset label using the configured clock', () => {
   /** When the 5-hour window resets. */
   const resetsAt = new Date(2026, 10, 22, 14, 30)
 
-  /** When the weekly window resets, two days later. */
-  const weeklyResetsAt = new Date(2026, 10, 24, 15, 0)
+  /** When the weekly window resets, tomorrow. */
+  const weeklyResetsAt = new Date(2026, 10, 23, 8, 10)
 
   /** The collapsed view of a working session at its limit. */
   const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
@@ -115,7 +115,7 @@ test('collapses to the idle logo with no warning color until the limit resets, a
     limitsUpdatedAt: now,
     plan: null,
     access: null,
-  }, thresholds, now, { collapsed: { until: resetsAt, window: 'fiveHour' } })
+  }, thresholds, now)
 
   /** The collapsed view of an item waiting on its weekly limit. */
   const weekly = buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, {
@@ -124,14 +124,15 @@ test('collapses to the idle logo with no warning color until the limit resets, a
     limitsUpdatedAt: now,
     plan: null,
     access: null,
-  }, thresholds, now, { collapsed: { until: weeklyResetsAt, window: 'sevenDay' } })
+  }, { ...thresholds, timeFormat: '24h' }, now)
 
-  assert.equal(view.text, '$(statumo-claude)')
+  assert.equal(view.text, '$(statumo-claude) 2:30 PM')
   assert.equal(view.isWorking, false)
-  assert.equal(view.level, null)
-  assert.equal(view.label, 'Claude Code usage hidden until its 5-hour limit resets today at 2:30 PM')
-  assert.match(view.tooltip, /Show again/)
-  assert.equal(weekly.label, 'Codex usage hidden until its weekly limit resets Nov 24 at 3:00 PM')
+  assert.equal(view.level, 'error')
+  assert.equal(view.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
+  assert.match(view.tooltip, /codicon-refresh/)
+  assert.doesNotMatch(view.tooltip, /Hide until reset|Show again/)
+  assert.equal(weekly.text, 'Codex Nov 23, 08:10')
 })
 
 test('shows an empty context ring once the chat has gone longer than the idle cut-off without activity', () => {
