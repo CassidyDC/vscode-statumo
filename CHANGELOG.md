@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Read and run Claude Code with the same profile. When `statumo.claude.configDirectory` names `~/.claude` while VS Code inherits a `CLAUDE_CONFIG_DIR` that points elsewhere, Statumo now runs Claude Code without that variable, instead of fetching usage and installing the Usage mod in the other profile. An inherited `CLAUDE_CONFIG_DIR` that names `~/.claude` now reads the account from the folder's own `.claude.json`, where Claude Code keeps it then.
 - Show the Codex limits logged most recently, by the time each reading was logged, instead of the first reading in the most recently modified log, which could be older.
 - Show Codex's fullest limit at 100% once Codex stops a turn at a usage limit, instead of the last reading it logged, such as 98%.
+- Show Claude's 5-hour or weekly limit at 100%, and compact the item, once Claude Code stops a turn at that limit, instead of the last reading, such as 99%. Statumo finds the stop at the end of the followed session's transcript or the newest session's, and keeps the limit full until a later turn reports limits or the limit resets.
 
 ## [0.1.0] - 2026-11-23
 

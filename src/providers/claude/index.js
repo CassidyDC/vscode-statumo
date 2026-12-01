@@ -1,6 +1,6 @@
 /**
  * Claude Code usage reader.
- * @file Combine the Usage mod's session and limits files with the session's transcript title, the signed-in account, and Claude Code's cached usage.
+ * @file Combine the Usage mod's session and limits files with the session's transcript title and usage-limit stops, the signed-in account, and Claude Code's cached usage.
  */
 
 import os from 'node:os'
@@ -10,7 +10,7 @@ import { hasLimits } from '../../usage/model.js'
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
 import { createSessionReader, pruneClaudeSessions } from './sessions.js'
-import { createTitleReader } from './title.js'
+import { createTranscriptReader } from './transcript.js'
 
 /**
  * The limits a Claude Code item shows, and when each source was read.
@@ -45,6 +45,55 @@ function pickLimits(modLimits, cached) {
 }
 
 /**
+ * How long each limit's window lasts, in milliseconds.
+ * @type {Record<'fiveHour' | 'sevenDay', number>}
+ */
+const windowLengthsMs = { fiveHour: 5 * 3_600_000, sevenDay: 7 * 86_400_000 }
+
+/**
+ * The limits a usage-limit stop can mark as reached.
+ * @type {ReadonlyArray<'fiveHour' | 'sevenDay'>}
+ */
+const hitWindows = Object.freeze(['fiveHour', 'sevenDay'])
+
+/**
+ * Show each limit Claude Code stopped a turn at as fully used, since the turn that reached it never
+ * reports a reading and the last one can be 99% or less. A stop counts until a later turn reports
+ * limits, which shows usage is available again, or until its window resets. A reading whose reset
+ * is more than a window after the stop belongs to a later window and is left as it is.
+ * @param {PickedLimits} picked - The limits to show.
+ * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
+ * @param {Array<import('./transcript.js').Transcript | null>} transcripts - The transcripts read, with their latest stop at each limit.
+ * @returns {PickedLimits} The limits with each reached one at 100%.
+ */
+function markLimitHits(picked, modLimits, transcripts) {
+  /** The limits so far, and when they were read. */
+  let { limits, limitsUpdatedAt } = picked
+
+  for (const window of hitWindows) {
+    /** The latest stop at the limit across the transcripts. */
+    const at = transcripts.reduce((latest, transcript) => {
+      /** The transcript's stop at the limit. */
+      const hit = transcript?.limitHits[window] ?? null
+      return hit && (!latest || hit > latest) ? hit : latest
+    }, null)
+
+    if (!at || (modLimits && modLimits.updatedAt >= at)) continue
+
+    /** The limit's reading, and how long after the stop it resets. */
+    const reading = limits[window]
+    const untilReset = reading?.resetsAt ? reading.resetsAt.getTime() - at.getTime() : Number.NaN
+
+    if (!(untilReset > 0 && untilReset <= windowLengthsMs[window])) continue
+
+    limits = { ...limits, [window]: { ...reading, percentUsed: Math.max(100, reading.percentUsed) } }
+    limitsUpdatedAt = limitsUpdatedAt && limitsUpdatedAt > at ? limitsUpdatedAt : at
+  }
+
+  return { ...picked, limits, limitsUpdatedAt }
+}
+
+/**
  * Find when Claude Code was last used: the newer of the newest session file and the mod's limits file.
  * @param {import('./sessions.js').ClaudeSession[]} sessions - Every session, newest first.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
@@ -70,10 +119,10 @@ function lastActiveAt(sessions, modLimits) {
  * @returns {(options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
 function createClaudeReader() {
-  /** The session, limits, title, and account readers. */
+  /** The session, limits, transcript, and account readers. */
   const readSessions = createSessionReader()
   const readLimits = createLimitsReader()
-  const readTitle = createTitleReader()
+  const readTranscripts = createTranscriptReader()
   const readAccount = createAccountReader()
 
   /**
@@ -97,10 +146,19 @@ function createClaudeReader() {
 
     if (!sessions.length && !modLimits && !account.usage) return null
 
-    /** The newest session in the workspace, its title, and the limits to show. */
+    /** The newest session in the workspace. */
     const session = sessions.find(candidate => isInWorkspace(candidate.cwd, folders)) ?? null
-    const title = await readTitle(session?.transcriptPath ?? null)
-    const picked = pickLimits(modLimits, account.usage)
+
+    /**
+     * The transcripts to read: the workspace session's, for its title, and the newest session's,
+     * since a usage-limit stop in any session blocks them all.
+     */
+    const transcriptPaths = [...new Set([session?.transcriptPath, sessions[0]?.transcriptPath].filter(Boolean))]
+
+    /** What each transcript shows, the workspace session's title, and the limits to show. */
+    const transcripts = await readTranscripts(transcriptPaths)
+    const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null
+    const picked = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
 
     return {
       session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, updatedAt: session.updatedAt },

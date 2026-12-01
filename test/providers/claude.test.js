@@ -212,6 +212,90 @@ test('Claude: titles the session from its transcript, preferring the latest cust
   assert.equal(await readTitle(), 'Renamed')
 })
 
+/**
+ * Build the transcript row Claude Code writes when it stops a turn at a usage limit.
+ * @param {string} text - The message Claude Code shows.
+ * @param {string} timestamp - When the turn stopped, as an ISO string.
+ * @returns {string} The row as a line.
+ */
+function limitRow(text, timestamp) {
+  return row({
+    type: 'assistant',
+    timestamp,
+    error: 'rate_limit',
+    apiError: 'usage_limit_reached',
+    isApiErrorMessage: true,
+    message: { role: 'assistant', content: [{ type: 'text', text }] },
+  })
+}
+
+test('Claude: shows a limit Claude Code stopped a turn at as fully used until a later turn reports limits', async () => {
+  /** The config folder, the transcripts of a workspace session and of a newer session elsewhere, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-limit-hit')
+  const workspaceTranscript = path.join(configDirectory, 'projects', '-work-project', 'workspace.jsonl')
+  const otherTranscript = path.join(configDirectory, 'projects', '-elsewhere', 'other.jsonl')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage for the workspace.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  await writeSession(configDirectory, 'workspace', { cwd: '/work/project', transcriptPath: workspaceTranscript }, new Date('2026-11-22T09:00:00.000Z'))
+  await writeSession(configDirectory, 'other', { cwd: '/elsewhere', transcriptPath: otherTranscript }, new Date('2026-11-22T10:00:00.000Z'))
+  await writeFile(workspaceTranscript, row({ type: 'ai-title', aiTitle: 'Workspace chat' }))
+
+  await writeLimits(configDirectory, [
+    { kind: 'five_hour', percentUsed: 99, resetsAt: '2026-11-22T12:00:00.000Z' },
+    { kind: 'seven_day', percentUsed: 60, resetsAt: '2026-11-24T02:00:00.000Z' },
+  ], new Date('2026-11-22T09:30:00.000Z'))
+
+  await writeFile(otherTranscript, limitRow('You\'ve hit your Fable limit · resets Nov 24 at 9am', '2026-11-22T09:40:00.000Z'))
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 99)
+
+  await fs.appendFile(otherTranscript, limitRow('You\'ve hit your 5-hour limit · resets 7pm (Asia/Bangkok)', '2026-11-22T09:45:00.000Z'))
+
+  /** A reading after the newer session stopped at the 5-hour limit. */
+  const hit = await read()
+
+  assert.equal(hit.session.title, 'Workspace chat')
+  assert.deepEqual(hit.limits.fiveHour, { percentUsed: 100, resetsAt: new Date('2026-11-22T12:00:00.000Z') })
+  assert.equal(hit.limits.sevenDay.percentUsed, 60)
+  assert.equal(hit.limitsUpdatedAt.toISOString(), '2026-11-22T09:45:00.000Z')
+
+  await writeUsageCache(configDirectory, {
+    fetchedAt: '2026-11-22T09:50:00.000Z',
+    utilization: {
+      five_hour: { utilization: 99, resets_at: '2026-11-22T12:00:00.117683+00:00' },
+      seven_day: { utilization: 61, resets_at: '2026-11-24T02:00:00.117702+00:00' },
+    },
+  })
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 100, 'a usage fetch after the stop still shows the limit reached')
+
+  await fs.appendFile(workspaceTranscript, limitRow('You\'ve hit your weekly limit · resets Nov 24 at 9am', '2026-11-22T09:55:00.000Z'))
+
+  /** A reading after the workspace session stopped at the weekly limit. */
+  const weekly = await read()
+
+  assert.equal(weekly.limits.fiveHour.percentUsed, 100)
+  assert.equal(weekly.limits.sevenDay.percentUsed, 100)
+  assert.equal(weekly.limitsUpdatedAt.toISOString(), '2026-11-22T09:55:00.000Z')
+
+  await writeLimits(configDirectory, [
+    { kind: 'five_hour', percentUsed: 2, resetsAt: '2026-11-22T15:00:00.000Z' },
+    { kind: 'seven_day', percentUsed: 62, resetsAt: '2026-11-24T02:00:00.000Z' },
+  ], new Date('2026-11-22T10:05:00.000Z'))
+
+  /** A reading after a later turn reported limits. */
+  const later = await read()
+
+  assert.equal(later.limits.fiveHour.percentUsed, 2)
+  assert.equal(later.limits.sevenDay.percentUsed, 62, 'a later turn\'s limits replace the stops')
+})
+
 test('Claude: names the plan and access from the signed-in account in the global config file', async () => {
   /** The config folder, its global config file, and the reader under test. */
   const configDirectory = path.join(root, 'claude-plan')
