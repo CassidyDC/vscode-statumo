@@ -60,7 +60,7 @@ function toolMark(tool, activity) {
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
  * @property {string} text - The item's text: the tool's logo, inside a spinner while a session works, or else its name, then context and each window.
- * @property {boolean} isCompact - Whether to show just the provider and reset, in the error colors.
+ * @property {boolean} isCompact - Whether to show just the provider and reset with an error foreground.
  * @property {boolean} isWorking - Whether the session is working, so the spinner turns.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
@@ -70,7 +70,7 @@ function toolMark(tool, activity) {
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
  * and its tooltip has the full breakdown. A full 5-hour or weekly limit compacts the item to its logo
- * and reset time, in the error colors.
+ * and reset time, with an error foreground.
  * @param {{ id?: string, label: string, name: string, icons?: { idle: string, working: string } }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
