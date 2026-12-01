@@ -44,7 +44,7 @@ function getActivity(session, now) {
 /**
  * The part that starts a tool's item: its logo when it has one, inside a spinner while a session works, or else its name.
  *
- * The working logo takes no width, so it draws inside VS Code's `loading` icon after it, which VS Code
+ * The working logo takes no width, so VS Code's `loading` icon after it draws over it, which VS Code
  * spins itself with `~spin`. VS Code spins only a few of its own icons, so the logo can't spin, and
  * animating the item's text instead redraws an open hover each time, which makes the hover flicker.
  * @param {{ label: string, icons?: { idle: string, working: string } }} tool - The tool's short name and logo icons.

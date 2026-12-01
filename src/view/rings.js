@@ -77,21 +77,21 @@ function symbolIconId(kind) {
 }
 
 /**
- * The icon ids of the Claude logo that starts the Claude Code item: full size while idle, and smaller
- * while working, taking no width so it sits inside the spinner after it.
+ * The icon ids of the Claude logo that starts the Claude Code item: one while idle, and one the same size
+ * while working that takes no width, so the spinner after it draws over it.
  * @type {{ idle: string, working: string }}
  */
 const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
 
 /**
- * The icon ids of the Codex logo that starts the Codex item: full size while idle, and smaller while
- * working, taking no width so it sits inside the spinner after it.
+ * The icon ids of the Codex logo that starts the Codex item: one while idle, and one the same size
+ * while working that takes no width, so the spinner after it draws over it.
  * @type {{ idle: string, working: string }}
  */
 const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex-working' }
 
 /**
- * VS Code's own icon that a working logo sits inside. VS Code spins only a few of its own icons with
+ * VS Code's own icon that draws over a working logo. VS Code spins only a few of its own icons with
  * `~spin`, such as this one, and none an extension contributes.
  * @type {string}
  */
