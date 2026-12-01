@@ -1,6 +1,6 @@
 /**
  * Status bar item tests.
- * @file Check that a status bar item assigns only what changed, animates only while shown and working, and compacts with an error foreground and expands when the limit clears, with a fake VS Code API.
+ * @file Check that a status bar item assigns only what changed, animates only while shown and working, and compacts in the error colors and expands when the limit clears, with a fake VS Code API.
  */
 
 import assert from 'node:assert/strict'
@@ -85,7 +85,7 @@ test('animates only while it is shown and its session is working', () => {
   assert.equal(item.isAnimating(), false)
 })
 
-test('compacts with an error foreground and expands when the limit clears', () => {
+test('compacts in the error colors and expands when the limit clears', () => {
   /** The item under test, and the fake VS Code item behind it. */
   const item = createStatusItem(tool)
   const [fake] = statusBarItems
@@ -96,9 +96,9 @@ test('compacts with an error foreground and expands when the limit clears', () =
 
   item.render(usageFor('working', 100), settings, now)
 
-  assert.equal(fake.text, '$(statumo-claude) 2:30 PM')
-  assert.equal(fake.backgroundColor, undefined)
-  assert.equal(fake.color.id, 'errorForeground')
+  assert.equal(fake.text, '$(statumo-claude) Resets 2:30 PM')
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+  assert.equal(fake.color.id, 'statusBarItem.errorForeground')
   assert.equal(fake.accessibilityInformation.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
   assert.equal(item.isAnimating(), false)
 

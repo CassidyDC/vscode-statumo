@@ -126,13 +126,13 @@ test('compacts full limits to an idle logo and a reset label using the configure
     access: null,
   }, { ...thresholds, timeFormat: '24h' }, now)
 
-  assert.equal(view.text, '$(statumo-claude) 2:30 PM')
+  assert.equal(view.text, '$(statumo-claude) Resets 2:30 PM')
   assert.equal(view.isWorking, false)
   assert.equal(view.level, 'error')
   assert.equal(view.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
   assert.match(view.tooltip, /codicon-refresh/)
   assert.doesNotMatch(view.tooltip, /Hide until reset|Show again/)
-  assert.equal(weekly.text, 'Codex Nov 23, 08:10')
+  assert.equal(weekly.text, 'Codex Resets Nov 23, 08:10')
 })
 
 test('shows an empty context ring once the chat has gone longer than the idle cut-off without activity', () => {

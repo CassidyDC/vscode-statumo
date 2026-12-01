@@ -105,9 +105,9 @@ function createStatusItem(tool) {
 
     if (view.tooltip !== last.view?.tooltip) item.tooltip = toTooltip(view.tooltip)
 
-    if (!last.view || view.level !== last.view.level || view.isCompact !== last.view.isCompact) {
-      item.backgroundColor = view.level && !view.isCompact ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
-      item.color = view.isCompact ? new vscode.ThemeColor('errorForeground') : view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
+    if (!last.view || view.level !== last.view.level) {
+      item.backgroundColor = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
+      item.color = view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
     }
 
     if (view.label !== last.view?.label) item.accessibilityInformation = { label: view.label }
