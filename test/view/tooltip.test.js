@@ -95,6 +95,11 @@ test('shows when the Fable limit was read only when it differs from the other li
 
   assert.equal(footerDetail(buildTooltip('Claude Code', together, thresholds, now), 'Fable Read'), undefined)
   assert.equal(footerDetail(buildTooltip('Claude Code', apart, thresholds, now), 'Fable Read'), '2h ago')
+
+  /** The tooltip with the Fable limit read apart. */
+  const tooltip = buildTooltip('Claude Code', apart, thresholds, now)
+
+  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Fable Read'))
 })
 
 test('lays out each tooltip section as one table of label and note, heading-sized amount, then bar', () => {
@@ -144,6 +149,7 @@ test('shows the chat activity and when the limits were read in their own rows', 
 
   assert.equal(footerDetail(tooltip, 'Chat Activity'), '2m ago')
   assert.equal(footerDetail(tooltip, 'Limits Read'), '3h 15m ago')
+  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Limits Read'))
 })
 
 test('leaves out when the limits were read when it shows the same age as the chat activity', () => {

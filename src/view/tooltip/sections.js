@@ -105,7 +105,7 @@ function planLabel({ plan, access = null }) {
 
 /**
  * Build the tooltip's footer: a table of the session's chat title, the session's folder, the plan,
- * when the limits were read, and the chat's last activity, each labelled on the left. The limits'
+ * the chat's last activity, and when the limits were read, each labelled on the left. The limits'
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
  * other limits.
@@ -130,13 +130,13 @@ function footerSection(usage, now) {
 
   if (plan) rows.push(footerRow('Plan', plan))
 
+  if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
+
   if (limitsAge && limitsAge !== activityAge) rows.push(footerRow('Limits Read', limitsAge))
 
   if (usage.limits.sevenDayFable && usage.fableUpdatedAt && usage.fableUpdatedAt.getTime() !== usage.limitsUpdatedAt?.getTime()) {
     rows.push(footerRow('Fable Read', formatAge(usage.fableUpdatedAt, now)))
   }
-
-  if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
 
   return `<table>${gapRow(3)}${rows.join('')}<tr><td colspan="3">${dim('Provided by Statumo')}</td></tr>${gapRow(3, footerEndGap)}</table>`
 }
