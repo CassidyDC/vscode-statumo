@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fetch Claude usage resets when the window first gets focus, even with a fresh usage cache.
 - Keep status bar usage up to date in inactive windows. Windows in the same VS Code profile share Codex live usage for the same Codex home.
 
 - Keep following a resumed Codex session whose log is filed under a day more than 30 days ago, instead of dropping it.

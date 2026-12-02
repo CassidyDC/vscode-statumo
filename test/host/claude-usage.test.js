@@ -33,10 +33,10 @@ const logPath = path.join(root, 'runs.jsonl')
 const settings = { claudeUsageRefreshMinutes: 15, claudeProfile: { configDirectory: path.join(root, 'profile'), usesConfigDirVariable: true } }
 
 /**
- * What the Claude reader saw: Claude Code used, with no usage cache yet, so a fetch is due.
+ * What the Claude reader sees after reloading with a fresh cache and Claude Code idle.
  * @type {import('../../src/providers/claude/usage-fetch.js').CacheState}
  */
-const dueState = { cachedAt: null, activeAt: new Date(), access: 'subscription' }
+const idleState = { cachedAt: new Date(), activeAt: null, access: 'subscription' }
 
 beforeEach(() => {
   reset()
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 after(() => fs.rm(root, { recursive: true, force: true }))
 
-test('fetches nothing while the window doesn\'t have focus, and fetches once it does', async () => {
+test('fetches initial resets on focus even with a fresh cache and no Claude activity', async () => {
   /** The fake extension's folder. */
   const extensionPath = await writeFakeExtension(root, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath }))
 
@@ -67,13 +67,13 @@ test('fetches nothing while the window doesn\'t have focus, and fetches once it 
   })
 
   window.state.focused = false
-  usage.readResets(dueState, settings, new Date())
+  usage.readResets(idleState, settings, new Date(), 'account-a')
   await delay(200)
 
   assert.deepEqual(await readFakeLog(logPath), [])
 
   window.state.focused = true
-  usage.readResets(dueState, settings, new Date())
+  usage.readResets(idleState, settings, new Date(), 'account-a')
   await fetched
 
   /** The runs the fetch made. */

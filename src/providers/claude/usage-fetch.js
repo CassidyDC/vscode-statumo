@@ -1,6 +1,6 @@
 /**
  * Claude Code usage fetches.
- * @file Decide when to have Claude Code fetch the account's usage again, so its usage cache, the only source of the Fable limit, stays current.
+ * @file Schedule Claude's initial reset read and refresh its usage cache when due.
  */
 
 /**
@@ -28,14 +28,17 @@ function fetchIntervalMs(minutes) {
 }
 
 /**
- * Whether the usage cache is old enough, and Claude Code was used since it was fetched, to fetch it again.
+ * Whether the account needs its first reset read or has a stale usage cache and new activity.
  * @param {CacheState} state - What the reader saw.
  * @param {Date} now - The current time.
  * @param {number} intervalMs - The time between fetches.
+ * @param {boolean} [needsInitialRead] - Whether a known subscription still needs its initial reset read.
  * @returns {boolean} True when a fetch is due.
  */
-function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs) {
-  if (intervalMs <= 0 || access === 'api' || !activeAt) return false
+function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs, needsInitialRead = false) {
+  if (intervalMs <= 0 || access === 'api') return false
+  if (needsInitialRead) return true
+  if (!activeAt) return false
   if (!cachedAt) return true
   return activeAt > cachedAt && now.getTime() - cachedAt.getTime() >= intervalMs
 }
@@ -43,7 +46,7 @@ function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs) {
 /**
  * A fetcher of Claude Code's usage, which runs one fetch at a time.
  * @typedef {object} UsageFetcher
- * @property {(state: CacheState, now: Date, intervalMs: number) => void} fetchIfDue - Starts a fetch when one is due and none ran within the interval.
+ * @property {(state: CacheState, now: Date, intervalMs: number, needsInitialRead?: boolean) => void} fetchIfDue - Starts a fetch when one is due and none ran within the interval.
  * @property {() => Promise<void>} fetchNow - Fetches now, or joins the fetch already running; rejects when it fails.
  */
 
@@ -96,10 +99,11 @@ function createUsageFetcher({ fetch, onFetched, warn }) {
      * @param {CacheState} state - What the reader saw.
      * @param {Date} now - The current time.
      * @param {number} intervalMs - The time between fetches.
+     * @param {boolean} [needsInitialRead] - Whether the account still needs its initial reset read.
      * @returns {void}
      */
-    fetchIfDue: (state, now, intervalMs) => {
-      if (running || now.getTime() - lastStartedAt < intervalMs || !isFetchDue(state, now, intervalMs)) return
+    fetchIfDue: (state, now, intervalMs, needsInitialRead = false) => {
+      if (running || now.getTime() - lastStartedAt < intervalMs || !isFetchDue(state, now, intervalMs, needsInitialRead)) return
 
       start(now).catch(() => {})
     },

@@ -22,7 +22,7 @@ function createClaudeUsage({ onChange, log }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
 
-  /** The latest reset grants and the profile and account they belong to. */
+  /** The latest reset read, including when the account's inventory was unavailable. */
   let resetInventory = null
 
   /** The fetcher, which runs one fetch at a time. */
@@ -49,7 +49,7 @@ function createClaudeUsage({ onChange, log }) {
       const grants = account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located) : null
       const current = await readAccount(configDirectory, usesConfigDirVariable)
 
-      resetInventory = grants && account.accountUuid === current.accountUuid
+      resetInventory = account.accountUuid && account.accountUuid === current.accountUuid && current.access === 'subscription'
         ? { grants, configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid }
         : null
     },
@@ -73,15 +73,19 @@ function createClaudeUsage({ onChange, log }) {
      * @returns {import('../providers/claude/resets.js').ClaudeResets | null} The current account's reset summary.
      */
     readResets: (state, settings, now, accountUuid = null) => {
-      if (vscode.window.state.focused) fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes))
-
       /** The config file identifying the selected profile. */
       const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
+      const configFile = globalConfigPath(configDirectory, usesConfigDirVariable)
 
-      if (!resetInventory || state.access !== 'subscription' || resetInventory.accountUuid !== accountUuid ||
-        resetInventory.configFile !== globalConfigPath(configDirectory, usesConfigDirVariable)) return null
+      /** Whether this subscription has already had a reset read in this window. */
+      const subscription = Boolean(accountUuid && state.access === 'subscription')
+      const hasRead = subscription && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
 
-      return summarizeResetGrants(resetInventory.grants, now)
+      if (vscode.window.state.focused) {
+        fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead)
+      }
+
+      return hasRead && resetInventory.grants ? summarizeResetGrants(resetInventory.grants, now) : null
     },
 
     /**
