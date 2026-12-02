@@ -112,4 +112,4 @@ function truncatePath(value, maxLength = 40) {
   return `…${value.slice(-(maxLength - 1))}`
 }
 
-export { expandHome, isInWorkspace, resolveFolder, tildify, truncatePath }
+export { isInWorkspace, resolveFolder, tildify, truncatePath }

@@ -12,10 +12,10 @@ import { claudeIconIds, codexIconIds } from '../view/rings.js'
  * @typedef {object} Tool
  * @property {'claude' | 'codex'} id - The tool's settings key.
  * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
- * @property {{ idle: string, working: string[] }} [icons] - The tool's logo icons, which start its item in place of its name: still while idle, and a frame each of its animation while working.
+ * @property {{ idle: string, working: string }} [icons] - The tool's logo icons, which start its item in place of its name: one while idle, and one the same size that VS Code's spinner draws over while working.
  * @property {string} name - The tool's full name.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
- * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage.
+ * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
  */
 
 /**
@@ -36,11 +36,11 @@ const priorityStep = 0.00001
 /**
  * Create the tools Statumo shows, left to right, each with its own reader and caches.
  * @param {object} [options] - Where outside readings come from.
- * @param {() => import('./codex/live.js').LiveStatus | null} [options.getCodexLive] - Gives the Codex app server's latest status.
+ * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
  * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date) => void} [options.onClaudeCache] - Told how old Claude Code's usage cache is after each Claude read.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {}) {
+function createTools({ getCodexLive = async () => null, onClaudeCache = () => {} } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -61,7 +61,7 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
       read: (settings, folders, now) => readClaudeUsage({
-        configDirectory: settings.claudeDirectory,
+        ...settings.claudeProfile,
         folders,
 
         /**
@@ -84,9 +84,11 @@ function createTools({ getCodexLive = () => null, onClaudeCache = () => {} } = {
        * @param {import('../settings.js').Settings} settings - The current settings.
        * @param {readonly string[]} folders - The workspace folders' paths.
        * @param {Date} now - The current time.
+       * @param {object} [options] - How thoroughly to read.
+       * @param {boolean} [options.full] - Whether to stat every recent log.
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
-      read: (settings, folders, now) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: getCodexLive() }),
+      read: async (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: await getCodexLive(settings.codexDirectory), full }),
     },
   ]
 }

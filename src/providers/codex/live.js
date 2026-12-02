@@ -129,61 +129,113 @@ async function consumeReset(request, creditId) {
 }
 
 /**
- * Keep the latest live status, reading it again every few minutes while it's wanted.
+ * Where the app server's requests go: a sender, and the Codex home folder it reads from.
+ * @typedef {object} LiveTarget
+ * @property {AppServerRequest} request - Sends a request to the app server.
+ * @property {string} home - The Codex home folder, which names the account the status belongs to.
+ */
+
+/**
+ * Keep the latest live status for display, reading it again every few minutes while it's wanted.
+ *
+ * The status belongs to the Codex home folder it was read from, and is dropped when the folder changes.
+ * A read without the reset details keeps the last ones on display while the folder and the count are unchanged.
+ * The kept details are for display only: using a reset reads its own status first.
  * @param {object} options - How to read, and what to tell.
- * @param {() => AppServerRequest | null} options.getRequest - Gives the current request sender, or null while Codex is off.
+ * @param {() => LiveTarget | null} options.getTarget - Gives the current target, or null while Codex is off.
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
- * @param {() => void} options.onChange - Called after each read that succeeds.
+ * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that succeeds.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
- * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, dispose: () => void }} The poller.
+ * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, dispose: () => void }} The poller.
  */
-function createLivePoller({ getRequest, isWanted, onChange, warn, intervalMs = 5 * 60_000 }) {
-  /** The latest status, the last failure message, and the read in flight. */
+function createLivePoller({ getTarget, isWanted, onChange, warn, intervalMs = 5 * 60_000 }) {
+  /** The status on display, the home folder it belongs to, the last failure message, and the read in flight. */
   let status = null
+  let statusHome = null
   let lastError = null
   let inFlight = null
 
   /**
-   * Read the status now, sharing a read already in flight.
-   * @returns {Promise<LiveStatus | null>} The latest status, or null when it can't be read.
+   * Drop the status on display when it belongs to another home folder.
+   * @param {string | null} home - The current home folder, or null while Codex is off.
+   * @returns {void}
+   */
+  function syncHome(home) {
+    if (home === statusHome) return
+
+    status = null
+    statusHome = home
+  }
+
+  /**
+   * Show a status read for a home folder, unless the folder has changed since.
+   * @param {LiveStatus} next - The status read.
+   * @param {string} home - The home folder it was read from.
+   * @returns {void}
+   */
+  function accept(next, home) {
+    if (getTarget()?.home !== home) return
+
+    syncHome(home)
+
+    /** The resets on display. */
+    const last = status?.resets ?? null
+
+    /** Whether the read left out the details, and the ones on display still describe the same resets. */
+    const keepsDetails = Boolean(next.resets && !next.resets.credits && next.resets.availableCount > 0 && last?.credits && last.availableCount === next.resets.availableCount)
+
+    status = keepsDetails ? { ...next, resets: { ...next.resets, credits: last.credits } } : next
+    lastError = null
+    onChange(status, home)
+  }
+
+  /**
+   * Log a failed read, once for each new message.
+   * @param {unknown} error - The failure.
+   * @returns {void}
+   */
+  function fail(error) {
+    /** The failure's message. */
+    const message = error instanceof Error ? error.message : String(error)
+    if (message !== lastError) warn(`Couldn't read Codex usage resets: ${message}`)
+    lastError = message
+  }
+
+  /**
+   * Read the status now, sharing a read already in flight for the same home folder.
+   * @returns {Promise<LiveStatus | null>} This read's status, or null when it fails or Codex is off.
    */
   function read() {
-    inFlight ??= (async () => {
-      /** The request sender, or null while Codex is off. */
-      const request = getRequest()
+    /** Where the read goes, or null while Codex is off. */
+    const target = getTarget()
 
-      if (!request) {
-        status = null
+    syncHome(target?.home ?? null)
+
+    if (!target) return Promise.resolve(null)
+
+    if (inFlight?.home === target.home) return inFlight.promise
+
+    /** The read. */
+    const promise = (async () => {
+      try {
+        /** The new status. */
+        const next = await readLiveStatus(target.request)
+
+        accept(next, target.home)
+
+        return next
+      } catch (error) {
+        fail(error)
         return null
       }
-
-      try {
-        /** The new status, and the last reset details read. */
-        const next = await readLiveStatus(request)
-        const lastCredits = status?.resets?.credits ?? null
-
-        // A read without the details keeps the last ones, while the account still has resets.
-        if (next.resets && !next.resets.credits && lastCredits && next.resets.availableCount > 0) {
-          next.resets = { ...next.resets, credits: lastCredits }
-        }
-
-        status = next
-        lastError = null
-        onChange()
-      } catch (error) {
-        /** The failure's message. */
-        const message = error instanceof Error ? error.message : String(error)
-        if (message !== lastError) warn(`Couldn't read Codex usage resets: ${message}`)
-        lastError = message
-      }
-
-      return status
     })().finally(() => {
-      inFlight = null
+      if (inFlight?.promise === promise) inFlight = null
     })
 
-    return inFlight
+    inFlight = { home: target.home, promise }
+
+    return promise
   }
 
   /** The timer that reads the status again. */
@@ -193,11 +245,13 @@ function createLivePoller({ getRequest, isWanted, onChange, warn, intervalMs = 5
 
   return {
     /**
-     * The latest status.
-     * @returns {LiveStatus | null} The status, or null before the first read.
+     * The status on display for the current home folder.
+     * @returns {LiveStatus | null} The status, or null before the first read, while Codex is off, or after the folder changed.
      */
-    latest: () => status,
+    latest: () => (statusHome !== null && getTarget()?.home === statusHome ? status : null),
     read,
+    accept,
+    fail,
 
     /**
      * Stop reading.
@@ -207,4 +261,4 @@ function createLivePoller({ getRequest, isWanted, onChange, warn, intervalMs = 5
   }
 }
 
-export { consumeReset, createLivePoller, readLiveStatus, toLiveLimits, toResetCredits }
+export { consumeReset, createLivePoller, readLiveStatus }

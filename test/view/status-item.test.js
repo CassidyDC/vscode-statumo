@@ -1,0 +1,115 @@
+/**
+ * Status bar item tests.
+ * @file Check that a status bar item assigns only what changed, animates only while shown and working, and compacts with an error foreground and expands when the limit clears, with a fake VS Code API.
+ */
+
+import assert from 'node:assert/strict'
+import { beforeEach, test } from 'node:test'
+import { createStatusItem } from '../../src/view/status-item.js'
+import { reset, statusBarItems } from '../support/fake-vscode.js'
+
+/**
+ * A fixed current time for every test.
+ * @type {Date}
+ */
+const now = new Date(2026, 10, 22, 10, 0)
+
+/**
+ * The Claude Code tool, with its logo.
+ * @type {object}
+ */
+const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', priority: 100, icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }
+
+/**
+ * Settings with the Claude Code item on.
+ * @type {object}
+ */
+const settings = { warningThreshold: 25, errorThreshold: 10, timeFormat: '12h', tools: { claude: { enabled: true, clickCommand: 'claude-vscode.focus' } } }
+
+/**
+ * Build Claude Code usage with a session.
+ * @param {'working' | 'idle'} activity - The session's activity.
+ * @param {number} [fiveHourUsed] - How much of the 5-hour limit is used.
+ * @returns {object} The usage.
+ */
+function usageFor(activity, fiveHourUsed = 30) {
+  return {
+    session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 200_000, percent: 1 }, activity, updatedAt: now },
+    limits: { fiveHour: { percentUsed: fiveHourUsed, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+  }
+}
+
+beforeEach(() => reset())
+
+test('assigns nothing when the same view is rendered again', () => {
+  /** The item under test, and the fake VS Code item behind it. */
+  const item = createStatusItem(tool)
+  const [fake] = statusBarItems
+
+  item.render(usageFor('idle'), settings, now)
+
+  /** What the first render assigned. */
+  const firstLog = fake.log.length
+
+  assert.deepEqual(fake.log.map(entry => entry[0]), ['name', 'command', 'text', 'tooltip', 'backgroundColor', 'color', 'accessibilityInformation', 'show'])
+
+  item.render(usageFor('idle'), settings, now)
+
+  assert.equal(fake.log.length, firstLog)
+
+  item.render(usageFor('idle', 95), settings, now)
+
+  assert.deepEqual(fake.log.slice(firstLog).map(entry => entry[0]), ['text', 'tooltip', 'backgroundColor', 'color', 'accessibilityInformation'])
+})
+
+test('animates only while it is shown and its session is working', () => {
+  /** The item under test. */
+  const item = createStatusItem(tool)
+
+  assert.equal(item.isAnimating(), false)
+
+  item.render(usageFor('working'), settings, now)
+
+  assert.equal(item.isAnimating(), true)
+  assert.match(statusBarItems[0].text, /^\$\(statumo-claude-working\)\$\(loading~spin\)/)
+
+  item.hide()
+
+  assert.equal(item.isAnimating(), false)
+
+  item.render(usageFor('idle'), settings, now)
+
+  assert.equal(item.isAnimating(), false)
+})
+
+test('compacts with an error foreground and expands when the limit clears', () => {
+  /** The item under test, and the fake VS Code item behind it. */
+  const item = createStatusItem(tool)
+  const [fake] = statusBarItems
+
+  item.render(usageFor('working', 95), settings, now)
+
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+
+  item.render(usageFor('working', 100), settings, now)
+
+  assert.equal(fake.text, '$(statumo-claude) Resets 2:30 PM')
+  assert.equal(fake.backgroundColor, undefined)
+  assert.equal(fake.color.id, 'errorForeground')
+  assert.equal(fake.accessibilityInformation.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
+  assert.equal(item.isAnimating(), false)
+
+  item.render(usageFor('working', 95), settings, now)
+
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+  assert.equal(fake.color.id, 'statusBarItem.errorForeground')
+  assert.equal(item.isAnimating(), true)
+
+  item.render(usageFor('idle', 100), settings, new Date(2026, 10, 22, 14, 30))
+
+  assert.match(fake.text, /statumo-5h-0/)
+  assert.equal(fake.color, undefined)
+})

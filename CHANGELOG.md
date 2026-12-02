@@ -8,23 +8,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: an arc turns around it during a turn, and it stands alone otherwise. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
-- Turn the Codex logo while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
-
-- Show Codex usage resets in the Codex hover, with a **Use reset** link and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm.
-- Read Codex's current limits from the Codex app server every few minutes, and show them when they're newer than the session logs' limits.
+- Stop showing a chat's context once it has gone 4 hours without activity, since neither tool marks a chat as closed: the item shows an empty context ring, a screen reader reads it as no recent chat, and the hover says when the last chat was used. The `statumo.contextIdleHours` setting sets how long, and `0` turns it off.
+- Show whether the Claude Code session the item follows is working or idle with the Claude logo that starts the item: during a turn the full-size logo dims to half strength under VS Code's spinning loading icon, which keeps its full color, and the logo stands alone otherwise. The spin is VS Code's own, so the item's hover stays open while a session works. The Usage mod 0.4.0 records each session's activity and rewrites a working session's file every minute, and Statumo counts a working session as idle once it goes 3 minutes without a write.
+- Dim the Codex logo to half strength under VS Code's spinning loading icon while the Codex session the item follows is working, from the start of a turn in its log until the turn's end, counting a session as idle after 10 minutes without a log write.
+- Show Codex usage resets in the Codex hover: which one expires next across from the section's heading, and how many are left with a **Use reset** link across from the count, and a **Statumo: Use a Codex Usage Reset** command that uses the one expiring soonest after you confirm. Statumo reads the resets again from the Codex app server before it asks, so the confirmation never names a reset from an earlier or failed read, or from another Codex home folder.
+- Read Codex's current limits from the Codex app server every few minutes, using the program the Codex extension ships for this platform, and show them when they're newer than the session logs' limits, or before Codex has written any session log.
 - Keep Claude's weekly Fable limit current by having Claude Code fetch the account's usage again every 15 minutes once it's been used since the last fetch, running `/usage` in the background without using tokens or leaving a session behind. The `statumo.claude.usageRefreshMinutes` setting sets how often, and `0` turns it off.
 - Add a refresh icon at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
+- Link the extension's page to its GitHub repository, issues, and README.
+- Show each provider’s icon and usage title in its hover, with a Statumo attribution in the footer.
 
 ### Changed
 
+- Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
+- Move the hover's **Chat Activity** row above the **Limits Read** and **Fable Read** rows, so it follows the chat, folder and plan it describes.
+- Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.
+- Title the Claude and Codex hovers **Claude Usage** and **ChatGPT Usage** to reflect their shared account limits.
+- Describe in the README's privacy section every program Statumo runs, when each runs without asking, which settings turn each off, and what Statumo keeps from the sign-in files it opens.
+- Check only the Codex logs likely to have changed on most refreshes: new logs, logs changed in the last hour, and this workspace's logs. Every recent log is checked every 2 minutes, when the window gets focus, and on **Statumo: Refresh Usage**.
+- Leave out Codex limits from session logs that haven't changed in more than a week, since every window they report has reset, and stop scanning those logs for them.
 - Start the Claude Code item with the Claude logo in place of the name Claude, and the Codex item with the Codex logo in place of the name Codex.
 - Mark the hover's **Usage Resets** section with a gift icon instead of a restart icon, which looked like a button.
 - Label the hover time of a limit whose reset has passed with `Last reset` instead of `Reset`, as in `Last reset today at 9:00 AM`.
+- Replace the extension icon's three gauges with a single gauge whose arc runs from green through amber to red, drawn on a transparent background, and keep its source as `images/logo.svg`.
 
 ### Fixed
 
+- Keep status bar usage up to date in inactive windows. Windows in the same VS Code profile share Codex live usage for the same Codex home.
+
+- Keep following a resumed Codex session whose log is filed under a day more than 30 days ago, instead of dropping it.
+- Find the workspace of a Codex session whose log Statumo first read before Codex wrote its first line, instead of never matching it to the workspace.
+- Read a Codex log again when it's rewritten at the same size, instead of keeping its earlier readings.
+- Read and run Claude Code with the same profile. When `statumo.claude.configDirectory` names `~/.claude` while VS Code inherits a `CLAUDE_CONFIG_DIR` that points elsewhere, Statumo now runs Claude Code without that variable, instead of fetching usage and installing the Usage mod in the other profile. An inherited `CLAUDE_CONFIG_DIR` that names `~/.claude` now reads the account from the folder's own `.claude.json`, where Claude Code keeps it then.
+- Show the Codex limits logged most recently, by the time each reading was logged, instead of the first reading in the most recently modified log, which could be older.
 - Show Codex's fullest limit at 100% once Codex stops a turn at a usage limit, instead of the last reading it logged, such as 98%.
+- Show Claude's 5-hour or weekly limit at 100%, and compact the item, once Claude Code stops a turn at that limit, instead of the last reading, such as 99%. Statumo finds the stop at the end of the followed session's transcript or the newest session's, and keeps the limit full until a later turn reports limits or the limit resets.
 
 ## [0.1.0] - 2026-11-23
 

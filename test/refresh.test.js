@@ -1,6 +1,6 @@
 /**
  * Refresh loop tests.
- * @file Check that overlapping refreshes fold into one more pass, failures are logged once, and the timer pauses without focus.
+ * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, and the timer keeps items current.
  */
 
 import assert from 'node:assert/strict'
@@ -10,13 +10,11 @@ import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
 /**
  * Build a loop over one fake tool whose reads wait until released.
  * @param {object} [options] - How the fake tool behaves.
- * @param {() => boolean} [options.isFocused] - Whether the window has focus.
- * @param {() => boolean} [options.isAnimating] - Whether the tool's item is animating its logo.
- * @param {() => Promise<object | null>} [options.read] - Reads the tool's usage.
- * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and counters of what it did.
+ * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
+ * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = {}) {
-  /** How many reads and renders ran, and the warnings logged. */
+function fakeLoop({ read } = {}) {
+  /** How many reads and renders ran, and which warnings were logged. */
   const reads = [0]
   const renders = [0]
   const warnings = []
@@ -28,11 +26,12 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
 
     /**
      * Count the read, then read.
+     * @param {...any} args - What the loop reads with.
      * @returns {Promise<object | null>} The usage.
      */
-    read: async () => {
+    read: async (...args) => {
       reads[0] += 1
-      return read ? read() : {}
+      return read ? read(...args) : {}
     },
   }
 
@@ -51,7 +50,6 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
      * @returns {void}
      */
     hide: () => {},
-    isAnimating,
   }
 
   /** The loop under test. */
@@ -70,7 +68,6 @@ function fakeLoop({ isFocused = () => true, isAnimating = () => false, read } = 
      * @returns {string[]} No paths.
      */
     readFolders: () => [],
-    isFocused,
     log: {
       /**
        * Record a warning.
@@ -101,17 +98,108 @@ test('folds refreshes asked for during a pass into one more pass', async () => {
     read: () => (reads[0] === 1 ? firstUsage : {}),
   })
 
-  /** The first pass. */
+  /** The first pass, and two asked for while it runs. */
   const first = loop.refresh()
+  const queued = [loop.refresh(), loop.refresh()]
 
-  await loop.refresh()
-  await loop.refresh()
   release({})
-  await first
+  await Promise.all([first, ...queued])
   loop.dispose()
 
   assert.equal(reads[0], 2)
   assert.equal(renders[0], 2)
+})
+
+test('resolves a refresh asked for during a pass only once its own pass has drawn', async () => {
+  /** Resolves the first read, and the first read's usage, which waits until then. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** A loop whose first read waits until released. */
+  const { loop, reads, renders } = fakeLoop({
+    /**
+     * Wait on the first read only.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: () => (reads[0] === 1 ? firstUsage : {}),
+  })
+
+  /** The renders seen once each refresh resolved. */
+  const seen = []
+
+  void loop.refresh().then(() => seen.push(renders[0]))
+  void loop.refresh().then(() => seen.push(renders[0]))
+  release({})
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(seen, [2, 2])
+})
+
+test('draws nothing after it is disposed, even for a read already running', async () => {
+  /** Resolves the first read, and the first read's usage, which waits until then. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** A loop whose first read waits until released. */
+  const { loop, reads, renders } = fakeLoop({
+    /**
+     * Wait on the first read only.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: () => (reads[0] === 1 ? firstUsage : {}),
+  })
+
+  /** The first pass, and one asked for while it runs. */
+  const first = loop.refresh()
+  const queued = loop.refresh()
+
+  loop.dispose()
+  release({})
+  await Promise.all([first, queued, loop.refresh()])
+
+  assert.equal(renders[0], 0)
+  assert.equal(reads[0], 1)
+})
+
+test('passes a full read to the tools, including to a pass queued while one runs', async () => {
+  /** Resolves the first read, the first read's usage, which waits until then, and whether each read was full. */
+  let release
+  const firstUsage = new Promise(resolve => {
+    release = resolve
+  })
+  const fulls = []
+
+  /** A loop whose first read waits until released. */
+  const { loop } = fakeLoop({
+    /**
+     * Record whether the read is full, waiting on the first read only.
+     * @param {object} settings - The current settings.
+     * @param {string[]} folders - The workspace folders.
+     * @param {Date} now - The current time.
+     * @param {{ full: boolean }} options - How thoroughly to read.
+     * @returns {Promise<object> | object} The usage.
+     */
+    read: (settings, folders, now, options) => {
+      fulls.push(options.full)
+      return fulls.length === 1 ? firstUsage : {}
+    },
+  })
+
+  /** A plain pass, and a full one asked for while it runs. */
+  const first = loop.refresh()
+  const queued = loop.refresh({ full: true })
+
+  release({})
+  await Promise.all([first, queued])
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(fulls, [false, true, false])
 })
 
 test('logs a repeated read failure once', async () => {
@@ -131,66 +219,21 @@ test('logs a repeated read failure once', async () => {
   assert.deepEqual(warnings, ["Couldn't read Claude Code usage: broken"])
 })
 
-test('skips timer passes while the window is unfocused', async t => {
+test('rereads and redraws on the timer without a focus event', async t => {
   t.after(() => mock.timers.reset())
   mock.timers.enable({ apis: ['setInterval'] })
 
-  /** Whether the window has focus. */
-  let isFocused = false
+  /** The running loop and its read and render counts. */
+  const { loop, reads, renders } = fakeLoop()
 
-  /** A loop that follows that focus. */
-  const { loop, reads } = fakeLoop({
-    /**
-     * Whether the window has focus.
-     * @returns {boolean} The focus the test sets.
-     */
-    isFocused: () => isFocused,
-  })
+  t.after(() => loop.dispose())
+  await loop.refresh()
 
   mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-
-  assert.equal(reads[0], 0)
-
-  isFocused = true
+  await new Promise(resolve => setImmediate(resolve))
   mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-  loop.dispose()
+  await new Promise(resolve => setImmediate(resolve))
 
-  assert.equal(reads[0], 1)
-})
-
-test('keeps timer passes going without focus while an item animates', async t => {
-  t.after(() => mock.timers.reset())
-  mock.timers.enable({ apis: ['setInterval'] })
-
-  /** Whether the item animates. */
-  let isAnimating = true
-
-  /** An unfocused loop whose item animates until the test stops it. */
-  const { loop, reads } = fakeLoop({
-    /**
-     * Whether the window has focus.
-     * @returns {boolean} Never.
-     */
-    isFocused: () => false,
-
-    /**
-     * Whether the item animates.
-     * @returns {boolean} What the test sets.
-     */
-    isAnimating: () => isAnimating,
-  })
-
-  mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-
-  assert.equal(reads[0], 1)
-
-  isAnimating = false
-  mock.timers.tick(refreshIntervalMs)
-  await Promise.resolve()
-  loop.dispose()
-
-  assert.equal(reads[0], 1)
+  assert.equal(reads[0], 3)
+  assert.equal(renders[0], 3)
 })

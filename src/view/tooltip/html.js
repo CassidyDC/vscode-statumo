@@ -141,16 +141,17 @@ function gapRow(columns, height = headingGap) {
 }
 
 /**
- * Build the tooltip's title: a second-level heading in a table, so it has the same inset as the sections'
- * tables, whose cells the hover sanitizer won't let lose their default padding and spacing. A link
- * sits at the right edge, across from the heading, when there is one.
+ * Build the tooltip's title: the tool's icon, then a second-level heading's text, in a table, so it
+ * has the same inset as the sections' tables, whose cells the hover sanitizer won't let lose their
+ * default padding and spacing. A link sits at the right edge, across from the heading, when there is one.
  * @param {string} text - The title, unescaped.
  * @param {string | null} [link] - The link, as HTML, or null for none.
+ * @param {string | null} [icon] - The tool icon id, or null for none.
  * @returns {string} The title's HTML.
  */
-function tooltipTitle(text, link = null) {
+function tooltipTitle(text, link = null, icon = null) {
   /** The heading's cell. */
-  const heading = `<td><h2>${escapeHtml(text)}</h2></td>`
+  const heading = `<td><h2>${icon ? `<span class="codicon codicon-${icon}"></span>\u00a0` : ''}${escapeHtml(text)}</h2></td>`
 
   if (!link) return `<table><tr>${heading}</tr></table>`
 
@@ -181,14 +182,15 @@ function dimNote(note) {
  * Build a link that runs a command when clicked. The hover only runs commands it's trusted to run.
  * @param {string} command - The command's id.
  * @param {string} text - The link's text, unescaped.
+ * @param {string | null} [title] - What the link does, unescaped, which shows when the pointer rests on it, or null for none.
  * @returns {string} The link's HTML.
  */
-function commandLink(command, text) {
-  return `<a href="command:${command}">${escapeHtml(text)}</a>`
+function commandLink(command, text, title = null) {
+  return `<a href="command:${command}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(text)}</a>`
 }
 
 /**
- * Build a link drawn as an icon that runs a command when clicked, with a title that names what it does on hover.
+ * Build an icon link that runs a command when clicked.
  * @param {string} command - The command's id.
  * @param {string} icon - The codicon id, such as `refresh`.
  * @param {string} title - What the link does, unescaped.
@@ -210,26 +212,28 @@ function countAmount(count, word) {
 
 /**
  * Build a section's table: an empty row that spaces it from the rule above, a bold label with an
- * optional dimmed note aligned to the right edge, then the content across the full width.
+ * optional dimmed note aligned to the right edge, then the content across the full width, or with an
+ * optional link aligned to the right edge across from it.
  *
- * A full-width table is the only way the hover sanitizer allows right alignment, so the note ends
- * where the bar ends. The content sits in the table too, so it has the same inset as the label and
+ * A full-width table is the only way the hover sanitizer allows right alignment, so the note and link
+ * end where the bar ends. The content sits in the table too, so it has the same inset as the label and
  * note, since the sanitizer won't let table cells lose their default padding and spacing.
  * @param {string} label - The section's label, as HTML.
  * @param {string | null} note - The note across from the label, as HTML, or null for none.
  * @param {string} content - The section's content, as HTML.
  * @param {number} contentGap - How many pixels tall the empty row above the content is, or 0 for none.
+ * @param {string | null} [contentLink] - A link across from the content, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
-function sectionTable(label, note, content, contentGap) {
+function sectionTable(label, note, content, contentGap, contentLink = null) {
   /** How many columns the table has, and the note's table cell. */
-  const columns = note ? 2 : 1
+  const columns = note || contentLink ? 2 : 1
   const noteCell = note ? `<td align="right">${note}</td>` : ''
 
   /** The row that holds the label and note, the empty row above the content, and the content's row. */
   const heading = `<tr><td><b>${label}</b></td>${noteCell}</tr>`
   const spacer = contentGap ? gapRow(columns, contentGap) : ''
-  const body = `<tr><td colspan="${columns}">${content}</td></tr>`
+  const body = contentLink ? `<tr><td>${content}</td><td align="right">${contentLink}</td></tr>` : `<tr><td colspan="${columns}">${content}</td></tr>`
   return `<table width="100%">${gapRow(columns)}${heading}${spacer}${body}</table>`
 }
 
@@ -246,14 +250,16 @@ function tooltipSection(label, note, value, bar) {
 }
 
 /**
- * Build one tooltip section with a command link across from its label in place of a note.
+ * Build one tooltip section that shows a count with an optional command link across from it: the label
+ * and an optional note, then the count, with the link aligned to the right edge in the hover's normal text.
  * @param {string} label - The section's label, as HTML.
- * @param {string | null} link - The link, as HTML, or null for none.
- * @param {string} content - The section's content, as HTML.
+ * @param {string | null} note - The note across from the label, unescaped, or null for none.
+ * @param {string} value - The section's count, as HTML.
+ * @param {string | null} link - The command link across from the count, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
-function actionSection(label, link, content) {
-  return sectionTable(label, link, content, 0)
+function countSection(label, note, value, link) {
+  return sectionTable(label, dimNote(note), value, 0, link)
 }
 
 /**
@@ -279,4 +285,4 @@ function footerRow(label, detail) {
   return `<tr><td>${dim(escapeHtml(label))}</td><td width="${footerColumnGap}"></td><td>${dim(escapeHtml(detail))}</td></tr>`
 }
 
-export { actionSection, amount, commandIconLink, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }
+export { amount, commandIconLink, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection, tooltipTitle }

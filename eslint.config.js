@@ -16,7 +16,7 @@ import variableJsdoc from './scripts/lint/variable-jsdoc.js'
 const statumo = { rules: { 'statement-spacing': statementSpacing, 'variable-jsdoc': variableJsdoc } }
 
 export default [
-  { ignores: ['node_modules/', '*.vsix'] },
+  { ignores: ['node_modules/', '*.vsix', '.vscode-test/'] },
   js.configs.recommended,
   {
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: globals.node },

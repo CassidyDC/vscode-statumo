@@ -1,0 +1,66 @@
+/**
+ * Settings tests.
+ * @file Check how Statumo reads its settings: the idle cut-off, the Codex home folder, and the Claude profile, with a fake VS Code API.
+ */
+
+import assert from 'node:assert/strict'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import { readSettings } from '../src/settings.js'
+import { reset, setConfiguration } from './support/fake-vscode.js'
+
+/**
+ * The inherited `CLAUDE_CONFIG_DIR`, restored after each test.
+ * @type {string | undefined}
+ */
+const inheritedConfigDir = process.env.CLAUDE_CONFIG_DIR
+
+/**
+ * The default Claude config folder.
+ * @type {string}
+ */
+const defaultClaudeFolder = path.join(os.homedir(), '.claude')
+
+beforeEach(() => reset())
+
+afterEach(() => {
+  if (inheritedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+  else process.env.CLAUDE_CONFIG_DIR = inheritedConfigDir
+})
+
+test('reads a negative idle cut-off as 0, which always shows the context', () => {
+  setConfiguration({ 'statumo.contextIdleHours': -3 })
+
+  assert.equal(readSettings().contextIdleHours, 0)
+})
+
+test('expands a Codex home folder that starts with ~ to the home folder', () => {
+  setConfiguration({ 'statumo.codex.homeDirectory': '~/codex-test' })
+
+  assert.equal(readSettings().codexDirectory, path.join(os.homedir(), 'codex-test'))
+})
+
+test('resolves the Claude profile from the setting and the inherited CLAUDE_CONFIG_DIR', () => {
+  /**
+   * Read the Claude profile for a setting and an inherited variable.
+   * @param {string} setting - The `statumo.claude.configDirectory` setting.
+   * @param {string | undefined} variable - The inherited `CLAUDE_CONFIG_DIR`.
+   * @returns {import('../src/providers/claude/profile.js').ClaudeProfile} The profile.
+   */
+  const profileFor = (setting, variable) => {
+    reset()
+    setConfiguration({ 'statumo.claude.configDirectory': setting })
+
+    if (variable === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = variable
+
+    return readSettings().claudeProfile
+  }
+
+  assert.deepEqual(profileFor('', undefined), { configDirectory: defaultClaudeFolder, usesConfigDirVariable: false })
+  assert.deepEqual(profileFor('', '/profiles/work'), { configDirectory: '/profiles/work', usesConfigDirVariable: true })
+  assert.deepEqual(profileFor('', '~/.claude'), { configDirectory: defaultClaudeFolder, usesConfigDirVariable: true })
+  assert.deepEqual(profileFor('~/.claude', '/profiles/work'), { configDirectory: defaultClaudeFolder, usesConfigDirVariable: false })
+  assert.deepEqual(profileFor('/profiles/personal', '/profiles/work'), { configDirectory: '/profiles/personal', usesConfigDirVariable: true })
+})

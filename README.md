@@ -11,22 +11,24 @@ Each tool is one status bar item that starts with its logo, Claude's or Codex's,
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
 - **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude only gets this fourth ring once Claude Code reports a Fable limit for your account.
 
-The Claude logo shows whether the session the item follows is working: an arc turns around it during a turn, and it stands alone otherwise. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The arc needs Usage 0.4.0 or later.
+The Claude logo shows whether the session the item follows is working: during a turn the logo dims to half strength and VS Code's spinning loading icon turns over it, and otherwise the logo stands alone at full strength. VS Code spins only a few of its own icons, so the logo itself stays upright while the ring turns over it. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The spinner needs Usage 0.4.0 or later.
 
-The Codex logo turns while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write.
+The Codex logo dims in the same way, under the same spinner, while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write.
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
+
+When a tool reaches its 5-hour or weekly limit, its status bar item compacts to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. It shows just the time for a reset today and a date and time for later resets, using the configured clock format. If both limits are full, it shows when the last one resets. A limit counts as full once the tool stops a turn at it, even when its last reading was 99% or less. The full item returns at reset or as soon as a new reading shows usage is available again. The hover still shows the full breakdown. The weekly Fable limit does not trigger compaction.
 
 ![The Claude Code hover: context, 5-hour limit, weekly limit, and weekly Fable limit sections, each with a percent and progress bar, above the session title, folder, plan, and reading ages](images/statumo-hover.png)
 
 ## What each part follows
 
-- **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring.
+- **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring. Neither tool marks a chat as closed, and a new chat leaves no trace until its first message, so once the followed chat has gone 4 hours without activity, context shows an empty ring again, and the hover says when the last chat was used. `statumo.contextIdleHours` sets how long, and `0` keeps showing the last chat's context. Archiving a Codex chat stops Statumo following it right away.
 - **Rate limits** belong to your account, so they come from the most recent reading in any session. For Claude Code, that's whichever is newer: the Usage mod's reading or the usage Claude Code itself last fetched. The Fable limit only comes from the latter.
 - When a window's reset time passes with no newer reading, it shows 0%, and its hover section says when it reset, until the tool reports again. Use on another app, such as claude.ai or ChatGPT, counts against the same limits and shows up at the next reading. A window the tool hasn't reported yet shows just an empty ring.
 - An item turns the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
 
-A tool's item stays hidden until it has written any usage on this machine.
+A tool's item stays hidden until it has written any usage on this machine, or, for Codex, until the Codex app server reports the account's limits or usage resets.
 
 ## Requirements
 
@@ -39,7 +41,7 @@ VS Code extensions can't see Claude Code's rate limits or context window directl
 - `sessions/` holds one small file per session with its folder, transcript path, and context use. Statumo deletes session files that haven't changed in 30 days.
 - `limits.json` holds the account's latest 5-hour and 7-day limits, rewritten after each reply that reports them.
 
-Chat titles come from Claude Code's own transcripts: Statumo reads the end of the transcript of the session it follows. Your plan, and whether you sign in with a subscription or an API key, come from the signed-in account Claude Code records in `~/.claude.json`.
+Chat titles come from Claude Code's own transcripts: Statumo reads the end of the transcript of the session it follows, and of the newest session, to see whether Claude Code stopped a turn at the 5-hour or weekly limit. Your plan, and whether you sign in with a subscription or an API key, come from the signed-in account Claude Code records in `~/.claude.json`.
 
 Claude Code also keeps the account usage it last fetched in `~/.claude.json`. That includes the weekly Fable limit, which isn't among the limits Claude Code gives mods, so the Fable limit comes only from there. Claude Code refreshes it only when it fetches usage, such as when you run `/usage`, so on its own it can go a day or more without changing. To keep it current, Statumo has Claude Code fetch the usage again every 15 minutes, once Claude Code has been used since the last fetch, by running `claude -p /usage` in the background while the window has focus. The run uses no tokens, leaves no session behind, and is skipped for an account that signs in with an API key. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns it off. The refresh icon at the right of the Claude hover's title, or **Statumo: Fetch Claude Code Usage Now**, fetches it right away, which also catches use on claude.ai or another computer. Statumo shows the cached 5-hour and weekly limits when they're newer than Usage's, and ignores the cache when it belongs to a different account than the signed-in one. Because of this cache, the Claude item can appear before Usage is installed, but context needs Usage. Statumo can't see an `ANTHROPIC_API_KEY` set in Claude Code's own environment, so when one takes the place of your subscription, the hover still shows the subscription.
 
@@ -58,7 +60,7 @@ Codex needs no setup. Statumo reads the session logs Codex already writes under 
 
 Codex stops a turn at a usage limit without logging a reading of 100%, so when its latest log ends with a usage-limit error, Statumo shows the fullest window as 100% used.
 
-Statumo also asks the Codex app server for the account's current limits and usage resets, when the window opens, every 5 minutes while it has focus, and when it gets focus after more than a minute. It runs the `codex app-server` that ships with the Codex extension, or `codex` on your `PATH`, which signs in with your existing Codex sign-in. These live limits replace the logs' limits when they're newer. Usage resets aren't in the logs, so the hover's **Usage Resets** section shows only once the app server answers. It shows how many resets you have and which one expires next. Click **Use reset**, or run **Statumo: Use a Codex Usage Reset**, to use the reset that expires soonest; Statumo asks you to confirm first, since a used reset can't be given back. The app server's account methods aren't a public API, so a Codex update can change or remove them.
+Statumo also asks the Codex app server for the account's current limits and usage resets, every 5 minutes while a window has focus and when a window gains focus without a reading from the last minute. It runs the `codex app-server` that ships with the Codex extension, or `codex` on your `PATH`, which signs in with your existing Codex sign-in. These live limits replace the logs' limits when they're newer. Windows in the same VS Code profile share the latest app server reading for each Codex home. Usage resets aren't in the logs, so the hover's **Usage Resets** section shows only once the app server answers. It shows which reset expires next across from its heading, and how many resets you have, with **Use reset** at the right across from the count. Click **Use reset**, or run **Statumo: Use a Codex Usage Reset**, to use the reset that expires soonest. Statumo reads the resets again first, then asks you to confirm, since a used reset can't be given back. The app server's account methods aren't a public API, so a Codex update can change or remove them.
 
 ## Settings
 
@@ -68,8 +70,9 @@ Statumo also asks the Codex app server for the account's current limits and usag
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.showTimeUntilReset` | `false` | Add how long until each limit resets after its reset time in the hover, such as `(4h 30m)`. |
+| `statumo.contextIdleHours` | `4` | Hours a chat may go without activity before its context stops showing. `0` always shows the last chat's context. |
 | `statumo.claude.enabled` | `true` | Show the Claude Code item. |
-| `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. |
+| `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. Naming `~/.claude` uses it even when `CLAUDE_CONFIG_DIR` points elsewhere. Statumo reads this folder and runs Claude Code with it. |
 | `statumo.claude.usageRefreshMinutes` | `15` | How often Statumo has Claude Code fetch your usage again, so the Fable limit stays current. Runs only after Claude Code has been used since the last fetch, at most every 5 minutes. `0` turns it off. |
 | `statumo.claude.clickCommand` | `claude-vscode.focus` | The command a click on the Claude Code item runs. |
 | `statumo.codex.enabled` | `true` | Show the Codex item. |
@@ -78,18 +81,35 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 ## Commands
 
-- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds while the window has focus or a logo is animating, so an animation stops once its session goes idle, and whenever the window regains focus.
+- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds in every window and whenever a window regains focus. Most of those refreshes check only the Codex logs likely to have changed; every recent Codex log is checked every 2 minutes, when the window regains focus, and when you run this command.
 - **Statumo: Fetch Claude Code Usage Now** has Claude Code fetch your account's usage right away, which updates every limit, including the weekly Fable limit. The refresh icon at the right of the Claude hover's title runs it too.
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.
 
 ## Privacy
 
-Statumo only reads files on your machine and makes no network requests. It runs Claude Code's command line only to list your plugins and, once you agree, to install or update the Usage mod. For Claude Code, that includes the end of the followed session's transcript, which Statumo reads only to find the chat title. Session titles and folders appear only in the hover tooltip.
+Statumo makes no network requests of its own. It reads files on your machine and runs Claude Code's and Codex's own programs, which contact their services with your existing sign-ins.
+
+What runs without asking:
+
+- **Reading files.** Statumo reads the Usage mod's files, the end of the followed Claude Code session's transcript for its title and of the newest session's transcript for usage-limit stops, Codex's session logs and session index, and the two sign-in files below.
+- **Sign-in files.** `~/.claude.json` and `~/.codex/auth.json` also hold an API key and sign-in tokens. Statumo keeps only the plan, the billing type, whether a key is saved, and Codex's `auth_mode`.
+- **`claude -p /usage`.** Every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus, Statumo has Claude Code fetch your account's usage. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns it off. It's skipped for an API key.
+- **`codex app-server`.** Every 5 minutes while a window has focus, and on opening or focusing a window if there's no reading from the last minute, Statumo asks the Codex app server for your limits and usage resets. Turning off the Codex item with `statumo.codex.enabled` stops it. Statumo saves the latest limits and reset details locally in the extension's profile storage so other windows can display them.
+- **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days.
+- **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.
+
+What waits for you:
+
+- Installing or updating the Usage mod, which Statumo offers and does only once you choose **Install** or **Update**.
+- Using a Codex usage reset, which Statumo does only once you confirm.
+- Fetching usage now, from the refresh icon or the **Fetch … Usage Now** commands.
+
+Session titles and folders appear only in the hover tooltip.
 
 ## Development
 
-Run the tests with `npm test`, and lint with `npm run lint`, which checks the documentation and spacing rules in `AGENTS.md` with ESLint and the repository's own rules in `scripts/lint/`. `npx eslint --fix .` fixes most spacing problems. The progress rings in the status bar come from an icon font that `npm run build:icons` builds from the ring shapes drawn in `scripts/icons/`. The script also rewrites `contributes.icons` in `package.json` to match. Build a package with `npm run package`, or build and install it into VS Code with `npm run install:local`. Both use the [`@vscode/vsce`](https://github.com/microsoft/vscode-vsce) that `npm install` adds. The package holds only the files listed under `files` in `package.json`.
+Run the tests with `npm test`, which needs Node 22.15 or later, and lint with `npm run lint`, which checks the documentation and spacing rules in `AGENTS.md` with ESLint and the repository's own rules in `scripts/lint/`. `npx eslint --fix .` fixes most spacing problems. The unit tests load a fake `vscode` module from `test/support/` in place of VS Code's, and run fake Claude Code and Codex programs, so they never touch your accounts or files. `npm run test:extension` runs a smoke test inside VS Code, which it downloads to `.vscode-test/` on the first run: it activates Statumo, runs its refresh command, verifies that canceling a Codex usage reset consumes nothing, and checks the Usage mod. It runs fake Claude Code and Codex programs with empty profiles, so it never touches your accounts or files. CI runs all three and packages the extension on every push to `main` and every pull request. The progress rings and logos in the status bar come from an icon font that `npm run build:icons` builds from the shapes drawn in `scripts/icons/`, adding the color table that dims each working logo. The script also rewrites `contributes.icons` in `package.json` to match. Build a package with `npm run package`, or build and install it into VS Code with `npm run install:local`. Both use the [`@vscode/vsce`](https://github.com/microsoft/vscode-vsce) that `npm install` adds. The package holds only the files listed under `files` in `package.json`.
 
 The Usage mod for Claude Code lives in `claude-mod/`, which is also its `statumo` marketplace: `claude-mod/.claude-plugin/` holds both the mod's `plugin.json` and the `marketplace.json` that lists the folder itself. The folder ships in the extension package, so Statumo can install the mod. Bump the mod's version in `claude-mod/.claude-plugin/plugin.json` whenever it changes, since Statumo offers an update only when the version that ships is newer than the installed one. The mod's [README](claude-mod/README.md) documents the files Statumo reads and how to validate the mod.
 

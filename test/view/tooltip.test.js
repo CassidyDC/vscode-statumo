@@ -1,6 +1,6 @@
 /**
  * Tooltip tests.
- * @file Check the tooltip's sections, footer rows, plan label, escaping, and progress bars.
+ * @file Check the tooltip's title and its logo, sections, footer rows, plan label, escaping, and progress bars.
  */
 
 import assert from 'node:assert/strict'
@@ -95,6 +95,11 @@ test('shows when the Fable limit was read only when it differs from the other li
 
   assert.equal(footerDetail(buildTooltip('Claude Code', together, thresholds, now), 'Fable Read'), undefined)
   assert.equal(footerDetail(buildTooltip('Claude Code', apart, thresholds, now), 'Fable Read'), '2h ago')
+
+  /** The tooltip with the Fable limit read apart. */
+  const tooltip = buildTooltip('Claude Code', apart, thresholds, now)
+
+  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Fable Read'))
 })
 
 test('lays out each tooltip section as one table of label and note, heading-sized amount, then bar', () => {
@@ -108,15 +113,16 @@ test('lays out each tooltip section as one table of label and note, heading-size
   const sections = tooltip.split('\n\n---\n\n')
 
   assert.equal(sections.length, 5)
-  assert.equal(sections[0], '<table><tr><td><h2>Codex - Statumo</h2></td></tr></table>')
-  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>$/)
+  assert.equal(sections[0], `<table><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0ChatGPT Usage</h2></td></tr></table>`)
+  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
-  assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Last Activity<.*<\/table>$/)
+  assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Chat Activity<.*<\/table>$/)
+  assert.match(sections[4], /Provided by Statumo/)
   assert.equal(footerDetail(sections[4], 'Chat'), 'Fix [link](https://example.com) *now*')
   assert.equal(footerDetail(sections[4], 'Plan'), 'Plus Subscription')
   assert.equal(footerDetail(sections[4], 'Folder'), '/work/project')
-  assert.equal(footerDetail(sections[4], 'Last Activity'), '2m ago')
+  assert.equal(footerDetail(sections[4], 'Chat Activity'), '2m ago')
 })
 
 test('shows reset times on the chosen clock, with the time until each reset when asked', () => {
@@ -133,25 +139,26 @@ test('leaves a gap row after the footer\'s last row', () => {
   /** The tooltip's footer. */
   const footer = buildTooltip('Codex', makeUsage(), thresholds, now).split('\n\n---\n\n').at(-1)
 
-  assert.match(footer, /<\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>$/)
+  assert.match(footer, /<\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>/)
 })
 
-test('shows the last activity and when the limits were read in their own rows', () => {
+test('shows the chat activity and when the limits were read in their own rows', () => {
   /** Usage whose limits were read over three hours ago, and its tooltip. */
   const usage = makeUsage({ limitsUpdatedAt: new Date(2026, 10, 22, 6, 45) })
   const tooltip = buildTooltip('Codex', usage, thresholds, now)
 
-  assert.equal(footerDetail(tooltip, 'Last Activity'), '2m ago')
+  assert.equal(footerDetail(tooltip, 'Chat Activity'), '2m ago')
   assert.equal(footerDetail(tooltip, 'Limits Read'), '3h 15m ago')
+  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Limits Read'))
 })
 
-test('leaves out when the limits were read when it shows the same age as the last activity', () => {
+test('leaves out when the limits were read when it shows the same age as the chat activity', () => {
   /** Usage whose limits were read seconds apart from the session's last change, and usage with no session. */
   const together = makeUsage({ limitsUpdatedAt: new Date(2026, 10, 22, 9, 57, 30) })
   const sessionless = makeUsage({ session: null })
 
   assert.equal(footerDetail(buildTooltip('Codex', together, thresholds, now), 'Limits Read'), undefined)
-  assert.equal(footerDetail(buildTooltip('Codex', together, thresholds, now), 'Last Activity'), '2m ago')
+  assert.equal(footerDetail(buildTooltip('Codex', together, thresholds, now), 'Chat Activity'), '2m ago')
   assert.equal(footerDetail(buildTooltip('Codex', sessionless, thresholds, now), 'Limits Read'), '2m ago')
 })
 
@@ -177,7 +184,7 @@ test('names the plan with how the tool signs in', () => {
   assert.equal(planLine(null, null), undefined)
 })
 
-test('escapes HTML in session titles so only the progress bars are HTML', () => {
+test('escapes HTML in session titles', () => {
   /** Usage whose title is an HTML tag. */
   const usage = makeUsage()
   usage.session.title = '<img src=x onerror=alert(1)>'
@@ -233,18 +240,31 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   const spentTooltip = buildTooltip('Codex', spent, thresholds, now)
 
   assert.match(tooltip, /codicon-gift"><\/span>\u00a0Usage Resets/)
-  assert.match(tooltip, /<td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
-  assert.match(tooltip, /<h2>2 .*available.*<\/h2>/)
-  assert.match(tooltip, /Next: Full reset \(Weekly \+ 5 hr\), expires Dec 2/)
-  assert.match(spentTooltip, /<h2>0 /)
+  assert.match(tooltip, /<td align="right"><span style="[^"]*">Next: Full reset, expires Dec 2<\/span><\/td>/)
+  assert.doesNotMatch(tooltip, /Weekly \+ 5 hr/)
+  assert.match(tooltip, /<tr><td><h2>2 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2><\/td><td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td><\/tr><\/table>/)
+  assert.doesNotMatch(tooltip, /<h2>[^]*?Use reset[^]*?<\/h2>/)
+  assert.doesNotMatch(tooltip, / · <\/span><a href="command:statumo\.useCodexReset">/)
+  assert.match(spentTooltip, /<tr><td colspan="1"><h2>0 <span[^>]*><small><small>available<\/small><\/small><\/span><\/h2><\/td><\/tr><\/table>/)
   assert.doesNotMatch(spentTooltip, /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Usage Resets/)
 
   /** The tooltip of resets that came without their details. */
   const countOnly = buildTooltip('Codex', makeUsage({ resets: { availableCount: 3, credits: null } }), thresholds, now)
 
-  assert.match(countOnly, /command:statumo\.useCodexReset/)
+  assert.match(countOnly, /<td><h2>3 .*<\/h2><\/td><td align="right"><a href="command:statumo\.useCodexReset">Use reset<\/a><\/td>/)
   assert.doesNotMatch(countOnly, /Next:/)
+  assert.doesNotMatch(countOnly, /Usage Resets<\/b><\/td><td/)
+
+  /**
+   * Build the Codex tooltip for one reset with a title.
+   * @param {string} title - The reset's title.
+   * @returns {string} The tooltip.
+   */
+  const titled = title => buildTooltip('Codex', makeUsage({ resets: { availableCount: 1, credits: [{ id: 'one', title, expiresAt: null }] } }), thresholds, now)
+
+  assert.match(titled('(Weekly + 5 hr)'), />Next: \(Weekly \+ 5 hr\)</)
+  assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
 test('puts a refresh icon at the right of the title when the tool has a refresh command', () => {
@@ -252,6 +272,6 @@ test('puts a refresh icon at the right of the title when the tool has a refresh 
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  assert.match(withRefresh, /^<table width="100%"><tr><td><h2>Claude Code - Statumo<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
-  assert.match(without, /^<table><tr><td><h2>Codex - Statumo<\/h2><\/td><\/tr><\/table>/)
+  assert.match(withRefresh, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td><td align="right"><a href="command:statumo\.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"><\/span><\/a><\/td><\/tr><\/table>/)
+  assert.match(without, /^<table><tr><td><h2><span class="codicon codicon-statumo-codex"><\/span>\u00a0ChatGPT Usage<\/h2><\/td><\/tr><\/table>/)
 })

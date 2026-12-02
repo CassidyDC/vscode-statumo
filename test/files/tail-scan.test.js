@@ -1,6 +1,6 @@
 /**
  * Tail scanner tests.
- * @file Check first scans of a file's tail, scans of appended lines, and rescans after a file shrinks.
+ * @file Check first scans of a file's tail, scans of appended lines, and rescans after a file shrinks or is rewritten in place.
  */
 
 import assert from 'node:assert/strict'
@@ -144,4 +144,18 @@ test('rescans the tail after a file shrinks', async () => {
   await fs.writeFile(filePath, 'mark\n')
 
   assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), ['mark'])
+})
+
+test('rescans a file rewritten in place at the same size', async () => {
+  /** The file, and the scanner under test. */
+  const filePath = path.join(root, 'rewritten.jsonl')
+  const { scanner } = collector()
+
+  await fs.writeFile(filePath, 'mark\nold\n')
+  await fs.utimes(filePath, new Date(1_000_000), new Date(1_000_000))
+  await scanner.scan(filePath, await stat(filePath))
+  await fs.writeFile(filePath, 'mark\nnew\n')
+  await fs.utimes(filePath, new Date(2_000_000), new Date(2_000_000))
+
+  assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), ['mark', 'new'])
 })

@@ -282,3 +282,181 @@ test('Codex: marks the session working from a turn start until the turn complete
 
   assert.equal(await readActivity(), 'idle')
 })
+
+test('Codex: shows the limits logged last, whichever log was modified last', async () => {
+  /** The Codex home folder, the current time, today's log folder, and three hours ago. */
+  const homeDirectory = path.join(root, 'codex-limits-order')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const start = now.getTime() - 3 * 3_600_000
+
+  /** An earlier log at 20%, and a later one at 80%. */
+  const earlier = path.join(day, 'rollout-2026-11-22T08-00-00-05e600e0-4500-7642-bd37-dc1c8bda390f.jsonl')
+  const later = path.join(day, 'rollout-2026-11-22T10-00-00-06f700f0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(earlier, `${tokenCount({ timestamp: new Date(start).toISOString(), primary: { used_percent: 20, window_minutes: 300 } })}\n`)
+  await fs.writeFile(later, `${tokenCount({ timestamp: new Date(start + 2 * 3_600_000).toISOString(), primary: { used_percent: 80, window_minutes: 300 } })}\n`)
+  await fs.utimes(later, new Date(start + 2 * 3_600_000), new Date(start + 2 * 3_600_000))
+  await fs.utimes(earlier, new Date(start + 3 * 3_600_000), new Date(start + 3 * 3_600_000))
+
+  assert.equal((await createCodexReader()({ homeDirectory, folders: [], now })).limits.fiveHour.percentUsed, 80)
+})
+
+test('Codex: leaves out limits from logs that last changed more than a week ago', async () => {
+  /** The Codex home folder, the current time, today's log folder, and eight days ago. */
+  const homeDirectory = path.join(root, 'codex-limits-age')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const old = new Date(now.getTime() - 8 * 86_400_000)
+
+  /** A log with limits that last changed eight days ago. */
+  const logPath = path.join(day, 'rollout-2026-11-21T08-00-00-07a800a0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${tokenCount({ timestamp: old.toISOString(), primary: { used_percent: 40, window_minutes: 300 } })}\n`)
+  await fs.utimes(logPath, old, old)
+
+  /** The reading. */
+  const usage = await createCodexReader()({ homeDirectory, folders: [], now })
+
+  assert.equal(usage.limits.fiveHour, null)
+  assert.equal(usage.limitsUpdatedAt, null)
+})
+
+test('Codex: finds the workspace of a log first read before its header was written', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the log. */
+  const homeDirectory = path.join(root, 'codex-late-head')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const logPath = path.join(day, 'rollout-2026-11-22T11-00-00-08b900b0-4500-7642-bd37-dc1c8bda390f.jsonl')
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, '')
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session, null)
+
+  await fs.writeFile(logPath, `${JSON.stringify({ type: 'session_meta', payload: { cwd: '/work/project' } })}\n${tokenCount({ timestamp: now.toISOString(), tokens: 1000 })}\n`)
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.cwd, '/work/project')
+})
+
+/**
+ * Create a stat function that counts its calls.
+ * @returns {{ stat: (filePath: string) => Promise<import('node:fs').Stats | undefined>, calls: number[] }} The function, and its call count.
+ */
+function countingStat() {
+  /** How many files were stat-ed. */
+  const calls = [0]
+
+  return {
+    calls,
+
+    /**
+     * Count the call, then stat the file.
+     * @param {string} filePath - The file.
+     * @returns {Promise<import('node:fs').Stats | undefined>} Its stats, or undefined when it's gone.
+     */
+    stat: async filePath => {
+      calls[0] += 1
+      return fs.stat(filePath).catch(() => undefined)
+    },
+  }
+}
+
+/**
+ * Write a session log for a working folder, last modified at a given time.
+ * @param {string} filePath - The log.
+ * @param {string} cwd - The session's working folder.
+ * @param {number} tokens - The context tokens its one token count reports.
+ * @param {Date} modifiedAt - When the log was last modified.
+ * @returns {Promise<void>} Resolves once the log is written.
+ */
+async function writeLog(filePath, cwd, tokens, modifiedAt) {
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await fs.writeFile(filePath, `${JSON.stringify({ type: 'session_meta', payload: { cwd } })}\n${tokenCount({ timestamp: modifiedAt.toISOString(), tokens })}\n`)
+  await fs.utimes(filePath, modifiedAt, modifiedAt)
+}
+
+/**
+ * Name a session log by its number.
+ * @param {number} index - The log's number.
+ * @returns {string} The log's file name.
+ */
+function logName(index) {
+  return `rollout-2026-11-22T00-00-00-${String(index).padStart(8, '0')}-4500-7642-bd37-dc1c8bda390f.jsonl`
+}
+
+test('Codex: a refresh between full passes stats only the logs likely to have changed', async () => {
+  /** The Codex home folder, the current time, today's log folder, and three hours ago. */
+  const homeDirectory = path.join(root, 'codex-many')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const earlier = new Date(now.getTime() - 3 * 3_600_000)
+
+  for (let index = 0; index < 250; index += 1) await writeLog(path.join(day, logName(index)), '/work/elsewhere', 1000, earlier)
+
+  /** The counting stat, and the reader under test. */
+  const { stat, calls } = countingStat()
+  const readCodexUsage = createCodexReader({ stat })
+
+  await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  assert.equal(calls[0], 250)
+
+  calls[0] = 0
+  await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  assert.equal(calls[0], 0)
+
+  await readCodexUsage({ homeDirectory, folders: ['/work/project'], now, full: true })
+
+  assert.equal(calls[0], 250)
+})
+
+test('Codex: finds a resumed session whose log is filed under a day more than 30 days ago', async () => {
+  /** The Codex home folder, the current time, and the folder of a day 40 days ago. */
+  const homeDirectory = path.join(root, 'codex-resumed')
+  const now = new Date()
+  const oldDay = dayFolder(homeDirectory, new Date(now.getTime() - 40 * 86_400_000))
+
+  await writeLog(path.join(oldDay, logName(1)), '/work/project', 40_000, now)
+
+  assert.equal((await createCodexReader()({ homeDirectory, folders: ['/work/project'], now })).session.context.tokens, 40_000)
+})
+
+test('Codex: picks up a workspace log between full passes, and other logs at the next full pass', async () => {
+  /** The Codex home folder, the current time, today's log folder, and two and three hours ago. */
+  const homeDirectory = path.join(root, 'codex-tracked')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000)
+  const threeHoursAgo = new Date(now.getTime() - 3 * 3_600_000)
+
+  /** The newer workspace log, an older one, and a log from another folder. */
+  const newer = path.join(day, logName(1))
+  const older = path.join(day, logName(2))
+  const other = path.join(day, logName(3))
+
+  await writeLog(newer, '/work/project', 10_000, twoHoursAgo)
+  await writeLog(older, '/work/project', 20_000, threeHoursAgo)
+  await writeLog(other, '/work/elsewhere', 30_000, threeHoursAgo)
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })).session.context.tokens, 10_000)
+
+  await fs.appendFile(older, `${tokenCount({ timestamp: now.toISOString(), tokens: 25_000 })}\n`)
+  await fs.appendFile(other, `${tokenCount({ timestamp: now.toISOString(), primary: { used_percent: 55, window_minutes: 300 } })}\n`)
+
+  /** The reading between full passes. */
+  const between = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  assert.equal(between.session.context.tokens, 25_000)
+  assert.equal(between.limits.fiveHour, null)
+  assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now, full: true })).limits.fiveHour.percentUsed, 55)
+})

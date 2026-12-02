@@ -20,30 +20,52 @@ const requestTimeoutMs = 30_000
 const requestIds = { initialize: 1, request: 2 }
 
 /**
+ * The first part of the Codex extension's folder name for each of Node's platform names.
+ * @type {Record<string, string>}
+ */
+const codexPlatforms = { darwin: 'macos', linux: 'linux', win32: 'windows' }
+
+/**
+ * The second part of the Codex extension's folder name for each of Node's architecture names.
+ * @type {Record<string, string>}
+ */
+const codexArchitectures = { arm64: 'aarch64', x64: 'x86_64' }
+
+/**
  * Find the Codex program the Codex extension ships, falling back to `codex` on the path.
+ *
+ * A platform-specific build of the extension ships one folder of programs, for its own platform,
+ * which is used whatever it's named. An extension with folders for several platforms uses the one
+ * named for this platform, such as `macos-aarch64`, and never another platform's program.
  * @param {string | undefined} extensionPath - The Codex extension's folder, when it's installed.
+ * @param {object} [host] - The platform to find the program for.
+ * @param {string} [host.platform] - Node's name for the platform, such as `darwin`.
+ * @param {string} [host.arch] - Node's name for the architecture, such as `arm64`.
  * @returns {string} The program's path, or `codex`.
  */
-function findCodexProgram(extensionPath) {
+function findCodexProgram(extensionPath, { platform = process.platform, arch = process.arch } = {}) {
   if (!extensionPath) return 'codex'
 
-  /** The folder that holds a folder of programs for each platform. */
+  /** The folder that holds a folder of programs for each platform, and the program's file name on this platform. */
   const binFolder = path.join(extensionPath, 'bin')
+  const name = platform === 'win32' ? 'codex.exe' : 'codex'
 
-  /** The program's file name on this platform. */
-  const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
+  /** The folders that hold the program. */
+  let folders
 
   try {
-    for (const platform of fs.readdirSync(binFolder)) {
-      /** Where this platform's program would be. */
-      const candidate = path.join(binFolder, platform, name)
-      if (fs.existsSync(candidate)) return candidate
-    }
+    folders = fs.readdirSync(binFolder).filter(folder => fs.existsSync(path.join(binFolder, folder, name)))
   } catch {
     // An extension without a bin folder falls back to the path.
+    return 'codex'
   }
 
-  return 'codex'
+  /** The folder named for this platform. */
+  const wanted = `${codexPlatforms[platform] ?? platform}-${codexArchitectures[arch] ?? arch}`
+
+  /** The folder to use. */
+  const folder = folders.length === 1 ? folders[0] : folders.find(candidate => candidate === wanted)
+  return folder ? path.join(binFolder, folder, name) : 'codex'
 }
 
 /**

@@ -1,0 +1,80 @@
+/**
+ * Extension host smoke test runner.
+ * @file Download VS Code, then run the smoke test in it with fake Claude Code and Codex extensions, whose programs are fakes, and empty profiles, so no real account or file is touched.
+ *
+ * VS Code replaces the test's PATH with the login shell's, so the fake programs ship inside fake
+ * extensions, which Statumo prefers over programs on the PATH. The extensions folder holds nothing else.
+ */
+
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { runTests } from '@vscode/test-electron'
+import { codexPlatform, rateLimitsAnswer, writeFakeClaude, writeFakeCodex, writeFakeExtension } from '../test/support/fake-programs.js'
+
+/**
+ * The repository's root folder.
+ * @type {string}
+ */
+const root = path.join(import.meta.dirname, '..')
+
+/**
+ * Run the smoke test, printing each stage as plain text, since VS Code's own output follows.
+ * @returns {Promise<void>} Resolves once the test passes.
+ */
+async function main() {
+  /** A temporary folder for the fake programs, the profiles, the workspace, and VS Code's user data. */
+  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-host-'))
+
+  /** The folders and logs in it. */
+  const extensions = path.join(sandbox, 'extensions')
+  const userData = path.join(sandbox, 'user-data')
+  const claudeConfig = path.join(sandbox, 'claude')
+  const codexHome = path.join(sandbox, 'codex')
+  const workspace = path.join(sandbox, 'workspace')
+  const codexLog = path.join(sandbox, 'codex-requests.jsonl')
+  const claudeLog = path.join(sandbox, 'claude-runs.jsonl')
+
+  try {
+    console.log('Writing the fake Claude Code and Codex extensions')
+
+    for (const folder of [extensions, path.join(userData, 'User'), claudeConfig, codexHome, workspace]) await fs.mkdir(folder, { recursive: true })
+
+    await writeFakeExtension(extensions, 'openai.chatgpt', path.join('bin', codexPlatform, 'codex'), filePath => writeFakeCodex(filePath, {
+      answers: { 'account/rateLimits/read': rateLimitsAnswer, '*': { result: { outcome: 'reset' } } },
+      logPath: codexLog,
+    }))
+
+    await writeFakeExtension(extensions, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath: claudeLog }))
+
+    // The settings name the test profiles too, in case the login shell sets CLAUDE_CONFIG_DIR or CODEX_HOME.
+    await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
+      'statumo.claude.configDirectory': claudeConfig,
+      'statumo.codex.homeDirectory': codexHome,
+    }))
+
+    console.log('Starting VS Code with the smoke test')
+
+    // A terminal inside VS Code inherits this, which would start VS Code's Electron as plain Node.
+    delete process.env.ELECTRON_RUN_AS_NODE
+
+    await runTests({
+      extensionDevelopmentPath: root,
+      extensionTestsPath: path.join(import.meta.dirname, 'suite.js'),
+      launchArgs: [workspace, '--disable-workspace-trust', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions],
+      extensionTestsEnv: {
+        CLAUDE_CONFIG_DIR: claudeConfig,
+        CODEX_HOME: codexHome,
+        STATUMO_SMOKE_CODEX_LOG: codexLog,
+        STATUMO_SMOKE_CLAUDE_LOG: claudeLog,
+      },
+    })
+  } finally {
+    await fs.rm(sandbox, { recursive: true, force: true })
+  }
+}
+
+main().catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})

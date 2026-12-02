@@ -4,8 +4,8 @@
  */
 
 import * as vscode from 'vscode'
-import { createClaudeUsage } from './claude-usage.js'
-import { createCodexResets } from './codex-resets.js'
+import { createClaudeUsage } from './host/claude-usage.js'
+import { createCodexResets } from './host/codex-resets.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
@@ -38,6 +38,7 @@ function activate(context) {
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
   const codexResets = createCodexResets({
     readSettings,
+    storageDirectory: context.globalStorageUri.fsPath,
 
     /**
      * Whether this window has focus.
@@ -69,7 +70,7 @@ function activate(context) {
     onClaudeCache: claudeUsage.fetchIfDue,
   })
 
-  /** Each tool's item. */
+  /** Each tool's status bar item. */
   const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
 
   /** The refresh loop. */
@@ -84,11 +85,6 @@ function activate(context) {
      */
     readFolders: () => (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath),
 
-    /**
-     * Whether this window has focus.
-     * @returns {boolean} True when focused.
-     */
-    isFocused: () => vscode.window.state.focused,
     log,
   })
 
@@ -100,7 +96,7 @@ function activate(context) {
     try {
       /** How many files were deleted. */
       const deleted = await pruneClaudeSessions({
-        configDirectory: readSettings().claudeDirectory,
+        configDirectory: readSettings().claudeProfile.configDirectory,
         maxAgeMs: sessionFileMaxAgeMs,
         now: new Date(),
       })
@@ -125,7 +121,7 @@ function activate(context) {
        */
       dispose: () => clearInterval(pruneTimer),
     },
-    vscode.commands.registerCommand(commandIds.refresh, () => loop.refresh()),
+    vscode.commands.registerCommand(commandIds.refresh, () => loop.refresh({ full: true })),
     vscode.commands.registerCommand(commandIds.useCodexReset, () => codexResets.useReset()),
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
@@ -133,21 +129,21 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
-      void loop.refresh()
-      void codexResets.read()
+      void loop.refresh({ full: true })
+      void codexResets.readIfOld()
     }),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh({ full: true })),
     vscode.window.onDidChangeWindowState(state => {
       if (!state.focused) return
 
-      void loop.refresh()
-      codexResets.readIfOld()
+      void loop.refresh({ full: true })
+      void codexResets.readIfOld()
     }),
   )
 
   void prune()
   void loop.refresh()
-  void codexResets.read()
+  void codexResets.readIfOld()
   void offerClaudeMod(context, log)
 }
 

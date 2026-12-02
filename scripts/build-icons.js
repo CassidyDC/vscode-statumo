@@ -1,6 +1,6 @@
 /**
  * Icon font build.
- * @file Build the ring glyphs into the icon font the status bar items use, and register its icons in the manifest.
+ * @file Build the ring and logo glyphs into the icon font the status bar items use, color the glyphs that paint, and register its icons in the manifest.
  */
 
 import { createHash } from 'node:crypto'
@@ -10,7 +10,9 @@ import { Readable } from 'node:stream'
 import svg2ttf from 'svg2ttf'
 import { SVGIcons2SVGFontStream } from 'svgicons2svgfont'
 import ttf2woff from 'ttf2woff'
+import { addColorPaints } from './icons/color.js'
 import { collectGlyphs } from './icons/glyphs.js'
+import { createTerminalProgress } from './terminal-progress.js'
 
 /**
  * The repository's root folder.
@@ -99,7 +101,31 @@ async function buildSvgFont(glyphs) {
 
   stream.end()
 
-  return done
+  /** The overlay glyphs' names, and the font with their advance widths set to 0. */
+  const overlays = new Set(glyphs.filter(glyph => glyph.isOverlay).map(glyph => glyph.id))
+
+  return (await done).replace(/<glyph\b[^>]*>/g, element => {
+    /** The glyph's name. */
+    const name = element.match(/glyph-name="([^"]*)"/)?.[1]
+
+    return overlays.has(name) ? element.replace(/horiz-adv-x="[^"]*"/, 'horiz-adv-x="0"') : element
+  })
+}
+
+/**
+ * The color paints of the glyphs that have one, by code point.
+ * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
+ * @returns {import('./icons/color.js').GlyphPaint[]} The paints.
+ * @throws {Error} When a paint names an icon id that isn't among the glyphs.
+ */
+function colorPaints(glyphs) {
+  /** The glyphs' code points by icon id. */
+  const codePoints = new Map(glyphs.map(({ id, codePoint }) => [id, codePoint]))
+
+  return glyphs.filter(glyph => glyph.paint).map(({ id, codePoint, paint }) => {
+    if (!codePoints.has(paint.outlineId)) throw new Error(`The ${id} glyph paints the outline of ${paint.outlineId}, which isn't a glyph.`)
+    return { codePoint, outlineCodePoint: codePoints.get(paint.outlineId), alpha: paint.alpha }
+  })
 }
 
 /**
@@ -126,18 +152,36 @@ function writeManifestIcons(glyphs, output) {
  * @returns {Promise<void>} Resolves once the font and manifest are written.
  */
 async function main() {
-  /** The glyphs, and the font built from them as TrueType and as WOFF, raw and as a buffer. */
-  const glyphs = collectGlyphs()
-  const ttf = svg2ttf(await buildSvgFont(glyphs), { ts: 0 })
-  const converted = ttf2woff(Buffer.from(ttf.buffer))
-  const woff = Buffer.from(converted.buffer ?? converted)
+  /** The build's progress, shown until the result is printed. */
+  const progress = createTerminalProgress('Drawing the glyphs')
 
-  /** Where the font goes. */
-  const output = fontPathFor(woff)
+  /** The glyphs, and the font's path. */
+  let glyphs
+  let output
 
-  fs.writeFileSync(output, woff)
-  removeOldFonts(output)
-  writeManifestIcons(glyphs, output)
+  try {
+    glyphs = collectGlyphs()
+    progress.update('Building the SVG font')
+
+    /** The SVG font. */
+    const svgFont = await buildSvgFont(glyphs)
+
+    progress.update('Converting the font to TrueType and WOFF')
+
+    /** The font as TrueType, with the color tables, and as WOFF, raw and as a buffer. */
+    const ttf = addColorPaints(Buffer.from(svg2ttf(svgFont, { ts: 0 }).buffer), colorPaints(glyphs))
+    const converted = ttf2woff(ttf)
+    const woff = Buffer.from(converted.buffer ?? converted)
+
+    output = fontPathFor(woff)
+    progress.update('Writing the font and package.json icons')
+    fs.writeFileSync(output, woff)
+    removeOldFonts(output)
+    writeManifestIcons(glyphs, output)
+  } finally {
+    progress.stop()
+  }
+
   console.log(`Wrote ${path.relative(root, output)} with ${glyphs.length} glyphs and updated package.json icons.`)
 }
 

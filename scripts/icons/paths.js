@@ -207,35 +207,4 @@ function fitPath(d, x, y, k) {
   })
 }
 
-/**
- * Turn path data made of absolute `M`, `L`, `Q`, `A`, and `Z` commands around the 16-unit grid's center.
- * Arcs must be circular, so turning them only moves their ends.
- * @param {string} d - The path data.
- * @param {number} turns - How far to turn, as a fraction of a turn clockwise.
- * @returns {string} The turned path data.
- */
-function rotatePath(d, turns) {
-  /** The turn's cosine and sine. */
-  const [cos, sin] = [Math.cos(turns * 2 * Math.PI), Math.sin(turns * 2 * Math.PI)]
-
-  /**
-   * Turn one point around the center.
-   * @param {number} x - The point's x.
-   * @param {number} y - The point's y.
-   * @returns {number[]} The turned point.
-   */
-  const turn = (x, y) => [8 + (x - 8) * cos - (y - 8) * sin, 8 + (x - 8) * sin + (y - 8) * cos]
-
-  return d.replace(/([MLQAZ])([^MLQAZ]*)/g, (_, command, args) => {
-    /** The command's numbers. */
-    const values = args.trim() ? args.trim().split(/\s+/).map(Number) : []
-
-    /** The numbers, with each point turned. */
-    const turned = command === 'A'
-      ? [...values.slice(0, 5), ...turn(values[5], values[6])]
-      : values.flatMap((value, index) => (index % 2 === 0 ? turn(value, values[index + 1]) : []))
-    return command + turned.map(value => String(Math.round(value * 1000) / 1000)).join(' ')
-  })
-}
-
-export { absolutePath, boundingCircle, fitPath, outlinePoints, rotatePath }
+export { absolutePath, boundingCircle, fitPath, outlinePoints }

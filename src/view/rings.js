@@ -77,34 +77,23 @@ function symbolIconId(kind) {
 }
 
 /**
- * How many frames the arc around the Claude logo turns through in one full turn while a session works.
- * @type {number}
+ * The icon ids of the Claude logo that starts the Claude Code item: one while idle, and one the same size
+ * while working that takes no width, so the spinner after it draws over it.
+ * @type {{ idle: string, working: string }}
  */
-const claudeSpinFrames = 12
+const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
 
 /**
- * The icon ids of the Claude logo that starts the Claude Code item: still while idle, and while working,
- * one per frame of an arc that turns around it, starting at 12 o'clock.
- * @type {{ idle: string, working: string[] }}
+ * The icon ids of the Codex logo that starts the Codex item: one while idle, and one the same size
+ * while working that takes no width, so the spinner after it draws over it.
+ * @type {{ idle: string, working: string }}
  */
-const claudeIconIds = {
-  idle: 'statumo-claude',
-  working: Array.from({ length: claudeSpinFrames }, (_, index) => `statumo-claude-spin-${index}`),
-}
+const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex-working' }
 
 /**
- * How many frames the Codex logo turns through while a session works, each a thirty-sixth of a turn on.
- * Its six petals repeat every sixth of a turn, so these frames loop.
- * @type {number}
+ * VS Code's own icon that draws over a working logo. VS Code spins only a few of its own icons with
+ * `~spin`, such as this one, and none an extension contributes.
+ * @type {string}
  */
-const codexSpinFrames = 6
-
-/**
- * The icon ids of the Codex logo that starts the Codex item: still while idle, and while working, one per frame of its turn.
- * @type {{ idle: string, working: string[] }}
- */
-const codexIconIds = {
-  idle: 'statumo-codex',
-  working: Array.from({ length: codexSpinFrames }, (_, index) => `statumo-codex-spin-${index}`),
-}
-export { claudeIconIds, codexIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, symbolIconId }
+const spinnerIconId = 'loading'
+export { claudeIconIds, codexIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }

@@ -5,22 +5,26 @@
 
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
-import { getWindowLevel, isLimitStale, percentUsed } from '../../usage/levels.js'
+import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { actionSection, amount, commandLink, countAmount, dim, escapeHtml, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
- * Build the tooltip section for the session's context.
+ * Build the tooltip section for the session's context. A session idle for longer than the cut-off
+ * shows no context, with how long ago it was last used.
  * @param {import('../../usage/model.js').SessionReading | null} session - The workspace's session.
+ * @param {Date} [now] - The current time.
+ * @param {{ contextIdleHours?: number }} [settings] - The context idle cut-off, in hours.
  * @returns {string} The section's HTML.
  */
-function contextSection(session) {
+function contextSection(session, now = new Date(), settings = {}) {
   /** The section's label, led by the context symbol. */
   const label = sectionLabel(symbolIconId('cx'), 'Context')
 
   if (!session) return statusSection(label, null, 'No session in this workspace yet', null)
+  if (isContextStale(session, now, settings.contextIdleHours)) return statusSection(label, `Last chat ${formatAge(session.updatedAt, now).toLowerCase()}`, 'No recent chat in this workspace', null)
   if (!session.context) return statusSection(label, null, 'Not reported yet', null)
 
   /** The context reading's values, and the token counts across from the label. */
@@ -58,8 +62,18 @@ function limitSection(key, limit, settings, now) {
 }
 
 /**
- * Build the tooltip section for the account's usage resets: how many there are, what the next one
- * resets and when it expires, and a link that uses it.
+ * Shorten a reset's title for the hover by dropping a trailing parenthesized part, so
+ * `Full reset (Weekly + 5 hr)` shows as `Full reset`. A title that would be left empty stays whole.
+ * @param {string} title - The reset's title from Codex.
+ * @returns {string} The shortened title.
+ */
+function shortResetTitle(title) {
+  return title.replace(/\s*\([^)]*\)$/, '') || title
+}
+
+/**
+ * Build the tooltip section for the account's usage resets: what the next one resets and when it
+ * expires across from the label, then how many there are, with a link that uses one at the right edge across from the count.
  * @param {import('../../providers/codex/live.js').ResetCredits} resets - The account's resets.
  * @param {Date} now - The current time.
  * @returns {string} The section's HTML.
@@ -71,8 +85,8 @@ function resetSection(resets, now) {
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 
   /** What the next reset resets, and when it expires. */
-  const detail = next ? `Next: ${next.title}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
-  return actionSection(label, link, `${countAmount(resets.availableCount, 'available')}${detail ? `<p>${dim(escapeHtml(detail))}</p>` : ''}`)
+  const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
+  return countSection(label, detail, countAmount(resets.availableCount, 'available'), link)
 }
 
 /**
@@ -91,13 +105,13 @@ function planLabel({ plan, access = null }) {
 
 /**
  * Build the tooltip's footer: a table of the session's chat title, the session's folder, the plan,
- * when the limits were read, and the session's last activity, each labelled on the left. The limits'
- * read time is left out when it shows the same age as the last activity, since one turn usually
+ * the chat's last activity, and when the limits were read, each labelled on the left. The limits'
+ * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
  * other limits.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
- * @returns {string} The footer's HTML, or nothing when there is nothing to show.
+ * @returns {string} The footer's HTML, including its attribution.
  */
 function footerSection(usage, now) {
   /** The workspace's session, the plan's description, and the footer's rows. */
@@ -116,15 +130,15 @@ function footerSection(usage, now) {
 
   if (plan) rows.push(footerRow('Plan', plan))
 
+  if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
+
   if (limitsAge && limitsAge !== activityAge) rows.push(footerRow('Limits Read', limitsAge))
 
   if (usage.limits.sevenDayFable && usage.fableUpdatedAt && usage.fableUpdatedAt.getTime() !== usage.limitsUpdatedAt?.getTime()) {
     rows.push(footerRow('Fable Read', formatAge(usage.fableUpdatedAt, now)))
   }
 
-  if (activityAge) rows.push(footerRow('Last Activity', activityAge))
-
-  return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
+  return `<table>${gapRow(3)}${rows.join('')}<tr><td colspan="3">${dim('Provided by Statumo')}</td></tr>${gapRow(3, footerEndGap)}</table>`
 }
 
-export { contextSection, footerSection, limitSection, planLabel, resetSection }
+export { contextSection, footerSection, limitSection, resetSection }

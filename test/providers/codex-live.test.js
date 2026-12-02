@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test'
 import { findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { consumeReset, createLivePoller, readLiveStatus } from '../../src/providers/codex/live.js'
+import { writeFakeCodex } from '../support/fake-programs.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -51,23 +52,8 @@ const rateLimitsResult = {
  * @param {object} reply - What the program answers the request with, such as `{ result }` or `{ error }`.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeProgram(name, reply) {
-  /** The program's path. */
-  const program = path.join(root, name)
-
-  await fs.writeFile(program, `#!/usr/bin/env node
-const readline = require('node:readline')
-const lines = readline.createInterface({ input: process.stdin })
-lines.on('line', line => {
-  const message = JSON.parse(line)
-  if (message.method === 'initialize') console.log(JSON.stringify({ id: message.id, result: {} }))
-  else if (message.id !== undefined) console.log(JSON.stringify({ id: message.id, ...${JSON.stringify(reply)}, echo: { method: message.method, params: message.params, home: process.env.CODEX_HOME } }))
-})
-`)
-
-  await fs.chmod(program, 0o755)
-
-  return program
+function writeFakeProgram(name, reply) {
+  return writeFakeCodex(path.join(root, name), { answers: { '*': reply } })
 }
 
 test('Codex live: sends one request after the handshake and returns its result', async () => {
@@ -80,17 +66,40 @@ test('Codex live: sends one request after the handshake and returns its result',
   await assert.rejects(requestAppServer({ program: path.join(root, 'missing'), codexHome: '/home/codex', method: 'x', params: {} }))
 })
 
-test('Codex live: finds the program the Codex extension ships, or falls back to the path', async () => {
-  /** A fake extension folder with a program for one platform. */
-  const extensionPath = path.join(root, 'extension')
+test('Codex live: finds the program the Codex extension ships for this platform, or falls back to the path', async () => {
+  /** The program's file name, and the platform the fixtures are found for. */
   const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
+  const host = { platform: 'darwin', arch: 'arm64' }
 
-  await fs.mkdir(path.join(extensionPath, 'bin', 'macos-aarch64'), { recursive: true })
-  await fs.writeFile(path.join(extensionPath, 'bin', 'macos-aarch64', name), '')
+  /**
+   * Build a fake extension folder with a program for each platform folder named.
+   * @param {string} folderName - The extension's folder name.
+   * @param {string[]} platforms - The platform folders.
+   * @returns {Promise<string>} The extension's folder.
+   */
+  const extension = async (folderName, platforms) => {
+    /** The extension's folder. */
+    const extensionPath = path.join(root, folderName)
 
-  assert.equal(findCodexProgram(extensionPath), path.join(extensionPath, 'bin', 'macos-aarch64', name))
-  assert.equal(findCodexProgram(path.join(root, 'nowhere')), 'codex')
-  assert.equal(findCodexProgram(undefined), 'codex')
+    for (const platform of platforms) {
+      await fs.mkdir(path.join(extensionPath, 'bin', platform), { recursive: true })
+      await fs.writeFile(path.join(extensionPath, 'bin', platform, name), '')
+    }
+
+    return extensionPath
+  }
+
+  /** An extension for several platforms, one with a lone folder, and one without this platform's. */
+  const universal = await extension('extension-universal', ['linux-x86_64', 'macos-aarch64', 'macos-x86_64'])
+  const single = await extension('extension-single', ['darwin-arm64-build'])
+  const others = await extension('extension-others', ['linux-x86_64', 'windows-x86_64'])
+
+  assert.equal(findCodexProgram(universal, host), path.join(universal, 'bin', 'macos-aarch64', name))
+  assert.equal(findCodexProgram(universal, { platform: 'linux', arch: 'x64' }), path.join(universal, 'bin', 'linux-x86_64', name))
+  assert.equal(findCodexProgram(single, host), path.join(single, 'bin', 'darwin-arm64-build', name))
+  assert.equal(findCodexProgram(others, host), 'codex')
+  assert.equal(findCodexProgram(path.join(root, 'nowhere'), host), 'codex')
+  assert.equal(findCodexProgram(undefined, host), 'codex')
 })
 
 test('Codex live: reads the limits and the resets that can be used, soonest to expire first', async () => {
@@ -150,32 +159,31 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
   assert.match((await consumeReset(answer('mystery'), 'sooner')).message, /mystery/)
 })
 
-test('Codex live: the poller shares a read in flight, logs a new failure once, keeps the last reset details, and skips reads while Codex is off', async () => {
-  /** How many requests and changes there were, the warnings, whether Codex is on and requests fail, and the answer. */
-  let requests = 0
-  let changes = 0
-  const warnings = []
-  let isOn = true
-  let isFailing = false
-  let answer = rateLimitsResult
+/**
+ * Build a poller over a fake app server whose home folder, answers, and failures the test controls.
+ * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, requests: number, changes: number, warnings: string[] } }} The poller, and the state it reads.
+ */
+function fakePoller() {
+  /** The home folder, or null while Codex is off, the next answer, whether requests fail, and counters. */
+  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, requests: 0, changes: 0, warnings: [] }
 
   /**
    * Count a request, then answer it or fail.
    * @returns {Promise<object>} The answer.
    */
   const request = async () => {
-    requests += 1
-    if (isFailing) throw new Error('offline')
-    return answer
+    state.requests += 1
+    if (state.isFailing) throw new Error('offline')
+    return state.answer
   }
 
   /** The poller under test. */
   const poller = createLivePoller({
     /**
-     * Give the request sender while Codex is on.
-     * @returns {(() => Promise<object>) | null} The sender, or null.
+     * Give the target while Codex is on.
+     * @returns {{ request: () => Promise<object>, home: string } | null} The target, or null.
      */
-    getRequest: () => (isOn ? request : null),
+    getTarget: () => (state.home ? { request, home: state.home } : null),
 
     /**
      * Never read on the timer.
@@ -188,7 +196,7 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
      * @returns {void}
      */
     onChange: () => {
-      changes += 1
+      state.changes += 1
     },
 
     /**
@@ -196,38 +204,97 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
      * @param {string} message - The warning.
      * @returns {number} The warnings' count.
      */
-    warn: message => warnings.push(message),
+    warn: message => state.warnings.push(message),
   })
+  return { poller, state }
+}
+
+test('Codex live: the poller shares a read in flight, logs a new failure once, keeps the last reset details, and skips reads while Codex is off', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
 
   await Promise.all([poller.read(), poller.read()])
 
-  assert.equal(requests, 1)
-  assert.equal(changes, 1)
+  assert.equal(state.requests, 1)
+  assert.equal(state.changes, 1)
   assert.equal(poller.latest().resets.availableCount, 2)
 
-  isFailing = true
-  await poller.read()
-  await poller.read()
+  state.answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
 
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /offline/)
-  assert.equal(poller.latest().resets.availableCount, 2)
+  /** A read without the details. */
+  const countOnly = await poller.read()
 
-  isFailing = false
-  answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
-  await poller.read()
-
+  assert.equal(countOnly.resets.credits, null)
   assert.deepEqual(poller.latest().resets.credits.map(credit => credit.id), ['sooner', 'later'])
 
-  answer = { rateLimitResetCredits: { availableCount: 0, credits: null } }
+  state.answer = { rateLimitResetCredits: { availableCount: 0, credits: null } }
   await poller.read()
 
   assert.equal(poller.latest().resets.credits, null)
 
-  isOn = false
+  state.home = null
+
+  assert.equal(await poller.read(), null)
+  assert.equal(poller.latest(), null)
+  poller.dispose()
+})
+
+test('Codex live: a failed read returns null and keeps the last status on display', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
+
   await poller.read()
+  state.isFailing = true
+
+  assert.equal(await poller.read(), null)
+  assert.equal(await poller.read(), null)
+  assert.equal(state.warnings.length, 1)
+  assert.match(state.warnings[0], /offline/)
+  assert.equal(poller.latest().resets.availableCount, 2)
+  poller.dispose()
+})
+
+test('Codex live: the poller keeps reset details only for the same home folder and count', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
+
+  await poller.read()
+  state.home = '/home/b'
+  state.answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
 
   assert.equal(poller.latest(), null)
+  await poller.read()
+
+  assert.equal(poller.latest().resets.credits, null)
+
+  state.home = '/home/a'
+  state.answer = rateLimitsResult
+  await poller.read()
+  state.answer = { rateLimitResetCredits: { availableCount: 1, credits: null } }
+  await poller.read()
+
+  assert.equal(poller.latest().resets.credits, null)
+  poller.dispose()
+})
+
+test('Codex live: a read that finishes after the home folder changed is not shown', async () => {
+  /** The poller under test, and a way to release the first answer. */
+  const { poller, state } = fakePoller()
+  let release
+
+  state.answer = new Promise(resolve => {
+    release = resolve
+  })
+
+  /** The read for the first home folder. */
+  const first = poller.read()
+
+  state.home = '/home/b'
+  release(rateLimitsResult)
+  await first
+
+  assert.equal(poller.latest(), null)
+  assert.equal(state.changes, 0)
   poller.dispose()
 })
 
@@ -271,4 +338,27 @@ test('Codex live: the reader prefers live limits read after the logs, and adds t
   assert.equal(withNewer.limitsUpdatedAt, now)
   assert.equal(withNewer.plan, 'Plus')
   assert.equal((await readCodexUsage({ homeDirectory, folders: [], now })).resets, null)
+})
+
+test('Codex live: the reader shows live limits and resets before Codex has written a log', async () => {
+  /** A Codex home folder with no session logs. */
+  const homeDirectory = path.join(root, 'codex-empty')
+
+  /** A live status at 64% with one reset. */
+  const live = await readLiveStatus(async () => ({
+    rateLimits: { primary: { usedPercent: 64, windowDurationMins: 300 } },
+    rateLimitResetCredits: { availableCount: 1, credits: [{ id: 'only', status: 'available' }] },
+  }), new Date())
+
+  await fs.mkdir(path.join(homeDirectory, 'sessions'), { recursive: true })
+
+  /** The reader under test, and its reading. */
+  const readCodexUsage = createCodexReader()
+  const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now: new Date(), live })
+
+  assert.equal(usage.session, null)
+  assert.equal(usage.limits.fiveHour.percentUsed, 64)
+  assert.equal(usage.resets.availableCount, 1)
+  assert.equal(usage.access, 'subscription')
+  assert.equal(await readCodexUsage({ homeDirectory, folders: [], now: new Date() }), null)
 })

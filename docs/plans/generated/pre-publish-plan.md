@@ -1,0 +1,170 @@
+# Pre-publish plan
+
+## Context
+
+Before Statumo is published publicly, we checked how other users get their Claude and Codex subscription readings, and what they have to allow.
+
+**How users get readings.** Nobody links an account. Statumo reuses the Claude Code and Codex sign-ins already on the user's machine, and makes no network requests of its own:
+
+| | What the user needs | Where readings come from |
+| --- | --- | --- |
+| **Codex** | Codex signed in. No setup. | Session logs and `session_index.jsonl` under `~/.codex/`, which need no Codex program. Live limits and usage resets come from `codex app-server`, which uses the existing sign-in and needs the program the ChatGPT/Codex extension (`openai.chatgpt`) ships, or `codex` on `PATH` ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Without either, the item still shows the logs' limits. |
+| **Claude Code** | Claude Code 2.1.304 or later, signed in. They accept the **Install** prompt for the Usage mod. | 5-hour and weekly limits, and context, come from the mod's files in `~/.claude/statumo/`. The weekly Fable limit comes from Claude Code's usage cache in `~/.claude.json`, which Statumo refreshes with `claude -p /usage`. |
+
+Without the mod, a Claude user still sees the cached 5-hour and weekly limits once Claude Code has fetched usage, but no context.
+
+**Permissions.** VS Code has no permission prompt for extensions. An installed extension runs with the user's full account privileges. So "permissions" means what Statumo asks before doing, and what it documents:
+
+- **Asked first:** installing or updating the Usage mod, and using a Codex usage reset.
+- **Started by the user, with no confirmation:** **Fetch … Usage Now** and the hover's refresh icon.
+- **Done without asking, and documented in the README's Privacy section:**
+  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, and Codex's `auth_mode`;
+  - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
+  - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
+  - running `codex app-server` every 5 minutes while a window has focus;
+  - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
+  - deleting the mod's own session files after 30 days;
+  - pointing the `statumo` marketplace at the new copy of the mod after an update.
+
+This plan lists the work to finish before publishing. Steps 1, 2 and 5 matter most. Each step is its own commit, and every commit follows `AGENTS.md`:
+
+- `npm run lint` and `npm test` pass (`npx eslint --fix .` fixes most spacing problems);
+- every `.js` file follows the JSDoc and spacing rules;
+- the subject is a plain, sentence-case imperative, with no attribution lines;
+- `CHANGELOG.md` and `README.md` are updated when users would notice the change.
+
+Steps that open VS Code windows, such as `npm run test:extension` or a remote window, run in the `statumo-test` Tart VM, never on the host.
+
+Each step has a status line. Update it as the work moves, and record what a check finds under its step.
+
+---
+
+## Phase 1: Before publishing
+
+### 1. Support untrusted workspaces
+
+**Status:** Not started.
+
+**Problem.** `package.json` doesn't declare `capabilities.untrustedWorkspaces`, so VS Code turns Statumo off in every Restricted Mode window.
+
+**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` runs in the temp folder ([src/providers/claude/cli.js:158](../../../src/providers/claude/cli.js#L158)), so no project's `.claude/` settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
+
+- `claude --version` ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115));
+- the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
+- `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
+
+**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+
+**Test.** Unit tests that each program runs in the temp folder.
+
+**Decision (the user's).** Ask before implementing whether to declare `true` or `"limited"`:
+
+- `true` keeps Statumo fully on in Restricted Mode. It's the recommended choice once every program runs in the temp folder, since nothing then runs in, or loads from, a workspace folder.
+- `"limited"` keeps the items showing in Restricted Mode, but skips anything that would run in a workspace folder, and the `description` tells users what's off.
+
+**Changelog.** `Changed`: Statumo now works in Restricted Mode.
+
+### 2. Check remote windows
+
+**Status:** Not started.
+
+**Problem.** No `extensionKind` is declared, so in a Remote SSH, WSL or Dev Container window Statumo runs on the remote side and reads that machine's `~/.claude` and `~/.codex`. That's where Claude Code and Codex run in those windows too, so it should work, but it hasn't been tried.
+
+**Check, in the VM.** Open a Remote SSH window from the `statumo-test` VM to a second Tart VM made for this check, with Claude Code and Codex signed in there. Never use the host as the remote: Statumo would run there, read the host's real `~/.claude` and `~/.codex`, and could install the Usage mod into the host's Claude Code. Check that:
+
+- both items show that machine's usage;
+- the Usage mod installs on the remote machine;
+- `claude -p /usage` and `codex app-server` run on the remote machine.
+
+**Fix.** If it works, say so in the README's Requirements. If not, either declare `"extensionKind": ["workspace"]` and fix what failed, or say in the README that remote windows aren't supported.
+
+### 3. Find `claude` and `codex` on Windows
+
+**Status:** Not started.
+
+**Problem.** When neither tool's extension is installed, Statumo falls back to `claude` or `codex` on `PATH`, with no shell ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Node already finds `claude.exe` and `codex.exe` on `PATH`, so the native installers work. npm installs the tools as `claude.cmd` and `codex.cmd` shims instead, which Node can't run without a shell. Running them through `cmd.exe` would risk mis-quoting the JSON that `fetchClaudeUsage` passes to `--settings`.
+
+**Fix.** On `win32`, when no `.exe` is found, look for the `.cmd` shim on `PATH` and run the program it launches directly: the `.exe` or the Node script next to it, with the shim's own arguments. Use a shell only as a fallback, with quoting that the tests cover. Never pass user input to a shell.
+
+**Test.** Unit tests for the lookup with a faked `process.platform`, `PATH` and shim files, and for quoting the `--settings` JSON in the fallback.
+
+**Changelog.** `Fixed`: Statumo finds Claude Code and Codex installed with npm on Windows.
+
+### 4. Quiet failure when the Codex app server changes
+
+**Status:** Not started.
+
+**Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
+
+**Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` with an unknown-method error, then with a changed shape. Check that the Codex item still shows the logs' limits, the hover hides **Usage Resets**, and there is at most one line in the output channel, with no error pop-ups.
+
+**Fix.** Whatever the check turns up.
+
+### 5. Remove the Usage mod
+
+**Status:** Not started. Statumo has no removal code yet.
+
+**Problem.** Installing the mod adds a user-scope plugin (`usage@statumo`) and a `statumo` marketplace to Claude Code. Uninstalling Statumo leaves both behind, pointing at a folder that's gone.
+
+**Fix.**
+
+- Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo --scope user` and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
+- Add the matching commands to the README, under the manual install steps, for anyone who has already uninstalled Statumo.
+- Optionally, offer to keep `~/.claude/statumo/` or delete it.
+
+**Test.** Unit test the command's arguments with the fake Claude Code program.
+
+**Changelog.** `Added`: the remove command.
+
+### 6. Summarize the privacy section near the top of the README
+
+**Status:** Not started.
+
+**Problem.** The Marketplace page shows the README. The Privacy section is complete but near the end, so most users won't see what Statumo runs and reads.
+
+**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes no network requests of its own, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod. Link to **Privacy** for the details.
+
+### 7. Check the providers' terms
+
+**Status:** Not started.
+
+**Problem.** Statumo calls `claude -p /usage` on a timer and uses Codex's undocumented account methods, both on consumer subscriptions. Both are read-only and use no tokens, except for using a Codex reset, which the user confirms.
+
+**Check.** Read Anthropic's and OpenAI's current consumer terms and usage policies for limits on automated use of their command-line tools, and their brand guidelines on naming. Keep the README's Trademarks section and the "not affiliated" wording.
+
+**Outcome.** Record what the check finds here.
+
+### 8. Prepare the 0.1.0 release
+
+**Status:** Not started. The user is creating the publisher and making the repository public.
+
+**Accounts (the user's).**
+
+- Create the `jacobcassidy` publisher on the VS Code Marketplace, and an Azure DevOps access token for `vsce`.
+- Make `github.com/CassidyDC/vscode-statumo` public, so the manifest's homepage, repository and issue links work, and `vsce` can point the README's relative images at it.
+
+**Release.**
+
+- Keep `package.json` at version `0.1.0`.
+- In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs once the repository is public.
+- Tag the release commit `v0.1.0`.
+
+---
+
+## Phase 2: Optional
+
+### 9. Publish to Open VSX
+
+**Status:** Not started.
+
+Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too with `npx ovsx publish`.
+
+**Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show.
+
+---
+
+## Verification
+
+- After each commit: `npm run lint` and `npm test`.
+- After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window.
+- Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.

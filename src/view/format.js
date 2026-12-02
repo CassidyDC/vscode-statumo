@@ -99,6 +99,20 @@ function formatReset(date, now, { timeFormat = '12h', showTimeUntilReset = false
 }
 
 /**
+ * Format a reset for the status bar: time alone today, otherwise a short date and time.
+ * @param {Date} date - The reset time.
+ * @param {Date} now - The current time.
+ * @param {'12h' | '24h'} [timeFormat] - Which clock to use.
+ * @returns {string} The reset label, such as `8:10 AM` or `Dec 1, 08:10`.
+ */
+function formatCompactReset(date, now, timeFormat = '12h') {
+  /** The reset's time of day. */
+  const time = formatClock(date, timeFormat)
+
+  return formatDay(date, now) === 'today' ? time : `${shortDate.format(date)}, ${time}`
+}
+
+/**
  * Format how long ago something happened.
  * @param {Date} date - When it happened.
  * @param {Date} now - The current time.
@@ -110,4 +124,4 @@ function formatAge(date, now) {
   return minutes ? `${formatDuration(minutes)} ago` : 'Just now'
 }
 
-export { formatAge, formatClock, formatDay, formatDuration, formatReset, formatTokens }
+export { formatAge, formatClock, formatCompactReset, formatDay, formatReset, formatTokens }

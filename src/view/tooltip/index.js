@@ -13,6 +13,7 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  * @property {number} errorThreshold - Percent left at or below which a window shows an error.
  * @property {'12h' | '24h'} [timeFormat] - Which clock to show reset times on, 12-hour by default.
  * @property {boolean} [showTimeUntilReset] - Whether to add how long until each reset, off by default.
+ * @property {number} [contextIdleHours] - How long a session may go unchanged before its context isn't shown, in hours, or 0 to always show it.
  */
 
 /**
@@ -32,9 +33,15 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null) {
   /** The refresh icon on the title. */
   const refresh = refreshCommand ? commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`) : null
 
+  /** The provider icon shown beside its usage title. */
+  const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null
+
+  /** The account name used in the usage title. */
+  const titleName = { 'Claude Code': 'Claude', Codex: 'ChatGPT' }[name] ?? name
+
   return [
-    tooltipTitle(`${name} - Statumo`, refresh),
-    contextSection(usage.session),
+    tooltipTitle(`${titleName} Usage`, refresh, icon),
+    contextSection(usage.session, now, settings),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),
     usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now),

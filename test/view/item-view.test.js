@@ -32,7 +32,7 @@ test('starts the text with the tool name and reads each part aloud', () => {
   assert.equal(view.text, 'Claude $(statumo-cx-10) 12% $(statumo-5h-80) 80% $(statumo-7d-0)')
   assert.equal(view.level, 'warning')
   assert.equal(view.label, 'Claude Code context 12% used, 5-hour limit 80% used, weekly limit not reported yet')
-  assert.match(view.tooltip, /^<table><tr><td><h2>Claude Code - Statumo<\/h2>/)
+  assert.match(view.tooltip, /^<table><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2>/)
 })
 
 test('reads a workspace with no session as no context yet', () => {
@@ -65,14 +65,14 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   assert.equal(view.label, 'Claude Code no context yet, 5-hour limit 10% used, weekly limit 20% used, weekly Fable limit 92% used')
 })
 
-test('starts with the tool logo, with a turning arc while working, and counts a quiet working session as idle', () => {
+test('starts with the tool logo, inside a spinner while working, and counts a quiet working session as idle', () => {
   /**
    * Build the Claude item for a session with the given activity, last written some minutes ago.
    * @param {'working' | 'idle' | null} activity - The session's activity.
    * @param {number} minutesAgo - How long ago the session was written.
    * @returns {import('../../src/view/item-view.js').ItemView} The item's content.
    */
-  const viewFor = (activity, minutesAgo) => buildItemView({ label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: ['statumo-claude-spin-0', 'statumo-claude-spin-1'] } }, {
+  const viewFor = (activity, minutesAgo) => buildItemView({ label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
     session: { title: null, cwd: '/work/project', context: null, activity, updatedAt: new Date(now.getTime() - minutesAgo * 60_000) },
     limits: { fiveHour: null, sevenDay: null },
     limitsUpdatedAt: null,
@@ -80,12 +80,13 @@ test('starts with the tool logo, with a turning arc while working, and counts a 
     access: null,
   }, thresholds, now)
 
-  assert.equal(viewFor('working', 1).text, '$(statumo-claude-spin-0) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
-  assert.deepEqual(viewFor('working', 1).frames, ['$(statumo-claude-spin-0) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)', '$(statumo-claude-spin-1) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)'])
+  assert.equal(viewFor('working', 1).text, '$(statumo-claude-working)$(loading~spin) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+  assert.equal(viewFor('working', 1).isWorking, true)
   assert.equal(viewFor('working', 1).label, 'Claude Code working, no context yet, 5-hour limit not reported yet, weekly limit not reported yet')
   assert.equal(viewFor('idle', 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
   assert.equal(viewFor('working', 4).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
-  assert.equal(viewFor('idle', 1).frames, null)
+  assert.equal(viewFor('idle', 1).isWorking, false)
+  assert.equal(viewFor('working', 4).isWorking, false)
 
   /** A working session that allows ten quiet minutes, read four minutes after its last write. */
   const patient = buildItemView({ label: 'Codex', name: 'Codex' }, {
@@ -98,4 +99,64 @@ test('starts with the tool logo, with a turning arc while working, and counts a 
 
   assert.match(patient.label, /^Codex working,/)
   assert.equal(viewFor(null, 1).text, '$(statumo-claude) $(statumo-cx-0) $(statumo-5h-0) $(statumo-7d-0)')
+})
+
+test('compacts full limits to an idle logo and a reset label using the configured clock', () => {
+  /** When the 5-hour window resets. */
+  const resetsAt = new Date(2026, 10, 22, 14, 30)
+
+  /** When the weekly window resets, tomorrow. */
+  const weeklyResetsAt = new Date(2026, 10, 23, 8, 10)
+
+  /** The collapsed view of a working session at its limit. */
+  const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
+    session: { title: null, cwd: '/work/project', context: null, activity: 'working', updatedAt: now },
+    limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+  }, thresholds, now)
+
+  /** The collapsed view of an item waiting on its weekly limit. */
+  const weekly = buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, {
+    session: null,
+    limits: { fiveHour: { percentUsed: 40, resetsAt }, sevenDay: { percentUsed: 100, resetsAt: weeklyResetsAt } },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+  }, { ...thresholds, timeFormat: '24h' }, now)
+
+  assert.equal(view.text, '$(statumo-claude) Resets 2:30 PM')
+  assert.equal(view.isWorking, false)
+  assert.equal(view.level, 'error')
+  assert.equal(view.label, 'Claude Code 5-hour limit reached, resets today at 2:30 PM')
+  assert.match(view.tooltip, /codicon-refresh/)
+  assert.doesNotMatch(view.tooltip, /Hide until reset|Show again/)
+  assert.equal(weekly.text, 'Codex Resets Nov 23, 08:10')
+})
+
+test('shows an empty context ring once the chat has gone longer than the idle cut-off without activity', () => {
+  /**
+   * Build the Claude item for a chat at 51% last active some hours ago.
+   * @param {number} hoursAgo - How long ago the chat was last active.
+   * @param {number} contextIdleHours - The idle cut-off.
+   * @returns {import('../../src/view/item-view.js').ItemView} The item's content.
+   */
+  const viewFor = (hoursAgo, contextIdleHours) => buildItemView({ label: 'Claude', name: 'Claude Code' }, {
+    session: { title: 'Old chat', cwd: '/work/project', context: { tokens: 131_237, window: 258_400, percent: 50.8 }, updatedAt: new Date(now.getTime() - hoursAgo * 3_600_000) },
+    limits: { fiveHour: null, sevenDay: null },
+    limitsUpdatedAt: null,
+    plan: null,
+    access: null,
+  }, { ...thresholds, contextIdleHours }, now)
+
+  assert.match(viewFor(3, 4).text, /\$\(statumo-cx-50\)\s51%/)
+  assert.match(viewFor(5, 4).text, /^Claude\s\$\(statumo-cx-0\)\s\$\(statumo-5h-0\)/)
+  assert.match(viewFor(3, 4).label, /context 51% used/)
+  assert.match(viewFor(5, 4).label, /^Claude Code no recent chat, /)
+  assert.doesNotMatch(viewFor(5, 4).label, /no context yet/)
+  assert.match(viewFor(5, 4).tooltip, /No recent chat in this workspace/)
+  assert.match(viewFor(5, 4).tooltip, /Last chat 5h ago/)
+  assert.match(viewFor(48, 0).text, /51%/)
+  assert.match(viewFor(48, undefined).text, /51%/)
 })

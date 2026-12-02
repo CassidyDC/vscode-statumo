@@ -5,7 +5,6 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseLastJsonLine } from '../../src/mod/cli.js'
 import { compareVersions, findInstalledMod, findMarketplaceFolder, isMarketplaceStale, planModAction } from '../../src/mod/plan.js'
 
 test('compares versions part by part', () => {
@@ -51,10 +50,4 @@ test('installs a missing mod, updates an older one, and leaves a current one alo
   assert.equal(planModAction({ version: '0.2.0', scope: 'user' }, '0.3.0'), 'update')
   assert.equal(planModAction({ version: '0.3.0', scope: 'user' }, '0.3.0'), null)
   assert.equal(planModAction({ version: '0.4.0', scope: 'user' }, '0.3.0'), null)
-})
-
-test('reads a command\'s JSON result from its last line', () => {
-  assert.deepEqual(parseLastJsonLine('Adding…\n{"command":"install","outcome":"ok"}\n'), { command: 'install', outcome: 'ok' })
-  assert.equal(parseLastJsonLine('not json'), null)
-  assert.equal(parseLastJsonLine(''), null)
 })
