@@ -1,6 +1,6 @@
 /**
  * Icon font build.
- * @file Build the ring glyphs into the icon font the status bar items use, and register its icons in the manifest.
+ * @file Build the ring and logo glyphs into the icon font the status bar items use, color the glyphs that paint, and register its icons in the manifest.
  */
 
 import { createHash } from 'node:crypto'
@@ -10,6 +10,7 @@ import { Readable } from 'node:stream'
 import svg2ttf from 'svg2ttf'
 import { SVGIcons2SVGFontStream } from 'svgicons2svgfont'
 import ttf2woff from 'ttf2woff'
+import { addColorPaints } from './icons/color.js'
 import { collectGlyphs } from './icons/glyphs.js'
 import { createTerminalProgress } from './terminal-progress.js'
 
@@ -112,6 +113,22 @@ async function buildSvgFont(glyphs) {
 }
 
 /**
+ * The color paints of the glyphs that have one, by code point.
+ * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
+ * @returns {import('./icons/color.js').GlyphPaint[]} The paints.
+ * @throws {Error} When a paint names an icon id that isn't among the glyphs.
+ */
+function colorPaints(glyphs) {
+  /** The glyphs' code points by icon id. */
+  const codePoints = new Map(glyphs.map(({ id, codePoint }) => [id, codePoint]))
+
+  return glyphs.filter(glyph => glyph.paint).map(({ id, codePoint, paint }) => {
+    if (!codePoints.has(paint.outlineId)) throw new Error(`The ${id} glyph paints the outline of ${paint.outlineId}, which isn't a glyph.`)
+    return { codePoint, outlineCodePoint: codePoints.get(paint.outlineId), alpha: paint.alpha }
+  })
+}
+
+/**
  * Point `contributes.icons` in `package.json` at the glyphs.
  * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
  * @param {string} output - The font's path.
@@ -151,9 +168,9 @@ async function main() {
 
     progress.update('Converting the font to TrueType and WOFF')
 
-    /** The font as TrueType and as WOFF, raw and as a buffer. */
-    const ttf = svg2ttf(svgFont, { ts: 0 })
-    const converted = ttf2woff(Buffer.from(ttf.buffer))
+    /** The font as TrueType, with the color tables, and as WOFF, raw and as a buffer. */
+    const ttf = addColorPaints(Buffer.from(svg2ttf(svgFont, { ts: 0 }).buffer), colorPaints(glyphs))
+    const converted = ttf2woff(ttf)
     const woff = Buffer.from(converted.buffer ?? converted)
 
     output = fontPathFor(woff)

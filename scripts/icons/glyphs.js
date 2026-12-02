@@ -22,6 +22,7 @@ const ringCodePointBase = 0xe100
  * @property {number} codePoint - The glyph's code point.
  * @property {Buffer} svg - The glyph's SVG.
  * @property {boolean} [isOverlay] - Whether the glyph takes no width, so it draws over the icon after it.
+ * @property {{ outlineId: string, alpha: number }} [paint] - Fill another glyph's outline, by icon id, with the text's color at an opacity from 0 to 1, in place of the glyph's own outline.
  */
 
 /**

@@ -33,6 +33,13 @@ const claudeLogoRadius = 7.5
 const codexLogoRadius = 7.5
 
 /**
+ * How opaque a working logo is: it fills the idle logo's outline with the item's own color at half
+ * strength, so the spinner turning over it stands out in every theme and warning color.
+ * @type {number}
+ */
+const workingLogoAlpha = 0.5
+
+/**
  * Fit a logo to the 16-unit grid, centered on the circle around it, so it sits in the middle of the
  * box and of the spinner drawn over it.
  * @param {string} d - The logo's path data, on any grid.
@@ -66,15 +73,17 @@ const logoCodePointBase = 0xe190
  * Every logo glyph: the Claude logo, then the Codex logo, each once for an idle session and once,
  * at the same size, for a working one. The working glyphs take no width, so the spinning `loading`
  * icon that follows each draws over it, which VS Code animates; it spins only a few of its own icons.
+ * Each working glyph also paints its idle glyph's outline at half opacity, so the logo dims under
+ * the spinner while the spinner keeps its full color.
  * @returns {import('./glyphs.js').Glyph[]} The glyphs.
  */
 function collectLogoGlyphs() {
   /** The glyphs, before their code points. */
   const glyphs = [
     { id: claudeIconIds.idle, description: 'Claude logo', svg: logoSvg(fitLogo(claudeLogo, claudeLogoRadius)) },
-    { id: claudeIconIds.working, description: 'Claude logo under the working spinner', svg: logoSvg(fitLogo(claudeLogo, claudeLogoRadius)), isOverlay: true },
+    { id: claudeIconIds.working, description: 'Claude logo under the working spinner', svg: logoSvg(fitLogo(claudeLogo, claudeLogoRadius)), isOverlay: true, paint: { outlineId: claudeIconIds.idle, alpha: workingLogoAlpha } },
     { id: codexIconIds.idle, description: 'Codex logo', svg: logoSvg(fitLogo(codexLogo, codexLogoRadius)) },
-    { id: codexIconIds.working, description: 'Codex logo under the working spinner', svg: logoSvg(fitLogo(codexLogo, codexLogoRadius)), isOverlay: true },
+    { id: codexIconIds.working, description: 'Codex logo under the working spinner', svg: logoSvg(fitLogo(codexLogo, codexLogoRadius)), isOverlay: true, paint: { outlineId: codexIconIds.idle, alpha: workingLogoAlpha } },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
 }
