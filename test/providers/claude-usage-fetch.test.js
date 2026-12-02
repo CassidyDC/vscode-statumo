@@ -54,6 +54,7 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
   const calls = []
   const redraws = []
   const warnings = []
+  const fetching = []
   let settle = null
 
   /** The fetcher under test. */
@@ -75,6 +76,13 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
      * @returns {void}
      */
     onFetched: () => redraws.push(true),
+
+    /**
+     * Record whether the request is in flight.
+     * @param {boolean} active - Whether usage is being fetched.
+     * @returns {void}
+     */
+    onFetchingChange: active => fetching.push(active),
 
     /**
      * Record the warning.
@@ -114,7 +122,9 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
 
   assert.equal(first, second, 'a second ask joins the running fetch')
   assert.equal(calls.length, 4, 'fetching now skips the interval')
+  assert.deepEqual(fetching, [true, false, true, false, true, false, true])
   settle.reject(new Error('timed out'))
   await assert.rejects(first, /timed out/)
+  assert.equal(fetching.at(-1), false)
   assert.equal(warnings.at(-1), 'Couldn\'t have Claude Code fetch its usage: timed out')
 })

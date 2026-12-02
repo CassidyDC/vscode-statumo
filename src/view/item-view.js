@@ -75,11 +75,12 @@ function toolMark(tool, activity) {
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
+ * @param {boolean} [isRefreshing] - Whether this provider is currently fetching usage.
  * @returns {ItemView} The item's content.
  */
-function buildItemView(tool, usage, settings, now) {
+function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   /** The full tooltip and the limit that blocks usage, if any. */
-  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null)
+  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, isRefreshing)
   const target = collapseTarget(usage.limits, now)
 
   if (target) {

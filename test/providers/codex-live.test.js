@@ -161,11 +161,11 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
 
 /**
  * Build a poller over a fake app server whose home folder, answers, and failures the test controls.
- * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, requests: number, changes: number, warnings: string[] } }} The poller, and the state it reads.
+ * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, requests: number, changes: number, warnings: string[], fetching: boolean[] } }} The poller, and the state it reads.
  */
 function fakePoller() {
   /** The home folder, or null while Codex is off, the next answer, whether requests fail, and counters. */
-  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, requests: 0, changes: 0, warnings: [] }
+  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, requests: 0, changes: 0, warnings: [], fetching: [] }
 
   /**
    * Count a request, then answer it or fail.
@@ -200,6 +200,13 @@ function fakePoller() {
     },
 
     /**
+     * Record the change in request progress.
+     * @param {boolean} active - Whether usage is being fetched.
+     * @returns {void}
+     */
+    onFetchingChange: active => state.fetching.push(active),
+
+    /**
      * Keep a warning.
      * @param {string} message - The warning.
      * @returns {number} The warnings' count.
@@ -217,6 +224,7 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
 
   assert.equal(state.requests, 1)
   assert.equal(state.changes, 1)
+  assert.deepEqual(state.fetching, [true, false])
   assert.equal(poller.latest().resets.availableCount, 2)
 
   state.answer = { rateLimitResetCredits: { availableCount: 2, credits: null } }
@@ -249,6 +257,7 @@ test('Codex live: a failed read returns null and keeps the last status on displa
   assert.equal(await poller.read(), null)
   assert.equal(await poller.read(), null)
   assert.equal(state.warnings.length, 1)
+  assert.deepEqual(state.fetching, [true, false, true, false, true, false])
   assert.match(state.warnings[0], /offline/)
   assert.equal(poller.latest().resets.availableCount, 2)
   poller.dispose()

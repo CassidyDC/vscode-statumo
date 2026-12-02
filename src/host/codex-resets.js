@@ -34,10 +34,11 @@ const detailReadAttempts = 3
  * @param {string} [options.storageDirectory] - The profile folder where windows share live readings.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
  * @param {() => void} options.onChange - Called after each live read, to redraw the items.
+ * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a live read starts or finishes.
  * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
  * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
  */
-function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, log }) {
+function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, onFetchingChange, log }) {
   /**
    * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
    * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
@@ -77,6 +78,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   const poller = createLivePoller({
     getTarget,
     isWanted: isFocused,
+    onFetchingChange,
 
     /**
      * Share a successful read and redraw this window.

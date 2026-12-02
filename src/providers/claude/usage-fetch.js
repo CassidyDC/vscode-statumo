@@ -55,10 +55,11 @@ function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs, needsInitia
  * @param {object} options - How to fetch, and what to tell.
  * @param {() => Promise<void>} options.fetch - Has Claude Code fetch the usage.
  * @param {() => void} options.onFetched - Called after a fetch succeeds, to redraw the items.
+ * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a fetch starts or finishes.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
  * @returns {UsageFetcher} The fetcher.
  */
-function createUsageFetcher({ fetch, onFetched, warn }) {
+function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, warn }) {
   /** The running fetch, when the last one started, and the last failure message. */
   let running = null
   let lastStartedAt = 0
@@ -88,7 +89,10 @@ function createUsageFetcher({ fetch, onFetched, warn }) {
       })
       .finally(() => {
         running = null
+        onFetchingChange(false)
       })
+
+    onFetchingChange(true)
 
     return running
   }

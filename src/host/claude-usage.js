@@ -15,10 +15,11 @@ import { locateClaudeCli } from './claude-cli.js'
  * Create the fetcher that keeps Claude Code's usage cache current, and the command that fetches it now.
  * @param {object} options - What to tell.
  * @param {() => void} options.onChange - Called after a fetch succeeds, to redraw the items.
+ * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when the Claude usage fetch starts or finishes.
  * @param {{ warn: (message: string) => void }} options.log - Where failures are logged.
  * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader and fetch command.
  */
-function createClaudeUsage({ onChange, log }) {
+function createClaudeUsage({ onChange, onFetchingChange, log }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
 
@@ -54,6 +55,7 @@ function createClaudeUsage({ onChange, log }) {
         : null
     },
     onFetched: onChange,
+    onFetchingChange,
 
     /**
      * Log a failed fetch.

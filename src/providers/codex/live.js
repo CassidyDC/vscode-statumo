@@ -145,11 +145,12 @@ async function consumeReset(request, creditId) {
  * @param {() => LiveTarget | null} options.getTarget - Gives the current target, or null while Codex is off.
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
  * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that succeeds.
+ * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a read starts or finishes.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
  * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, dispose: () => void }} The poller.
  */
-function createLivePoller({ getTarget, isWanted, onChange, warn, intervalMs = 5 * 60_000 }) {
+function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000 }) {
   /** The status on display, the home folder it belongs to, the last failure message, and the read in flight. */
   let status = null
   let statusHome = null
@@ -230,10 +231,14 @@ function createLivePoller({ getTarget, isWanted, onChange, warn, intervalMs = 5 
         return null
       }
     })().finally(() => {
-      if (inFlight?.promise === promise) inFlight = null
+      if (inFlight?.promise !== promise) return
+
+      inFlight = null
+      onFetchingChange(false)
     })
 
     inFlight = { home: target.home, promise }
+    onFetchingChange(true)
 
     return promise
   }

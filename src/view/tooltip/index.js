@@ -27,11 +27,14 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  * @param {TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
  * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
+ * @param {boolean} [isRefreshing] - Whether the refresh command's provider is currently fetching usage.
  * @returns {string} The tooltip's Markdown.
  */
-function buildTooltip(name, usage, settings, now, refreshCommand = null) {
-  /** The refresh icon on the title. */
-  const refresh = refreshCommand ? commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`) : null
+function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefreshing = false) {
+  /** The refresh control's content, shown in the same cell while fetching. */
+  const refresh = refreshCommand && (isRefreshing
+    ? '<span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span>'
+    : commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`))
 
   /** The provider icon shown beside its usage title. */
   const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null

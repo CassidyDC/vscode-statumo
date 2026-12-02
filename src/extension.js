@@ -51,6 +51,13 @@ function activate(context) {
      * @returns {void}
      */
     onChange: () => void loop.refresh(),
+
+    /**
+     * Update the ChatGPT hover when usage starts or finishes loading.
+     * @param {boolean} fetching - Whether ChatGPT usage is loading.
+     * @returns {void}
+     */
+    onFetchingChange: fetching => items.get('codex').setRefreshing(fetching),
     log,
   })
 
@@ -61,6 +68,13 @@ function activate(context) {
      * @returns {void}
      */
     onChange: () => void loop.refresh(),
+
+    /**
+     * Update the Claude hover when usage starts or finishes loading.
+     * @param {boolean} fetching - Whether Claude usage is loading.
+     * @returns {void}
+     */
+    onFetchingChange: fetching => items.get('claude').setRefreshing(fetching),
     log,
   })
 

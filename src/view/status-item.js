@@ -11,6 +11,7 @@ import { buildItemView } from './item-view.js'
  * A tool's status bar item.
  * @typedef {object} StatusItem
  * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, compacting it while a limit is full, or hides the item when there's no usage.
+ * @property {(isRefreshing: boolean) => void} setRefreshing - Updates the hover's refresh control immediately.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
  * @property {() => void} dispose - Removes the item.
@@ -44,6 +45,12 @@ function createStatusItem(tool) {
    */
   const last = { view: null, command: undefined, isShown: false }
 
+  /** The last visible render's inputs, kept so progress changes need no usage read. */
+  let lastRender = null
+
+  /** Whether the provider is fetching usage. */
+  let isRefreshing = false
+
   item.name = `Statumo: ${tool.name}`
 
   /**
@@ -73,6 +80,7 @@ function createStatusItem(tool) {
 
     item.hide()
     last.isShown = false
+    lastRender = null
   }
 
   /**
@@ -96,7 +104,7 @@ function createStatusItem(tool) {
     }
 
     /** What the item shows now, and the command a click runs. */
-    const view = buildItemView(tool, usage, settings, now)
+    const view = buildItemView(tool, usage, settings, now, isRefreshing)
     const command = clickCommand || undefined
 
     if (command !== last.command) item.command = command
@@ -114,6 +122,7 @@ function createStatusItem(tool) {
 
     last.view = view
     last.command = command
+    lastRender = { usage, settings, now }
 
     if (!last.isShown) item.show()
 
@@ -125,6 +134,19 @@ function createStatusItem(tool) {
     hide,
 
     /**
+     * Swap the refresh link for the spinner or restore the link using the last reading.
+     * @param {boolean} fetching - Whether the provider is fetching usage.
+     * @returns {void}
+     */
+    setRefreshing: fetching => {
+      if (isRefreshing === fetching) return
+
+      isRefreshing = fetching
+
+      if (lastRender) render(lastRender.usage, lastRender.settings, lastRender.now)
+    },
+
+    /**
      * Whether the item is spinning its logo.
      * @returns {boolean} True while the item shows a working session.
      */
@@ -134,7 +156,10 @@ function createStatusItem(tool) {
      * Remove the item.
      * @returns {void}
      */
-    dispose: () => item.dispose(),
+    dispose: () => {
+      lastRender = null
+      item.dispose()
+    },
   }
 }
 

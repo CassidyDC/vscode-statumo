@@ -85,6 +85,32 @@ test('animates only while it is shown and its session is working', () => {
   assert.equal(item.isAnimating(), false)
 })
 
+test('replaces the hover refresh link with a spinner and restores it when fetching finishes', () => {
+  /** The item under test, and the fake VS Code item behind it. */
+  const item = createStatusItem(tool)
+  const [fake] = statusBarItems
+
+  item.render(usageFor('idle'), settings, now)
+
+  /** The original hover and assignment count. */
+  const tooltip = fake.tooltip.value
+  const assignments = fake.log.length
+
+  item.setRefreshing(true)
+  item.setRefreshing(true)
+
+  assert.match(fake.tooltip.value, /<td align="right"><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage">/)
+  assert.doesNotMatch(fake.tooltip.value, /command:statumo\.fetchClaudeUsage/)
+  assert.deepEqual(fake.log.slice(assignments).map(entry => entry[0]), ['tooltip'])
+
+  item.render(usageFor('idle', 40), settings, now)
+  assert.match(fake.tooltip.value, /codicon-modifier-spin/)
+
+  item.setRefreshing(false)
+  item.render(usageFor('idle'), settings, now)
+  assert.equal(fake.tooltip.value, tooltip)
+})
+
 test('compacts with an error foreground and expands when the limit clears', () => {
   /** The item under test, and the fake VS Code item behind it. */
   const item = createStatusItem(tool)

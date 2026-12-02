@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Show VS Code's loading spinner in place of the refresh icon in the Claude and ChatGPT hovers while usage is being fetched.
 - Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
 - Move the hover's **Chat Activity** row above the **Limits Read** and **Fable Read** rows, so it follows the chat, folder and plan it describes.
 - Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.
