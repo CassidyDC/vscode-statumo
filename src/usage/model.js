@@ -46,7 +46,7 @@
  * @property {Date | null} [fableUpdatedAt] - When the Fable limit was read, when it's reported.
  * @property {string | null} plan - The account's plan, when the tool reports it.
  * @property {'subscription' | 'api' | null} access - Whether the tool signs in with a subscription or an API key, when known.
- * @property {import('../providers/codex/live.js').ResetCredits | null} [resets] - The account's usage resets, which only Codex reports.
+ * @property {import('../providers/codex/live.js').ResetCredits | import('../providers/claude/resets.js').ClaudeResets | null} [resets] - The account's usage resets, when reported.
  */
 
 /**

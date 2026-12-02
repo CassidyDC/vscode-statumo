@@ -159,6 +159,18 @@ async function fetchClaudeUsage(cli, env) {
 }
 
 /**
+ * Read the release number of the Claude Code client selected for this profile.
+ * @param {string} cli - The command line to run.
+ * @param {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @returns {Promise<string | null>} The release number, if recognized.
+ */
+async function readClaudeVersion(cli, env) {
+  /** The client's version banner. */
+  const { stdout } = await runFile(cli, ['--version'], env, { timeoutMs: 5000 })
+  return /^(\d+\.\d+\.\d+)\b/.exec(stdout.trim())?.[1] ?? null
+}
+
+/**
  * The environment to run Claude Code in: a copy of a base environment with `CLAUDE_CONFIG_DIR` set to
  * the profile's folder when Claude Code finds it through the variable, and removed otherwise, so an
  * inherited value can't point Claude Code at another profile than the one Statumo reads.
@@ -176,4 +188,4 @@ function claudeEnv({ configDirectory, usesConfigDirVariable }, baseEnv = process
   return env
 }
 
-export { claudeEnv, fetchClaudeUsage, findClaudeCli, parseLastJsonLine, runClaudeJson }
+export { claudeEnv, fetchClaudeUsage, findClaudeCli, parseLastJsonLine, readClaudeVersion, runClaudeJson }

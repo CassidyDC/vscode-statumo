@@ -112,6 +112,7 @@ function lastActiveAt(sessions, modLimits) {
  * @property {boolean} [usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
  * @property {readonly string[]} folders - The workspace folders' paths.
  * @property {(state: import('./usage-fetch.js').CacheState) => void} [onCache] - Told how old the usage cache is and when Claude Code was last used.
+ * @property {(state: import('./usage-fetch.js').CacheState, accountUuid: string | null) => (import('./resets.js').ClaudeResets | null)} [readResets] - Supplies the latest summary for the account.
  */
 
 /**
@@ -131,10 +132,11 @@ function createClaudeReader() {
    * @param {string} options.configDirectory - The Claude config folder.
    * @param {boolean} [options.usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
-   * @param {(state: import('./usage-fetch.js').CacheState) => void} [options.onCache] - Told how old the usage cache is and when Claude Code was last used.
+   * @param {ClaudeReadOptions['onCache']} [options.onCache] - Told how old the usage cache is and when Claude Code was last used.
+   * @param {ClaudeReadOptions['readResets']} [options.readResets] - Supplies the latest summary for the account.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when neither the mod nor Claude Code's usage cache has anything.
    */
-  async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, onCache }) {
+  async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, onCache, readResets }) {
     /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits. */
     const [sessions, modLimits, account] = await Promise.all([
       readSessions(configDirectory),
@@ -142,9 +144,13 @@ function createClaudeReader() {
       readAccount(configDirectory, usesConfigDirVariable),
     ])
 
-    onCache?.({ cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access })
+    /** The account's cache state and live reset summary. */
+    const cache = { cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access }
+    const resets = readResets?.(cache, account.accountUuid) ?? null
 
-    if (!sessions.length && !modLimits && !account.usage) return null
+    onCache?.(cache)
+
+    if (!sessions.length && !modLimits && !account.usage && !resets) return null
 
     /** The newest session in the workspace. */
     const session = sessions.find(candidate => isInWorkspace(candidate.cwd, folders)) ?? null
@@ -163,6 +169,7 @@ function createClaudeReader() {
     return {
       session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, updatedAt: session.updatedAt },
       ...picked,
+      ...(resets && { resets }),
       plan: account.plan,
       // Claude Code reports rate limits only on a subscription, so limits stand in when the account file doesn't say.
       access: account.access ?? (modLimits || account.usage ? 'subscription' : null),

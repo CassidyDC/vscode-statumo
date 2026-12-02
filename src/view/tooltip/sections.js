@@ -74,13 +74,22 @@ function shortResetTitle(title) {
 /**
  * Build the tooltip section for the account's usage resets: what the next one resets and when it
  * expires across from the label, then how many there are, with a link that uses one at the right edge across from the count.
- * @param {import('../../providers/codex/live.js').ResetCredits} resets - The account's resets.
+ * @param {NonNullable<import('../../usage/model.js').ToolUsage['resets']>} resets - The account's resets.
  * @param {Date} now - The current time.
  * @returns {string} The section's HTML.
  */
 function resetSection(resets, now) {
-  /** The section's label, the reset that would be used next, and the link that uses it. */
+  /** The section's label. */
   const label = sectionLabel('gift', 'Usage Resets')
+
+  if ('expiresAt' in resets) {
+    /** The next expiry and the link to the account's reset settings. */
+    const detail = resets.expiresAt ? `Next expires ${formatDay(resets.expiresAt, now)}` : null
+    const link = '<a href="https://claude.ai/settings/usage">Open Claude Usage</a>'
+    return countSection(label, detail, countAmount(resets.availableCount, 'available'), link)
+  }
+
+  /** The reset that would be used next and the link that uses it. */
   const next = resets.credits?.[0] ?? null
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 

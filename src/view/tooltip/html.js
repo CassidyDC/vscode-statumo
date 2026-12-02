@@ -250,12 +250,12 @@ function tooltipSection(label, note, value, bar) {
 }
 
 /**
- * Build one tooltip section that shows a count with an optional command link across from it: the label
+ * Build one tooltip section that shows a count with an optional link across from it: the label
  * and an optional note, then the count, with the link aligned to the right edge in the hover's normal text.
  * @param {string} label - The section's label, as HTML.
  * @param {string | null} note - The note across from the label, unescaped, or null for none.
  * @param {string} value - The section's count, as HTML.
- * @param {string | null} link - The command link across from the count, as HTML, or null for none.
+ * @param {string | null} link - The link across from the count, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
 function countSection(label, note, value, link) {

@@ -37,10 +37,10 @@ const priorityStep = 0.00001
  * Create the tools Statumo shows, left to right, each with its own reader and caches.
  * @param {object} [options] - Where outside readings come from.
  * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
- * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date) => void} [options.onClaudeCache] - Told how old Claude Code's usage cache is after each Claude read.
+ * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid: string | null) => (import('./claude/resets.js').ClaudeResets | null)} [options.readClaudeResets] - Reads the account's reset summary and can trigger a refresh.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, onClaudeCache = () => {} } = {}) {
+function createTools({ getCodexLive = async () => null, readClaudeResets = () => null } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -65,11 +65,12 @@ function createTools({ getCodexLive = async () => null, onClaudeCache = () => {}
         folders,
 
         /**
-         * Pass on how old the usage cache is.
+         * Read the latest reset summary for this account and profile.
          * @param {import('./claude/usage-fetch.js').CacheState} state - What the reader saw.
-         * @returns {void}
+         * @param {string | null} accountUuid - The signed-in account's identifier.
+         * @returns {import('./claude/resets.js').ClaudeResets | null} The reset summary, when reported.
          */
-        onCache: state => onClaudeCache(state, settings, now),
+        readResets: (state, accountUuid) => readClaudeResets(state, settings, now, accountUuid),
       }),
     },
     {

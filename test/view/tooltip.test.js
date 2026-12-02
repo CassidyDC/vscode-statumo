@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parseResetGrants, summarizeResetGrants } from '../../src/providers/claude/resets.js'
 import { buildTooltip } from '../../src/view/tooltip/index.js'
 
 /**
@@ -221,6 +222,34 @@ test('draws an empty bar as the track alone and a full bar as the fill alone', (
 
   assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;">\u00a0{260}<\/span>/)
   assert.match(tooltip, /border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;">\u00a0{260}<\/span><\/span>/)
+})
+
+test('shows active Claude reset credits and links to Claude Usage', () => {
+  /** Reset grants in the response, including ones that are no longer or not yet active. */
+  const grants = parseResetGrants({
+    eligible: true,
+    grants: [
+      { resets_left: 1, paused: false, ends_at: '2026-12-12T12:00:00' },
+      { resets_left: 2, paused: false, usable_now: false, ends_at: '2026-12-02T12:00:00' },
+      { resets_left: 1, paused: true },
+      { resets_left: 0, paused: false },
+      { resets_left: 1, paused: false, ends_at: '2026-11-22T10:00:00' },
+      { resets_left: 1, paused: false, starts_at: '2026-11-23T10:00:00' },
+      { resets_left: 1, paused: false, ends_at: 'invalid' },
+    ],
+  })
+
+  /** The tooltip for a Claude account with reset credits. */
+  const tooltip = buildTooltip('Claude Code', makeUsage({ resets: summarizeResetGrants(grants, now) }), thresholds, now)
+
+  assert.match(tooltip, /Usage Resets/)
+  assert.match(tooltip, /Next expires Dec 2/)
+  assert.match(tooltip, /<h2>3 .*available/)
+  assert.match(tooltip, /href="https:\/\/claude\.ai\/settings\/usage">Open Claude Usage/)
+  assert.doesNotMatch(tooltip, /useCodexReset/)
+  assert.equal(parseResetGrants({ eligible: false, grants: [] }), null)
+  assert.equal(parseResetGrants(null), null)
+  assert.deepEqual(summarizeResetGrants([], now), { availableCount: 0, expiresAt: null })
 })
 
 test('shows the usage resets with a link that uses the next one, and no link when none are left', () => {

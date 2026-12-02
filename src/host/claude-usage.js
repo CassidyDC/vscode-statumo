@@ -4,18 +4,27 @@
  */
 
 import * as vscode from 'vscode'
+import { createAccountReader, globalConfigPath } from '../providers/claude/account.js'
 import { fetchClaudeUsage } from '../providers/claude/cli.js'
-import { locateClaudeCli } from './claude-cli.js'
+import { fetchClaudeResetGrants, summarizeResetGrants } from '../providers/claude/resets.js'
 import { createUsageFetcher, fetchIntervalMs } from '../providers/claude/usage-fetch.js'
+import { readSettings } from '../settings.js'
+import { locateClaudeCli } from './claude-cli.js'
 
 /**
  * Create the fetcher that keeps Claude Code's usage cache current, and the command that fetches it now.
  * @param {object} options - What to tell.
  * @param {() => void} options.onChange - Called after a fetch succeeds, to redraw the items.
  * @param {{ warn: (message: string) => void }} options.log - Where failures are logged.
- * @returns {{ fetchIfDue: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date) => void, fetchNow: () => Promise<void> }} The fetcher and command.
+ * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader and fetch command.
  */
 function createClaudeUsage({ onChange, log }) {
+  /** Reads the account identity before and after a reset fetch. */
+  const readAccount = createAccountReader()
+
+  /** The latest reset grants and the profile and account they belong to. */
+  let resetInventory = null
+
   /** The fetcher, which runs one fetch at a time. */
   const fetcher = createUsageFetcher({
     /**
@@ -24,12 +33,25 @@ function createClaudeUsage({ onChange, log }) {
      * @throws {Error} When there's no command line, or the fetch fails.
      */
     fetch: async () => {
-      /** Claude Code's command line and its environment. */
-      const located = await locateClaudeCli()
+      /** The selected profile, Claude Code command line, and environment. */
+      const settings = readSettings()
+      const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
+      const located = await locateClaudeCli(settings)
 
       if (!located) throw new Error('Claude Code’s command line wasn’t found.')
 
       await fetchClaudeUsage(located.cli, located.env)
+
+      /** The account that Claude Code just fetched usage for. */
+      const account = await readAccount(configDirectory, usesConfigDirVariable)
+
+      /** The grants for this subscription, and the identity after the request. */
+      const grants = account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located) : null
+      const current = await readAccount(configDirectory, usesConfigDirVariable)
+
+      resetInventory = grants && account.accountUuid === current.accountUuid
+        ? { grants, configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid }
+        : null
     },
     onFetched: onChange,
 
@@ -43,14 +65,23 @@ function createClaudeUsage({ onChange, log }) {
 
   return {
     /**
-     * Fetch the usage when this window has focus and the cache is due, by the interval in the settings.
+     * Give the hover the current account's resets and refresh usage when the focused window is due.
      * @param {import('../providers/claude/usage-fetch.js').CacheState} state - What the Claude reader saw.
      * @param {import('../settings.js').Settings} settings - The current settings.
      * @param {Date} now - The current time.
-     * @returns {void}
+     * @param {string | null} [accountUuid] - The signed-in account's identifier.
+     * @returns {import('../providers/claude/resets.js').ClaudeResets | null} The current account's reset summary.
      */
-    fetchIfDue: (state, settings, now) => {
+    readResets: (state, settings, now, accountUuid = null) => {
       if (vscode.window.state.focused) fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes))
+
+      /** The config file identifying the selected profile. */
+      const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
+
+      if (!resetInventory || state.access !== 'subscription' || resetInventory.accountUuid !== accountUuid ||
+        resetInventory.configFile !== globalConfigPath(configDirectory, usesConfigDirVariable)) return null
+
+      return summarizeResetGrants(resetInventory.grants, now)
     },
 
     /**

@@ -67,13 +67,13 @@ test('fetches nothing while the window doesn\'t have focus, and fetches once it 
   })
 
   window.state.focused = false
-  usage.fetchIfDue(dueState, settings, new Date())
+  usage.readResets(dueState, settings, new Date())
   await delay(200)
 
   assert.deepEqual(await readFakeLog(logPath), [])
 
   window.state.focused = true
-  usage.fetchIfDue(dueState, settings, new Date())
+  usage.readResets(dueState, settings, new Date())
   await fetched
 
   /** The runs the fetch made. */

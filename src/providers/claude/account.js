@@ -18,6 +18,7 @@ import { dateOrNull, makeLimit } from '../../usage/model.js'
 /**
  * What Claude Code's global config file says of the signed-in account.
  * @typedef {object} ClaudeAccount
+ * @property {string | null} accountUuid - The signed-in account's identifier.
  * @property {string | null} plan - The account's plan, such as `Max 5x`.
  * @property {'subscription' | 'api' | null} access - Whether the account signs in with a subscription or an API key.
  * @property {CachedUsage | null} usage - The account's cached rate limits, or null when there are none for this account.
@@ -27,7 +28,7 @@ import { dateOrNull, makeLimit } from '../../usage/model.js'
  * The account reading when the config file is missing or records no account.
  * @type {ClaudeAccount}
  */
-const noAccount = Object.freeze({ plan: null, access: null, usage: null })
+const noAccount = Object.freeze({ accountUuid: null, plan: null, access: null, usage: null })
 
 /**
  * Find Claude Code's global config file, which records the signed-in account.
@@ -151,7 +152,10 @@ function readCachedUsage(data) {
  * @returns {ClaudeAccount} The account's plan, access, and cached rate limits.
  */
 function toAccount(data) {
-  return { plan: formatClaudePlan(data?.oauthAccount), access: readClaudeAccess(data), usage: readCachedUsage(data) }
+  /** The signed-in account details. */
+  const account = data?.oauthAccount
+
+  return { accountUuid: typeof account?.accountUuid === 'string' ? account.accountUuid : null, plan: formatClaudePlan(account), access: readClaudeAccess(data), usage: readCachedUsage(data) }
 }
 
 /**

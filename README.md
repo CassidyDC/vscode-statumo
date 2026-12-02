@@ -47,6 +47,8 @@ Claude Code also keeps the account usage it last fetched in `~/.claude.json`. Th
 
 Usage needs Claude Code 2.1.304 or later. When Usage isn't installed, or an update to it ships with Statumo, Statumo offers to install it. Choose **Install** or **Update**, and Statumo runs Claude Code's own command line to register its copy of the mod as the `statumo` marketplace and install Usage at user scope, so every session writes its usage, whether it runs in the VS Code panel or a terminal. Each Statumo version keeps its copy of the mod in its own folder, so after Statumo updates, it quietly points the `statumo` marketplace at the new copy. Statumo uses the command line that ships with the Claude Code extension, or `claude` on your `PATH`. Start a new Claude Code session, or restart running ones, once it's installed. **Don't Ask Again** turns the offer off, and **Statumo: Install or Update the Usage Mod for Claude Code** runs it any time.
 
+For signed-in Claude subscriptions, the hover's **Usage Resets** section shows the number of available limit resets and which day the next one expires. The hover's refresh icon fetches the count now. **Open Claude Usage** opens the settings page where you can redeem a reset. The section appears when Anthropic's undocumented usage endpoint returns the reset inventory.
+
 To install Usage by hand instead, from the root of a Statumo checkout:
 
 ```sh
@@ -88,13 +90,14 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 ## Privacy
 
-Statumo makes no network requests of its own. It reads files on your machine and runs Claude Code's and Codex's own programs, which contact their services with your existing sign-ins.
+Statumo reads files on your machine, runs Claude Code's and Codex's programs, and makes a read-only request to Anthropic for Claude reset availability.
 
 What runs without asking:
 
 - **Reading files.** Statumo reads the Usage mod's files, the end of the followed Claude Code session's transcript for its title and of the newest session's transcript for usage-limit stops, Codex's session logs and session index, and the two sign-in files below.
 - **Sign-in files.** `~/.claude.json` and `~/.codex/auth.json` also hold an API key and sign-in tokens. Statumo keeps only the plan, the billing type, whether a key is saved, and Codex's `auth_mode`.
 - **`claude -p /usage`.** Every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus, Statumo has Claude Code fetch your account's usage. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns it off. It's skipped for an API key.
+- **Claude reset inventory.** After a Claude usage refresh, Statumo reads the selected subscription's access token from the macOS Keychain or its `.credentials.json` file and sends it to `api.anthropic.com` to check the available resets. The grants are held in memory for the signed-in profile. The access token is used only for that request.
 - **`codex app-server`.** Every 5 minutes while a window has focus, and on opening or focusing a window if there's no reading from the last minute, Statumo asks the Codex app server for your limits and usage resets. Turning off the Codex item with `statumo.codex.enabled` stops it. Statumo saves the latest limits and reset details locally in the extension's profile storage so other windows can display them.
 - **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days.
 - **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.

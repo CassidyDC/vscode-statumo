@@ -67,7 +67,7 @@ function activate(context) {
   /** The tools. */
   const tools = createTools({
     getCodexLive: codexResets.latest,
-    onClaudeCache: claudeUsage.fetchIfDue,
+    readClaudeResets: claudeUsage.readResets,
   })
 
   /** Each tool's status bar item. */
