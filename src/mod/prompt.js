@@ -6,9 +6,9 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as vscode from 'vscode'
-import { runClaudeJson } from '../providers/claude/cli.js'
+import { readClaudeVersion, runClaudeJson } from '../providers/claude/cli.js'
 import { locateClaudeCli } from '../host/claude-cli.js'
-import { findInstalledMod, findMarketplaceFolder, isMarketplaceStale, modId, planModAction } from './plan.js'
+import { findInstalledMod, findMarketplaceFolder, isClaudeTooOld, isMarketplaceStale, minimumClaudeVersion, modId, planModAction } from './plan.js'
 
 /**
  * The global state key that records the user asked not to be offered the mod again.
@@ -37,6 +37,7 @@ const offerIntervalMs = 86_400_000
  * @property {import('./plan.js').InstalledMod | null} installed - The installed mod, or null.
  * @property {'install' | 'update' | null} action - What to do, or null when the mod is current.
  * @property {boolean} isMarketplaceStale - Whether the `statumo` marketplace is added from another Statumo version's folder.
+ * @property {string | null} claudeVersion - The Claude Code command line's version, or null when it couldn't be read.
  */
 
 /**
@@ -77,6 +78,7 @@ async function inspectMod(context) {
   const bundledVersion = await readBundledVersion(modFolder(context))
   const installed = findInstalledMod(await runClaudeJson(cli, ['plugin', 'list'], env))
   const marketplaceFolder = findMarketplaceFolder(await runClaudeJson(cli, ['plugin', 'marketplace', 'list'], env))
+  const claudeVersion = await readClaudeVersion(cli, env).catch(() => null)
 
   return {
     cli,
@@ -85,7 +87,20 @@ async function inspectMod(context) {
     installed,
     action: planModAction(installed, bundledVersion),
     isMarketplaceStale: isMarketplaceStale(marketplaceFolder, modFolder(context)),
+    claudeVersion,
   }
+}
+
+/**
+ * Tell the person that Claude Code is too old for the Usage mod, naming the version it needs. The
+ * installed mod, if any, stays as it is.
+ * @param {ModState} state - What Statumo found.
+ * @param {import('vscode').LogOutputChannel} log - Statumo's log.
+ * @returns {void}
+ */
+function warnClaudeTooOld(state, log) {
+  log.warn(`Claude Code ${state.claudeVersion} is older than ${minimumClaudeVersion}, so Statumo didn't ${state.action} the Usage mod.`)
+  void vscode.window.showWarningMessage(`The Usage mod for Claude Code needs Claude Code ${minimumClaudeVersion} or later, and Statumo found ${state.claudeVersion}. Update Claude Code, then run Statumo: Install or Update the Usage Mod for Claude Code.`)
 }
 
 /**
@@ -196,6 +211,11 @@ async function offerClaudeMod(context, log) {
 
   await context.globalState.update(offeredAtKey, Date.now())
 
+  if (isClaudeTooOld(state.claudeVersion)) {
+    warnClaudeTooOld(state, log)
+    return
+  }
+
   /** The offer's message and its main button. */
   const message = state.action === 'install'
     ? 'Statumo needs the Usage mod for Claude Code to show Claude\'s context and rate limits. Install it?'
@@ -234,6 +254,11 @@ async function installClaudeMod(context, log) {
   if (!state.action) {
     await repointMarketplace(context, state, log)
     void vscode.window.showInformationMessage(`The Usage mod for Claude Code is up to date (${state.installed?.version}).`)
+    return
+  }
+
+  if (isClaudeTooOld(state.claudeVersion)) {
+    warnClaudeTooOld(state, log)
     return
   }
 

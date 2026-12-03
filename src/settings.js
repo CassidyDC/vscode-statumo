@@ -53,7 +53,7 @@ function readSettings() {
     timeFormat: config.get('timeFormat') === '24h' ? '24h' : '12h',
     showTimeUntilReset: config.get('showTimeUntilReset', true) === true,
     contextIdleHours: Math.max(0, Number(config.get('contextIdleHours', 4)) || 0),
-    highlightWaitingChats: config.get('highlightWaitingChats', true) === true,
+    highlightWaitingChats: config.get('highlightWaitingChats', false) === true,
     claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),

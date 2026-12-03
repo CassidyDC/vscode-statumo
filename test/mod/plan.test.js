@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compareVersions, findInstalledMod, findMarketplaceFolder, isMarketplaceStale, planModAction } from '../../src/mod/plan.js'
+import { compareVersions, findInstalledMod, findMarketplaceFolder, isClaudeTooOld, isMarketplaceStale, planModAction } from '../../src/mod/plan.js'
 
 test('compares versions part by part', () => {
   assert.ok(compareVersions('0.2.0', '0.3.0') < 0)
@@ -50,4 +50,11 @@ test('installs a missing mod, updates an older one, and leaves a current one alo
   assert.equal(planModAction({ version: '0.2.0', scope: 'user' }, '0.3.0'), 'update')
   assert.equal(planModAction({ version: '0.3.0', scope: 'user' }, '0.3.0'), null)
   assert.equal(planModAction({ version: '0.4.0', scope: 'user' }, '0.3.0'), null)
+})
+
+test('holds only a known Claude Code older than 2.1.326 against the mod', () => {
+  assert.equal(isClaudeTooOld('2.1.325'), true)
+  assert.equal(isClaudeTooOld('2.1.326'), false)
+  assert.equal(isClaudeTooOld('2.2.0'), false)
+  assert.equal(isClaudeTooOld(null), false)
 })

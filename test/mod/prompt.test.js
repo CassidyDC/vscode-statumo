@@ -1,6 +1,6 @@
 /**
  * Usage mod offer tests.
- * @file Check how Statumo offers the Usage mod: remembering Don't Ask Again, skipping an offer another window just made, and pointing a stale marketplace at the new copy without asking, with a fake VS Code API and a fake Claude Code.
+ * @file Check how Statumo offers the Usage mod: remembering Don't Ask Again, skipping an offer another window just made, pointing a stale marketplace at the new copy without asking, and refusing a Claude Code too old for the mod, with a fake VS Code API and a fake Claude Code.
  */
 
 import assert from 'node:assert/strict'
@@ -8,7 +8,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
-import { offerClaudeMod } from '../../src/mod/prompt.js'
+import { installClaudeMod, offerClaudeMod } from '../../src/mod/prompt.js'
 import { readFakeLog, writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
 import { answerWith, callsTo, fakeContext, reset, setConfiguration, setExtension } from '../support/fake-vscode.js'
 
@@ -45,9 +45,10 @@ after(() => fs.rm(root, { recursive: true, force: true }))
  * @param {object} lists - What the command line lists.
  * @param {object[]} lists.plugins - What `claude plugin list` prints.
  * @param {object[]} [lists.marketplaces] - What `claude plugin marketplace list` prints.
+ * @param {string} [lists.version] - The version `claude --version` prints.
  * @returns {Promise<string>} The log of the command line's runs.
  */
-async function installFakeClaude({ plugins, marketplaces = [] }) {
+async function installFakeClaude({ plugins, marketplaces = [], version }) {
   written.count += 1
 
   /** The test's own folder, and the command line's log. */
@@ -55,7 +56,7 @@ async function installFakeClaude({ plugins, marketplaces = [] }) {
   const logPath = path.join(folder, 'runs.jsonl')
 
   /** The fake extension's folder. */
-  const extensionPath = await writeFakeExtension(folder, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath, plugins, marketplaces }))
+  const extensionPath = await writeFakeExtension(folder, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath, plugins, marketplaces, version }))
 
   setExtension('anthropic.claude-code', extensionPath)
 
@@ -151,4 +152,23 @@ test('points a stale marketplace at the new copy of the mod without asking', asy
   assert.ok((await readFakeLog(logPath)).some(run => run.args.join(' ') === `plugin marketplace add ${modFolder} --json`))
   assert.ok(log.messages.includes(`Pointed the Statumo marketplace at ${modFolder}.`))
   assert.equal(context.globalState.values.has('statumo.claudeMod.offeredAt'), false)
+})
+
+test('refuses to install or update the mod for a Claude Code too old to run it, from the offer and the command', async () => {
+  /** The command line's log, Statumo's context, and the log of Statumo's notes. */
+  const logPath = await installFakeClaude({ plugins: [{ id: 'usage@statumo', version: '1.0.0', scope: 'user' }], version: '2.1.325' })
+  const context = fakeContext({ extensionPath: statumoFolder })
+  const log = recordingLog()
+
+  await offerClaudeMod(context, log)
+  await installClaudeMod(context, log)
+
+  /** The warnings shown. */
+  const warnings = callsTo('showWarningMessage').map(([message]) => String(message))
+
+  assert.equal(warnings.length, 2)
+  assert.ok(warnings.every(message => /needs Claude Code 2\.1\.326 or later, and Statumo found 2\.1\.325/.test(message)))
+  assert.deepEqual(callsTo('showInformationMessage'), [])
+  assert.equal((await readFakeLog(logPath)).some(run => run.args.includes('update') || run.args.includes('install')), false)
+  assert.ok(log.messages.some(message => /older than 2\.1\.326/.test(message)))
 })

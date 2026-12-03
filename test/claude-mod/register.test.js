@@ -196,10 +196,12 @@ async function runHook(name, $, event, from = hooks) {
 }
 
 /**
- * Let pending promises settle.
- * @returns {Promise<void>} Resolves after a few turns of the event loop.
+ * Let pending promises and file writes settle.
+ * @returns {Promise<void>} Resolves after a short wait and a few turns of the event loop.
  */
 async function settle() {
+  await new Promise(resolve => setTimeout(resolve, 25))
+
   for (let index = 0; index < 20; index++) await new Promise(resolve => setImmediate(resolve))
 }
 

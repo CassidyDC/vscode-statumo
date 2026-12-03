@@ -63,14 +63,15 @@ lines.on('line', line => {
  * @param {string} options.logPath - The file the program logs its arguments and `CLAUDE_CONFIG_DIR` to.
  * @param {object[]} [options.plugins] - What `claude plugin list` prints, by default the Usage mod, installed and newer than any copy.
  * @param {object[]} [options.marketplaces] - What `claude plugin marketplace list` prints, by default none.
+ * @param {string} [options.version] - The version `claude --version` prints.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@statumo', version: '999.0.0', scope: 'user' }], marketplaces = [] }) {
+async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@statumo', version: '999.0.0', scope: 'user' }], marketplaces = [], version = '9.9.9' }) {
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
-if (args[0] === '--version') console.log('9.9.9 (Claude Code)')
+if (args[0] === '--version') console.log(${JSON.stringify(`${version} (Claude Code)`)})
 else if (args[0] === 'plugin' && args[1] === 'list') console.log(${JSON.stringify(JSON.stringify(plugins))})
 else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'list') console.log(${JSON.stringify(JSON.stringify(marketplaces))})
 else if (args[0] === 'plugin') console.log('[]')

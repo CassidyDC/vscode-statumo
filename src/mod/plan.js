@@ -90,6 +90,23 @@ function isMarketplaceStale(marketplaceFolder, bundledFolder) {
 }
 
 /**
+ * The oldest Claude Code that runs the Usage mod. Earlier versions load it but give it no
+ * `$.session.info()`, so it can't find where to write and reports nothing.
+ * @type {string}
+ */
+const minimumClaudeVersion = '2.1.326'
+
+/**
+ * Whether a Claude Code version is too old to run the Usage mod. A version that couldn't be read
+ * isn't held against the install.
+ * @param {string | null} version - The Claude Code version, such as `2.1.336`.
+ * @returns {boolean} True when the version is known and older than the minimum.
+ */
+function isClaudeTooOld(version) {
+  return version !== null && compareVersions(version, minimumClaudeVersion) < 0
+}
+
+/**
  * Decide what to do with the Usage mod: install it when it's missing, update it when the copy that
  * ships with Statumo is newer, or nothing.
  * @param {InstalledMod | null} installed - The installed mod, or null.
@@ -101,4 +118,4 @@ function planModAction(installed, bundledVersion) {
   return compareVersions(installed.version, bundledVersion) < 0 ? 'update' : null
 }
 
-export { compareVersions, findInstalledMod, findMarketplaceFolder, isMarketplaceStale, modId, planModAction }
+export { compareVersions, findInstalledMod, findMarketplaceFolder, isClaudeTooOld, isMarketplaceStale, minimumClaudeVersion, modId, planModAction }

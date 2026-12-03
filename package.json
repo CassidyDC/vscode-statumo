@@ -804,8 +804,8 @@
         },
         "statumo.highlightWaitingChats": {
           "type": "boolean",
-          "default": true,
-          "markdownDescription": "Color an item with `statumo.waitingForeground` while its chat waits for your approval or answer, so the waiting arrow stands out. Turn it off to keep the status bar’s own color and show the arrow alone."
+          "default": false,
+          "markdownDescription": "Color an item with `statumo.waitingForeground` while its chat waits for your approval or answer, so the waiting arrow stands out. Off by default, since the color’s default, `editorInfo.foreground`, is hard to see on a blue status bar such as Dark+ and Light+ use, or while debugging."
         },
         "statumo.claude.enabled": {
           "type": "boolean",

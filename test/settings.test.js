@@ -1,6 +1,6 @@
 /**
  * Settings tests.
- * @file Check how Statumo reads its settings: the idle cut-off, the Codex home folder, and the Claude profile, with a fake VS Code API.
+ * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, and the Claude profile, with a fake VS Code API.
  */
 
 import assert from 'node:assert/strict'
@@ -33,6 +33,14 @@ test('reads a negative idle cut-off as 0, which always shows the context', () =>
   setConfiguration({ 'statumo.contextIdleHours': -3 })
 
   assert.equal(readSettings().contextIdleHours, 0)
+})
+
+test('leaves the waiting accent off unless it is turned on', () => {
+  assert.equal(readSettings().highlightWaitingChats, false)
+
+  setConfiguration({ 'statumo.highlightWaitingChats': true })
+
+  assert.equal(readSettings().highlightWaitingChats, true)
 })
 
 test('expands a Codex home folder that starts with ~ to the home folder', () => {
