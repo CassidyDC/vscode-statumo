@@ -2,6 +2,8 @@
 
 Statumo should show a static, left-pointing arrow through the vertical center of the provider logo when the chat it follows is blocked on a person. The arrow replaces the working spinner until the request is answered, dismissed, or interrupted. The provider logo and usage rings keep their existing layout.
 
+**Outcome (2026-12-04).** Claude Code waiting shipped in `c3f8c5c` and `8f39dcb`, with the accent off by default and the Usage mod's minimum raised to Claude Code 2.1.326. Codex failed step 0, so section 3 moved to [the Codex waiting plan](../generated/codex-waiting-status.md).
+
 Step 0 runs before any implementation. Its results gate each provider separately: a provider ships waiting only when its stock VS Code extension can reliably attribute and clear a wait for the followed chat. If neither passes, this plan pauses.
 
 ## 0. Verify both signals in the project Tart VM
