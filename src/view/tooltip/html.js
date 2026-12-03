@@ -151,7 +151,7 @@ function gapRow(columns, height = headingGap) {
  */
 function tooltipTitle(text, link = null, icon = null) {
   /** The heading's cell. */
-  const heading = `<td><h2>${icon ? `<span class="codicon codicon-${icon}"></span>\u00a0` : ''}${escapeHtml(text)} · ${dim('Statumo')}</h2></td>`
+  const heading = `<td><h2>${icon ? `<span class="codicon codicon-${icon}"></span>\u00a0` : ''}${escapeHtml(text)} ${dim('· Statumo')}</h2></td>`
 
   if (!link) return `<table><tr>${heading}</tr></table>`
 
