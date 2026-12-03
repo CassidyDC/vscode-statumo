@@ -25,6 +25,28 @@ Run every check in the project Tart VM, never on the host. The linked upstream s
    - Quickly confirm that the bundled version's rollout logs leave out approval and user-input requests. Upstream Codex lists them as transient events it doesn't persist, so logs can't show a prompt is still open. A tool call in the log is not evidence of an open prompt. [Codex rollout persistence policy](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs)
    - If the stock extension's server isn't reachable, Codex waiting becomes a follow-up plan, and Codex keeps working and idle. A shared daemon running elsewhere does not establish coverage. The documented Codex `PermissionRequest` hook fires before a prompt can be shown and has no matching completion event, so it can't serve as the source either. [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest)
 
+### Step 0 results (2026-12-03, project Tart VM)
+
+Run in `statumo-test` (macOS 26.6.2, VS Code 1.148). Claude Code ran against a local fake Messages API (`ANTHROPIC_BASE_URL`) that scripts tool calls, with a probe mod that logged every `session.state` event and `$.session.info().state`.
+
+**Claude Code: passes.** Ship section 2.
+
+- `session.state` first ships in Claude Code 2.1.333; 2.1.332, the extension version before it, doesn't have it. The stock VS Code extension 2.1.336 raises it and fills `$.session.info().state`.
+- An approval card enters `waiting` (`permission prompt`) and an `AskUserQuestion` prompt enters `waiting` (`input needed`). Each clears through `busy` to `idle` after answering, denying, canceling with Esc, and closing the question card. Closing the chat tab clears the wait and ends the session.
+- A subagent's permission prompt raises `waiting` (`permission prompt`), even after the main turn has ended while the agent runs in the background. Subagent prompts are covered.
+- Each VS Code chat tab runs its own Claude Code process, so two chats never share a process there. Each process reports only its own conversation's state and ID.
+- Two processes on one chat (the VS Code tab and `claude --resume` in a terminal) both report the same session ID, each with its own state: the VS Code process stayed `idle` while the terminal showed a prompt.
+- `/model` in the terminal, and a notice the terminal showed at startup, raise `waiting` (`dialog open`). Statumo doesn't count `dialog open` as waiting.
+- A plugin's hot reload waited until the turn ended, so the re-raise while waiting wasn't observed. The mod still seeds from `$.session.info().state`.
+- **Version guard.** Claude Code 2.1.304 refuses a whole hooks module that names `session.state`, at load and before any `try`/`catch` runs, and a plugin can have only one hooks module. The guard hooks the `session.*` namespace and acts when `next.event` is `session.state`. That module loads and keeps reporting usage on 2.1.304, and gets the state on 2.1.336, so the minimum stays at 2.1.304.
+- **Attribution and ownership.** Every process that runs the new mod writes its own status file beside the session file, `statumo/sessions/<session-id>.status/<process>.json`, holding its pending wait and a status timestamp that a one-minute heartbeat moves in every state. A wait counts only when exactly one live process reports the session. With two or more, Statumo shows working or idle. The session file keeps the chat-level fields, which waits never touch.
+
+**Codex: fails.** Section 3 becomes a follow-up plan, and Codex keeps working and idle.
+
+- The Codex extension 26.1123.101703 (bundled `codex-cli` 0.173.0-alpha.4.1, macOS arm64) starts `codex app-server --analytics-default-enabled`, which serves only its own stdio. It opens no listening socket, and `codex app-server proxy` finds no control socket at `~/.codex/app-server-control/app-server-control.sock`.
+- A standalone `codex app-server` reports `codexHome` and an empty `thread/loaded/list` while the extension's server runs, so it can't see the extension's threads.
+- Upstream's rollout policy lists `ExecApprovalRequest`, `ApplyPatchApprovalRequest`, `RequestPermissions`, and `RequestUserInput` among the events it doesn't persist, so the rollout log can't show an open prompt.
+
 ## 1. Model waiting as live session activity
 
 - Extend [`SessionReading`](../../../src/usage/model.js) with `activity: 'waiting'` and an optional reason of `approval` or `input`. Use a generic waiting label when the provider supplies no recognized reason. Keep ordinary final messages, including questions in prose, in the idle state.
