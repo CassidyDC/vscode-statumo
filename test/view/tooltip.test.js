@@ -100,7 +100,7 @@ test('shows when the Fable limit was read only when it differs from the other li
   /** The tooltip with the Fable limit read apart. */
   const tooltip = buildTooltip('Claude Code', apart, thresholds, now)
 
-  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Fable Read'))
+  assert.ok(tooltip.indexOf('Fable Read') < tooltip.indexOf('Chat Activity'))
 })
 
 test('lays out each tooltip section as one table of label and note, heading-sized amount, then bar', () => {
@@ -119,7 +119,7 @@ test('lays out each tooltip section as one table of label and note, heading-size
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
   assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Chat Activity<.*<\/table>$/)
-  assert.match(sections[4], /Provided by Statumo/)
+  assert.doesNotMatch(sections[4], /Provided by Statumo/)
   assert.equal(footerDetail(sections[4], 'Chat'), 'Fix [link](https://example.com) *now*')
   assert.equal(footerDetail(sections[4], 'Plan'), 'Plus Subscription')
   assert.equal(footerDetail(sections[4], 'Folder'), '/work/project')
@@ -136,11 +136,20 @@ test('shows reset times on the chosen clock, with the time until each reset when
   assert.match(detailed, />Resets Nov 27 at 09:00 \(4d 23h\)</)
 })
 
-test('leaves a gap row after the footer\'s last row', () => {
+test('leaves only a gap after the Chat Activity row', () => {
   /** The tooltip's footer. */
   const footer = buildTooltip('Codex', makeUsage(), thresholds, now).split('\n\n---\n\n').at(-1)
 
-  assert.match(footer, /<\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>/)
+  assert.match(footer, />Chat Activity<\/span><\/td><td width="12"><\/td><td><span[^>]*>2m ago<\/span><\/td><\/tr><tr><td colspan="3" height="1"><\/td><\/tr><\/table>$/)
+})
+
+test('omits the footer when there are no details to show', () => {
+  /** Usage without a session, plan, or limits read time, and its tooltip's sections. */
+  const usage = makeUsage({ session: null, limitsUpdatedAt: null })
+  const sections = buildTooltip('Codex', usage, thresholds, now).split('\n\n---\n\n')
+
+  assert.equal(sections.length, 4)
+  assert.match(sections[3], /Weekly limit/)
 })
 
 test('shows the chat activity and when the limits were read in their own rows', () => {
@@ -150,7 +159,7 @@ test('shows the chat activity and when the limits were read in their own rows', 
 
   assert.equal(footerDetail(tooltip, 'Chat Activity'), '2m ago')
   assert.equal(footerDetail(tooltip, 'Limits Read'), '3h 15m ago')
-  assert.ok(tooltip.indexOf('Chat Activity') < tooltip.indexOf('Limits Read'))
+  assert.ok(tooltip.indexOf('Limits Read') < tooltip.indexOf('Chat Activity'))
 })
 
 test('leaves out when the limits were read when it shows the same age as the chat activity', () => {

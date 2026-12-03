@@ -17,13 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep Claude's weekly Fable limit current by having Claude Code fetch the account's usage again every 15 minutes once it's been used since the last fetch, running `/usage` in the background without using tokens or leaving a session behind. The `statumo.claude.usageRefreshMinutes` setting sets how often, and `0` turns it off.
 - Add a refresh icon at the right of each hover's title that fetches the tool's usage right away, and the **Statumo: Fetch Claude Code Usage Now** and **Statumo: Fetch Codex Usage Now** commands that do the same.
 - Link the extension's page to its GitHub repository, issues, and README.
-- Show each provider’s icon and usage title in its hover, with a Statumo attribution in the footer.
+- Show each provider’s icon and usage title in its hover.
 
 ### Changed
 
 - Show VS Code's loading spinner in place of the refresh icon in the Claude and ChatGPT hovers while usage is being fetched.
 - Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
-- Move the hover's **Chat Activity** row above the **Limits Read** and **Fable Read** rows, so it follows the chat, folder and plan it describes.
+- Show **Chat Activity** as the last row in the hover footer.
 - Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.
 - Title the Claude and Codex hovers **Claude Usage · Statumo** and **ChatGPT Usage · Statumo**, with the dot and Statumo text dimmed using the current theme.
 - Describe in the README's privacy section every program Statumo runs, when each runs without asking, which settings turn each off, and what Statumo keeps from the sign-in files it opens.

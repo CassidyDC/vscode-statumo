@@ -9,7 +9,7 @@ import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../..
 import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandLink, countAmount, countSection, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -114,13 +114,13 @@ function planLabel({ plan, access = null }) {
 
 /**
  * Build the tooltip's footer: a table of the session's chat title, the session's folder, the plan,
- * the chat's last activity, and when the limits were read, each labelled on the left. The limits'
+ * when the limits were read, and the chat's last activity, each labelled on the left. The limits'
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
  * other limits.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
- * @returns {string} The footer's HTML, including its attribution.
+ * @returns {string} The footer's HTML, or an empty string when there are no details.
  */
 function footerSection(usage, now) {
   /** The workspace's session, the plan's description, and the footer's rows. */
@@ -139,15 +139,15 @@ function footerSection(usage, now) {
 
   if (plan) rows.push(footerRow('Plan', plan))
 
-  if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
-
   if (limitsAge && limitsAge !== activityAge) rows.push(footerRow('Limits Read', limitsAge))
 
   if (usage.limits.sevenDayFable && usage.fableUpdatedAt && usage.fableUpdatedAt.getTime() !== usage.limitsUpdatedAt?.getTime()) {
     rows.push(footerRow('Fable Read', formatAge(usage.fableUpdatedAt, now)))
   }
 
-  return `<table>${gapRow(3)}${rows.join('')}<tr><td colspan="3">${dim('Provided by Statumo')}</td></tr>${gapRow(3, footerEndGap)}</table>`
+  if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
+
+  return rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 }
 
 export { contextSection, footerSection, limitSection, resetSection }
