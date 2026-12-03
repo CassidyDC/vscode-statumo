@@ -141,7 +141,7 @@ function gapRow(columns, height = headingGap) {
 }
 
 /**
- * Build the tooltip's title: the tool's icon, then a second-level heading's text, in a table, so it
+ * Build the tooltip's title with the tool's icon and a dimmed Statumo suffix, in a table, so it
  * has the same inset as the sections' tables, whose cells the hover sanitizer won't let lose their
  * default padding and spacing. A link sits at the right edge, across from the heading, when there is one.
  * @param {string} text - The title, unescaped.
@@ -151,7 +151,7 @@ function gapRow(columns, height = headingGap) {
  */
 function tooltipTitle(text, link = null, icon = null) {
   /** The heading's cell. */
-  const heading = `<td><h2>${icon ? `<span class="codicon codicon-${icon}"></span>\u00a0` : ''}${escapeHtml(text)}</h2></td>`
+  const heading = `<td><h2>${icon ? `<span class="codicon codicon-${icon}"></span>\u00a0` : ''}${escapeHtml(text)} · ${dim('Statumo')}</h2></td>`
 
   if (!link) return `<table><tr>${heading}</tr></table>`
 
