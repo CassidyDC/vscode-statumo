@@ -71,7 +71,7 @@ Statumo also asks the Codex app server for the account's current limits and usag
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
-| `statumo.showTimeUntilReset` | `false` | Add how long until each limit resets after its reset time in the hover, such as `(4h 30m)`. |
+| `statumo.showTimeUntilReset` | `true` | Show a countdown beside each limit’s percentage in the hover, such as `4h 30m`. |
 | `statumo.contextIdleHours` | `4` | Hours a chat may go without activity before its context stops showing. `0` always shows the last chat's context. |
 | `statumo.claude.enabled` | `true` | Show the Claude Code item. |
 | `statumo.claude.configDirectory` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. Naming `~/.claude` uses it even when `CLAUDE_CONFIG_DIR` points elsewhere. Statumo reads this folder and runs Claude Code with it. |

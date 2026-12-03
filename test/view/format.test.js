@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatClock, formatReset, formatTokens } from '../../src/view/format.js'
+import { formatClock, formatReset, formatResetCountdown, formatTokens } from '../../src/view/format.js'
 
 test('formats token counts in thousands and millions', () => {
   assert.equal(formatTokens(48_300), '48.3k')
@@ -23,15 +23,37 @@ test('writes times of day on a 12-hour or 24-hour clock', () => {
   assert.equal(formatClock(new Date(2026, 10, 22, 14, 30), '24h'), '14:30')
 })
 
-test('adds the time until a reset only when asked', () => {
+test('formats the reset time for either clock and can omit its day', () => {
   /** A fixed current time, and a reset four and a half hours later. */
   const now = new Date(2026, 10, 22, 10, 0)
   const resetsAt = new Date(2026, 10, 22, 14, 30)
 
   assert.equal(formatReset(resetsAt, now), 'today at 2:30 PM')
   assert.equal(formatReset(resetsAt, now, { timeFormat: '24h' }), 'today at 14:30')
-  assert.equal(formatReset(resetsAt, now, { showTimeUntilReset: true }), 'today at 2:30 PM (4h 30m)')
   assert.equal(formatReset(resetsAt, now, { showDay: false }), 'at 2:30 PM')
+})
+
+test('formats countdowns in nonzero weeks, days, hours, and minutes', () => {
+  /** A common start and reset times with and without zero-valued units. */
+  const now = new Date(2026, 10, 22, 10, 0)
+
+  assert.equal(formatResetCountdown(new Date(2026, 11, 7, 12, 5), now), '2w 1d 2h 5m')
+  assert.equal(formatResetCountdown(new Date(2026, 10, 29, 10, 0), now), '1w')
+  assert.equal(formatResetCountdown(new Date(2026, 10, 23, 10, 5), now), '1d 5m')
+})
+
+test('changes countdowns on clock-minute boundaries and shows at least a minute until reset', () => {
+  /** Two reset times with different seconds. */
+  const first = new Date(2026, 10, 22, 10, 5, 5)
+  const second = new Date(2026, 10, 22, 10, 6, 35)
+
+  assert.equal(formatResetCountdown(first, new Date(2026, 10, 22, 10, 0, 1)), '5m')
+  assert.equal(formatResetCountdown(second, new Date(2026, 10, 22, 10, 0, 1)), '6m')
+  assert.equal(formatResetCountdown(first, new Date(2026, 10, 22, 10, 0, 59)), '5m')
+  assert.equal(formatResetCountdown(second, new Date(2026, 10, 22, 10, 0, 59)), '6m')
+  assert.equal(formatResetCountdown(first, new Date(2026, 10, 22, 10, 1)), '4m')
+  assert.equal(formatResetCountdown(second, new Date(2026, 10, 22, 10, 1)), '5m')
+  assert.equal(formatResetCountdown(first, new Date(2026, 10, 22, 10, 5, 4)), '1m')
 })
 
 test('names the reset day today or tomorrow, and dates any later day', () => {

@@ -63,8 +63,8 @@ test('shows a window whose reset has passed at 0% with when it reset', () => {
     },
   })
 
-  /** The usage's tooltip, with the time until each reset asked for. */
-  const tooltip = buildTooltip('Codex', usage, { ...thresholds, showTimeUntilReset: true }, now)
+  /** The usage's tooltip, with countdowns enabled by default. */
+  const tooltip = buildTooltip('Codex', usage, thresholds, now)
 
   assert.match(tooltip, /<b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*>Last reset today at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>0% .*used/)
   assert.doesNotMatch(tooltip, /Inactive|No reading since the reset/)
@@ -83,7 +83,7 @@ test('adds a Weekly Fable limit section only once it is reported', () => {
   const sections = buildTooltip('Claude Code', usage, thresholds, now).split('\n\n---\n\n')
 
   assert.equal(sections.length, 6)
-  assert.match(sections[4], /<b><span class="codicon codicon-statumo-fable-symbol"><\/span>\u00a0Weekly Fable limit<\/b>.*Resets Nov 24 at 2:00 AM<.*<\/tr><tr><td colspan="2"><h2>3% .*used/)
+  assert.match(sections[4], /<b><span class="codicon codicon-statumo-fable-symbol"><\/span>\u00a0Weekly Fable limit<\/b>.*Resets Nov 24 at 2:00 AM<\/span><\/td><\/tr><tr><td><h2>3% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">1d 16h<\/span><\/td><\/tr>/)
   assert.doesNotMatch(sections[4], /command:/)
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Fable/)
 })
@@ -116,8 +116,8 @@ test('lays out each tooltip section as one table of label and note, heading-size
   assert.equal(sections.length, 5)
   assert.equal(sections[0], `<table><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0ChatGPT Usage <span style="color:var(--vscode-descriptionForeground);">· Statumo</span></h2></td></tr></table>`)
   assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
-  assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<.*<\/tr><tr><td colspan="2"><h2>16% .*used/)
-  assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<.*<\/tr><tr><td colspan="2"><h2>39% .*used/)
+  assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<\/span><\/td><\/tr><tr><td><h2>16% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4h 30m<\/span><\/td><\/tr><tr><td colspan="2"><h6>/)
+  assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<\/span><\/td><\/tr><tr><td><h2>39% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4d 23h<\/span><\/td><\/tr>/)
   assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Chat Activity<.*<\/table>$/)
   assert.doesNotMatch(sections[4], /Provided by Statumo/)
   assert.equal(footerDetail(sections[4], 'Chat'), 'Fix [link](https://example.com) *now*')
@@ -126,14 +126,15 @@ test('lays out each tooltip section as one table of label and note, heading-size
   assert.equal(footerDetail(sections[4], 'Chat Activity'), '2m ago')
 })
 
-test('shows reset times on the chosen clock, with the time until each reset when asked', () => {
-  /** The default tooltip, and one on a 24-hour clock with the time until each reset. */
+test('shows reset times on the chosen clock and can hide the countdowns', () => {
+  /** The default tooltip, and one on a 24-hour clock with countdowns disabled. */
   const tooltip = buildTooltip('Codex', makeUsage(), thresholds, now)
-  const detailed = buildTooltip('Codex', makeUsage(), { ...thresholds, timeFormat: '24h', showTimeUntilReset: true }, now)
+  const withoutCountdowns = buildTooltip('Codex', makeUsage(), { ...thresholds, timeFormat: '24h', showTimeUntilReset: false }, now)
 
   assert.match(tooltip, />Resets at 2:30 PM</)
-  assert.match(detailed, />Resets at 14:30 \(4h 30m\)</)
-  assert.match(detailed, />Resets Nov 27 at 09:00 \(4d 23h\)</)
+  assert.match(withoutCountdowns, />Resets at 14:30</)
+  assert.match(withoutCountdowns, />Resets Nov 27 at 09:00</)
+  assert.doesNotMatch(withoutCountdowns, /4h 30m|4d 23h/)
 })
 
 test('leaves only a gap after the Chat Activity row', () => {

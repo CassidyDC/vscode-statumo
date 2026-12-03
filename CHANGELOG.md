@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Show reset countdowns next to each limit's percentage by default, updating together each minute and using only nonzero weeks, days, hours, and minutes.
 - Show VS Code's loading spinner in place of the refresh icon in the Claude and ChatGPT hovers while usage is being fetched.
 - Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
 - Show **Chat Activity** as the last row in the hover footer.

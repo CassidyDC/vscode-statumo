@@ -213,28 +213,31 @@ function countAmount(count, word) {
 /**
  * Build a section's table: an empty row that spaces it from the rule above, a bold label with an
  * optional dimmed note aligned to the right edge, then the content across the full width, or with an
- * optional link aligned to the right edge across from it.
+ * optional detail aligned to the right edge across from it. Any bar below that detail spans both cells.
  *
- * A full-width table is the only way the hover sanitizer allows right alignment, so the note and link
+ * A full-width table is the only way the hover sanitizer allows right alignment, so the note and detail
  * end where the bar ends. The content sits in the table too, so it has the same inset as the label and
  * note, since the sanitizer won't let table cells lose their default padding and spacing.
  * @param {string} label - The section's label, as HTML.
  * @param {string | null} note - The note across from the label, as HTML, or null for none.
  * @param {string} content - The section's content, as HTML.
  * @param {number} contentGap - How many pixels tall the empty row above the content is, or 0 for none.
- * @param {string | null} [contentLink] - A link across from the content, as HTML, or null for none.
+ * @param {string | null} [detail] - A note or link across from the content, as HTML, or null for none.
+ * @param {string | null} [bar] - The bar below the content, as HTML, or null for none.
  * @returns {string} The section's HTML.
  */
-function sectionTable(label, note, content, contentGap, contentLink = null) {
+function sectionTable(label, note, content, contentGap, detail = null, bar = null) {
   /** How many columns the table has, and the note's table cell. */
-  const columns = note || contentLink ? 2 : 1
+  const columns = note || detail ? 2 : 1
   const noteCell = note ? `<td align="right">${note}</td>` : ''
 
   /** The row that holds the label and note, the empty row above the content, and the content's row. */
   const heading = `<tr><td><b>${label}</b></td>${noteCell}</tr>`
   const spacer = contentGap ? gapRow(columns, contentGap) : ''
-  const body = contentLink ? `<tr><td>${content}</td><td align="right">${contentLink}</td></tr>` : `<tr><td colspan="${columns}">${content}</td></tr>`
-  return `<table width="100%">${gapRow(columns)}${heading}${spacer}${body}</table>`
+  const body = detail ? `<tr><td>${content}</td><td align="right">${detail}</td></tr>` : `<tr><td colspan="${columns}">${content}${bar ?? ''}</td></tr>`
+  const barRow = detail && bar ? `<tr><td colspan="${columns}">${bar}</td></tr>` : ''
+
+  return `<table width="100%">${gapRow(columns)}${heading}${spacer}${body}${barRow}</table>`
 }
 
 /**
@@ -243,10 +246,11 @@ function sectionTable(label, note, content, contentGap, contentLink = null) {
  * @param {string | null} note - The note across from the label, unescaped, or null for none.
  * @param {string} value - The section's amount, as HTML.
  * @param {string | null} bar - The section's progress bar, or null for none.
+ * @param {string | null} [detail] - The note across from the amount, unescaped, or null for none.
  * @returns {string} The section's HTML.
  */
-function tooltipSection(label, note, value, bar) {
-  return sectionTable(label, dimNote(note), `${value}${bar ?? ''}`, 0)
+function tooltipSection(label, note, value, bar, detail = null) {
+  return sectionTable(label, dimNote(note), value, 0, dimNote(detail), bar)
 }
 
 /**

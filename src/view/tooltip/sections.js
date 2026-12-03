@@ -6,7 +6,7 @@
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
 import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
-import { formatAge, formatDay, formatReset, formatTokens } from '../format.js'
+import { formatAge, formatDay, formatReset, formatResetCountdown, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
 import { amount, commandLink, countAmount, countSection, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
@@ -55,10 +55,11 @@ function limitSection(key, limit, settings, now) {
     return tooltipSection(label, reset, amount(0, 'used'), progressBar(0))
   }
 
-  /** The rounded percent used, and when the window resets; the 5-hour window always resets within a day, so it skips the day. */
+  /** The rounded percent used, the reset time, and its optional countdown. The 5-hour window skips the day. */
   const used = percentUsed(limit)
-  const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { ...settings, showDay: key !== 'fiveHour' })}` : null
-  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)))
+  const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { timeFormat: settings.timeFormat, showDay: key !== 'fiveHour' })}` : null
+  const countdown = limit.resetsAt && settings.showTimeUntilReset !== false ? formatResetCountdown(limit.resetsAt, now) : null
+  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)), countdown)
 }
 
 /**

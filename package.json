@@ -767,8 +767,8 @@
         },
         "statumo.showTimeUntilReset": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "Show how long until each rate-limit window resets after its reset time in the tooltip, such as `(4h 30m)`."
+          "default": true,
+          "markdownDescription": "Show a countdown beside each rate limit’s percentage in the tooltip, such as `4h 30m`."
         },
         "statumo.contextIdleHours": {
           "type": "number",

@@ -79,23 +79,32 @@ function formatDay(date, now) {
 }
 
 /**
- * Format when a window resets, and optionally how long until then.
+ * Format when a window resets.
  * @param {Date} date - The reset time.
  * @param {Date} now - The current time.
  * @param {object} [options] - How to format it.
  * @param {'12h' | '24h'} [options.timeFormat] - Which clock to show the time on.
- * @param {boolean} [options.showTimeUntilReset] - Whether to add how long until the reset.
  * @param {boolean} [options.showDay] - Whether to name the reset's day before its time.
- * @returns {string} The reset, such as `today at 2:30 PM`, `tomorrow at 9:00 AM`, `Nov 27 at 09:00 (4d 23h)`, or `at 2:30 PM` without the day.
+ * @returns {string} The reset, such as `today at 2:30 PM`, `Nov 27 at 09:00`, or `at 2:30 PM` without the day.
  */
-function formatReset(date, now, { timeFormat = '12h', showTimeUntilReset = false, showDay = true } = {}) {
-  /** The reset's day, when shown, and time of day. */
-  const when = `${showDay ? `${formatDay(date, now)} ` : ''}at ${formatClock(date, timeFormat)}`
-  if (!showTimeUntilReset) return when
+function formatReset(date, now, { timeFormat = '12h', showDay = true } = {}) {
+  return `${showDay ? `${formatDay(date, now)} ` : ''}at ${formatClock(date, timeFormat)}`
+}
 
-  /** Whole minutes until the reset, rounded up. */
-  const minutes = Math.max(0, Math.ceil((date.getTime() - now.getTime()) / 60_000))
-  return `${when} (${formatDuration(minutes)})`
+/**
+ * Format the countdown to an upcoming reset in weeks, days, hours, and minutes.
+ * All countdowns change at the same clock-minute boundary. The final partial minute shows `1m`.
+ * @param {Date} date - The upcoming reset time.
+ * @param {Date} now - The current time.
+ * @returns {string} The countdown, such as `1w 2h 5m`.
+ */
+function formatResetCountdown(date, now) {
+  /** Minutes between the two clock times, and their whole weeks and remaining minutes. */
+  const minutes = Math.max(1, Math.floor(date.getTime() / 60_000) - Math.floor(now.getTime() / 60_000))
+  const weeks = Math.floor(minutes / 10_080)
+  const remainder = minutes % 10_080
+
+  return [weeks && `${weeks}w`, remainder && formatDuration(remainder)].filter(Boolean).join(' ')
 }
 
 /**
@@ -124,4 +133,4 @@ function formatAge(date, now) {
   return minutes ? `${formatDuration(minutes)} ago` : 'Just now'
 }
 
-export { formatAge, formatClock, formatCompactReset, formatDay, formatReset, formatTokens }
+export { formatAge, formatClock, formatCompactReset, formatDay, formatReset, formatResetCountdown, formatTokens }
