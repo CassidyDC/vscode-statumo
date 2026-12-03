@@ -516,3 +516,71 @@ test('Claude: returns null without session or limits files, and prunes old sessi
 
   assert.equal(await readClaudeUsage({ configDirectory, folders: [] }), null)
 })
+
+/**
+ * Write a process's status file for a session the way the Usage mod does.
+ * @param {string} configDirectory - The Claude config folder.
+ * @param {string} id - The session's id.
+ * @param {string} processId - The process's name.
+ * @param {object} fields - The file's fields.
+ * @param {Date} [modifiedAt] - The file's modified time.
+ * @returns {Promise<void>} Resolves once written.
+ */
+function writeStatus(configDirectory, id, processId, fields, modifiedAt) {
+  return writeFile(path.join(configDirectory, 'statumo', 'sessions', `${id}.status`, `${processId}.json`), JSON.stringify(fields), modifiedAt)
+}
+
+test('Claude: keeps a newer chat selected while an older one heartbeats its wait, and reads each live process\'s wait', async () => {
+  /** The config folder, the reader under test, and the times the chats changed. */
+  const configDirectory = path.join(root, 'claude-waiting')
+  const readClaudeUsage = createClaudeReader()
+  const [older, newer, heartbeat] = ['2026-11-22T08:00:00.000Z', '2026-11-22T09:00:00.000Z', '2026-11-22T09:30:00.000Z'].map(time => new Date(time))
+
+  await writeSession(configDirectory, 'older', { cwd: '/work/project', activity: 'idle', chatAt: older.getTime() }, older)
+  await writeSession(configDirectory, 'newer', { cwd: '/work/project', activity: 'idle', chatAt: newer.getTime() }, newer)
+  await writeStatus(configDirectory, 'older', 'p1', { waiting: 'approval', statusAt: heartbeat.getTime() }, heartbeat)
+  await writeStatus(configDirectory, 'newer', 'p2', { waiting: 'mystery', statusAt: newer.getTime() })
+  await writeStatus(configDirectory, 'newer', 'p3', { waiting: null, statusAt: newer.getTime(), isEnded: true })
+  await writeFile(path.join(configDirectory, 'statumo', 'sessions', 'newer.status', 'broken.json'), '{')
+
+  /** The reading. */
+  const usage = await readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  assert.equal(usage.session.updatedAt.toISOString(), newer.toISOString())
+  assert.deepEqual(usage.session.statuses, [{ waiting: 'other', statusAt: newer }])
+})
+
+test('Claude: dates a chat by the mod\'s chat time, or by its file for an older mod, and reads no statuses then', async () => {
+  /** The config folder, the reader under test, and when the files changed. */
+  const configDirectory = path.join(root, 'claude-chat-time')
+  const readClaudeUsage = createClaudeReader()
+  const modifiedAt = new Date('2026-11-22T09:00:00.000Z')
+
+  await writeSession(configDirectory, 'old-mod', { cwd: '/work/project', activity: 'working' }, modifiedAt)
+
+  /** The reading of an older mod's file. */
+  const oldMod = await readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  assert.equal(oldMod.session.updatedAt.toISOString(), modifiedAt.toISOString())
+  assert.equal(oldMod.session.activity, 'working')
+  assert.deepEqual(oldMod.session.statuses, [])
+
+  await writeSession(configDirectory, 'old-mod', { cwd: '/work/project', activity: 'idle', chatAt: '2026-11-22T08:30:00.000Z' }, new Date('2026-11-22T09:10:00.000Z'))
+
+  assert.equal((await readClaudeUsage({ configDirectory, folders: ['/work/project'] })).session.updatedAt.toISOString(), '2026-11-22T08:30:00.000Z')
+})
+
+test('Claude: prunes status files a day old, and status folders left empty', async () => {
+  /** The config folder, and a status folder with a dead and a live process. */
+  const configDirectory = path.join(root, 'claude-prune-status')
+  const folder = path.join(configDirectory, 'statumo', 'sessions', 'chat.status')
+
+  await writeSession(configDirectory, 'chat', {}, new Date())
+  await writeStatus(configDirectory, 'chat', 'dead', { waiting: null, statusAt: 0 }, new Date(Date.now() - 2 * 86_400_000))
+  await writeStatus(configDirectory, 'chat', 'live', { waiting: null, statusAt: Date.now() })
+  await writeStatus(configDirectory, 'gone', 'dead', { waiting: 'input', statusAt: 0 }, new Date(Date.now() - 2 * 86_400_000))
+
+  assert.equal(await pruneClaudeSessions({ configDirectory, maxAgeMs: 30 * 86_400_000, now: new Date() }), 2)
+  assert.deepEqual(await fs.readdir(folder), ['live.json'])
+  await assert.rejects(fs.stat(path.join(configDirectory, 'statumo', 'sessions', 'gone.status')), { code: 'ENOENT' })
+})

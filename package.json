@@ -89,648 +89,674 @@
       "statumo-cx-0": {
         "description": "Context ring at 0%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E100"
         }
       },
       "statumo-cx-5": {
         "description": "Context ring at 5%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E101"
         }
       },
       "statumo-cx-10": {
         "description": "Context ring at 10%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E102"
         }
       },
       "statumo-cx-15": {
         "description": "Context ring at 15%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E103"
         }
       },
       "statumo-cx-20": {
         "description": "Context ring at 20%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E104"
         }
       },
       "statumo-cx-25": {
         "description": "Context ring at 25%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E105"
         }
       },
       "statumo-cx-30": {
         "description": "Context ring at 30%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E106"
         }
       },
       "statumo-cx-35": {
         "description": "Context ring at 35%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E107"
         }
       },
       "statumo-cx-40": {
         "description": "Context ring at 40%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E108"
         }
       },
       "statumo-cx-45": {
         "description": "Context ring at 45%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E109"
         }
       },
       "statumo-cx-50": {
         "description": "Context ring at 50%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10A"
         }
       },
       "statumo-cx-55": {
         "description": "Context ring at 55%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10B"
         }
       },
       "statumo-cx-60": {
         "description": "Context ring at 60%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10C"
         }
       },
       "statumo-cx-65": {
         "description": "Context ring at 65%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10D"
         }
       },
       "statumo-cx-70": {
         "description": "Context ring at 70%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10E"
         }
       },
       "statumo-cx-75": {
         "description": "Context ring at 75%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E10F"
         }
       },
       "statumo-cx-80": {
         "description": "Context ring at 80%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E110"
         }
       },
       "statumo-cx-85": {
         "description": "Context ring at 85%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E111"
         }
       },
       "statumo-cx-90": {
         "description": "Context ring at 90%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E112"
         }
       },
       "statumo-cx-95": {
         "description": "Context ring at 95%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E113"
         }
       },
       "statumo-cx-100": {
         "description": "Context ring at 100%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E114"
         }
       },
       "statumo-5h-0": {
         "description": "5-hour limit ring at 0%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E120"
         }
       },
       "statumo-5h-5": {
         "description": "5-hour limit ring at 5%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E121"
         }
       },
       "statumo-5h-10": {
         "description": "5-hour limit ring at 10%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E122"
         }
       },
       "statumo-5h-15": {
         "description": "5-hour limit ring at 15%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E123"
         }
       },
       "statumo-5h-20": {
         "description": "5-hour limit ring at 20%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E124"
         }
       },
       "statumo-5h-25": {
         "description": "5-hour limit ring at 25%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E125"
         }
       },
       "statumo-5h-30": {
         "description": "5-hour limit ring at 30%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E126"
         }
       },
       "statumo-5h-35": {
         "description": "5-hour limit ring at 35%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E127"
         }
       },
       "statumo-5h-40": {
         "description": "5-hour limit ring at 40%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E128"
         }
       },
       "statumo-5h-45": {
         "description": "5-hour limit ring at 45%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E129"
         }
       },
       "statumo-5h-50": {
         "description": "5-hour limit ring at 50%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12A"
         }
       },
       "statumo-5h-55": {
         "description": "5-hour limit ring at 55%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12B"
         }
       },
       "statumo-5h-60": {
         "description": "5-hour limit ring at 60%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12C"
         }
       },
       "statumo-5h-65": {
         "description": "5-hour limit ring at 65%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12D"
         }
       },
       "statumo-5h-70": {
         "description": "5-hour limit ring at 70%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12E"
         }
       },
       "statumo-5h-75": {
         "description": "5-hour limit ring at 75%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E12F"
         }
       },
       "statumo-5h-80": {
         "description": "5-hour limit ring at 80%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E130"
         }
       },
       "statumo-5h-85": {
         "description": "5-hour limit ring at 85%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E131"
         }
       },
       "statumo-5h-90": {
         "description": "5-hour limit ring at 90%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E132"
         }
       },
       "statumo-5h-95": {
         "description": "5-hour limit ring at 95%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E133"
         }
       },
       "statumo-5h-100": {
         "description": "5-hour limit ring at 100%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E134"
         }
       },
       "statumo-7d-0": {
         "description": "7-day limit ring at 0%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E140"
         }
       },
       "statumo-7d-5": {
         "description": "7-day limit ring at 5%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E141"
         }
       },
       "statumo-7d-10": {
         "description": "7-day limit ring at 10%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E142"
         }
       },
       "statumo-7d-15": {
         "description": "7-day limit ring at 15%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E143"
         }
       },
       "statumo-7d-20": {
         "description": "7-day limit ring at 20%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E144"
         }
       },
       "statumo-7d-25": {
         "description": "7-day limit ring at 25%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E145"
         }
       },
       "statumo-7d-30": {
         "description": "7-day limit ring at 30%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E146"
         }
       },
       "statumo-7d-35": {
         "description": "7-day limit ring at 35%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E147"
         }
       },
       "statumo-7d-40": {
         "description": "7-day limit ring at 40%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E148"
         }
       },
       "statumo-7d-45": {
         "description": "7-day limit ring at 45%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E149"
         }
       },
       "statumo-7d-50": {
         "description": "7-day limit ring at 50%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14A"
         }
       },
       "statumo-7d-55": {
         "description": "7-day limit ring at 55%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14B"
         }
       },
       "statumo-7d-60": {
         "description": "7-day limit ring at 60%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14C"
         }
       },
       "statumo-7d-65": {
         "description": "7-day limit ring at 65%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14D"
         }
       },
       "statumo-7d-70": {
         "description": "7-day limit ring at 70%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14E"
         }
       },
       "statumo-7d-75": {
         "description": "7-day limit ring at 75%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E14F"
         }
       },
       "statumo-7d-80": {
         "description": "7-day limit ring at 80%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E150"
         }
       },
       "statumo-7d-85": {
         "description": "7-day limit ring at 85%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E151"
         }
       },
       "statumo-7d-90": {
         "description": "7-day limit ring at 90%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E152"
         }
       },
       "statumo-7d-95": {
         "description": "7-day limit ring at 95%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E153"
         }
       },
       "statumo-7d-100": {
         "description": "7-day limit ring at 100%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E154"
         }
       },
       "statumo-fb-0": {
         "description": "Weekly Fable limit ring at 0%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E160"
         }
       },
       "statumo-fb-5": {
         "description": "Weekly Fable limit ring at 5%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E161"
         }
       },
       "statumo-fb-10": {
         "description": "Weekly Fable limit ring at 10%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E162"
         }
       },
       "statumo-fb-15": {
         "description": "Weekly Fable limit ring at 15%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E163"
         }
       },
       "statumo-fb-20": {
         "description": "Weekly Fable limit ring at 20%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E164"
         }
       },
       "statumo-fb-25": {
         "description": "Weekly Fable limit ring at 25%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E165"
         }
       },
       "statumo-fb-30": {
         "description": "Weekly Fable limit ring at 30%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E166"
         }
       },
       "statumo-fb-35": {
         "description": "Weekly Fable limit ring at 35%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E167"
         }
       },
       "statumo-fb-40": {
         "description": "Weekly Fable limit ring at 40%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E168"
         }
       },
       "statumo-fb-45": {
         "description": "Weekly Fable limit ring at 45%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E169"
         }
       },
       "statumo-fb-50": {
         "description": "Weekly Fable limit ring at 50%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16A"
         }
       },
       "statumo-fb-55": {
         "description": "Weekly Fable limit ring at 55%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16B"
         }
       },
       "statumo-fb-60": {
         "description": "Weekly Fable limit ring at 60%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16C"
         }
       },
       "statumo-fb-65": {
         "description": "Weekly Fable limit ring at 65%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16D"
         }
       },
       "statumo-fb-70": {
         "description": "Weekly Fable limit ring at 70%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16E"
         }
       },
       "statumo-fb-75": {
         "description": "Weekly Fable limit ring at 75%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E16F"
         }
       },
       "statumo-fb-80": {
         "description": "Weekly Fable limit ring at 80%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E170"
         }
       },
       "statumo-fb-85": {
         "description": "Weekly Fable limit ring at 85%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E171"
         }
       },
       "statumo-fb-90": {
         "description": "Weekly Fable limit ring at 90%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E172"
         }
       },
       "statumo-fb-95": {
         "description": "Weekly Fable limit ring at 95%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E173"
         }
       },
       "statumo-fb-100": {
         "description": "Weekly Fable limit ring at 100%",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E174"
         }
       },
       "statumo-context-symbol": {
         "description": "Context ring symbol",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E180"
         }
       },
       "statumo-five-hour-symbol": {
         "description": "5-hour limit ring symbol",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E181"
         }
       },
       "statumo-weekly-symbol": {
         "description": "7-day limit ring symbol",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E182"
         }
       },
       "statumo-fable-symbol": {
         "description": "Weekly Fable limit ring symbol",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E183"
         }
       },
       "statumo-claude": {
         "description": "Claude logo",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E190"
         }
       },
       "statumo-claude-working": {
         "description": "Claude logo under the working spinner",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E191"
         }
       },
       "statumo-codex": {
         "description": "Codex logo",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E192"
         }
       },
       "statumo-codex-working": {
         "description": "Codex logo under the working spinner",
         "default": {
-          "fontPath": "./images/statumo-icons-6d567ba7.woff",
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
           "fontCharacter": "\\E193"
+        }
+      },
+      "statumo-claude-waiting": {
+        "description": "Claude logo crossed by the waiting arrow",
+        "default": {
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
+          "fontCharacter": "\\E194"
+        }
+      },
+      "statumo-codex-waiting": {
+        "description": "Codex logo crossed by the waiting arrow",
+        "default": {
+          "fontPath": "./images/statumo-icons-ab8c885b.woff",
+          "fontCharacter": "\\E195"
         }
       }
     },
+    "colors": [
+      {
+        "id": "statumo.waitingForeground",
+        "description": "The color of a Statumo item while its chat waits for your approval or answer, when `statumo.highlightWaitingChats` is on.",
+        "defaults": {
+          "dark": "editorInfo.foreground",
+          "light": "editorInfo.foreground",
+          "highContrast": "editorInfo.foreground",
+          "highContrastLight": "editorInfo.foreground"
+        }
+      }
+    ],
     "configuration": {
       "title": "Statumo",
       "properties": {
@@ -775,6 +801,11 @@
           "default": 4,
           "minimum": 0,
           "markdownDescription": "Hours a chat may go without activity before its context stops showing, since neither Claude Code nor Codex marks a chat as closed. The item then shows an empty context ring until a chat in the workspace is active again. Set to `0` to always show the last chat's context."
+        },
+        "statumo.highlightWaitingChats": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Color an item with `statumo.waitingForeground` while its chat waits for your approval or answer, so the waiting arrow stands out. Turn it off to keep the status bar’s own color and show the arrow alone."
         },
         "statumo.claude.enabled": {
           "type": "boolean",

@@ -1,13 +1,19 @@
 /**
  * Color glyph tables.
- * @file Add OpenType COLR and CPAL tables to a TrueType font, so chosen glyphs draw in the text's own color at a set opacity.
+ * @file Add OpenType COLR and CPAL tables to a TrueType font, so chosen glyphs draw one or more layers in the text's own color, each at a set opacity.
  */
 
 /**
- * How a glyph paints: another glyph's outline, filled with the text's color at an opacity.
+ * How a glyph paints: other glyphs' outlines, each filled with the text's color at an opacity, from the bottom layer up.
  * @typedef {object} GlyphPaint
  * @property {number} codePoint - The code point of the glyph that paints.
- * @property {number} outlineCodePoint - The code point of the glyph whose outline it fills.
+ * @property {PaintLayer[]} layers - The layers; one layer paints alone, and more paint as a stack.
+ */
+
+/**
+ * One layer of a glyph's paint.
+ * @typedef {object} PaintLayer
+ * @property {number} outlineCodePoint - The code point of the glyph whose outline the layer fills.
  * @property {number} alpha - The fill's opacity, from 0 to 1.
  */
 
@@ -34,6 +40,18 @@ const paintGlyphSize = 6
  * @type {number}
  */
 const paintSolidSize = 5
+
+/**
+ * The size of a PaintGlyph table with the PaintSolid it fills with.
+ * @type {number}
+ */
+const filledGlyphSize = paintGlyphSize + paintSolidSize
+
+/**
+ * The size of a PaintColrLayers table.
+ * @type {number}
+ */
+const paintColrLayersSize = 6
 
 /**
  * Read a font's tables.
@@ -101,35 +119,87 @@ function readGlyphIds(cmap) {
 }
 
 /**
- * Build a COLR version 1 table that fills each painting glyph with another glyph's outline in the
+ * Write a PaintGlyph table that fills a glyph's outline, followed by the PaintSolid it fills with: the
  * text's color at an opacity.
- * @param {Array<{ glyphId: number, outlineId: number, alpha: number }>} paints - The paints, by glyph id.
+ * @param {Buffer} table - The table being built.
+ * @param {number} start - Where the PaintGlyph starts.
+ * @param {number} outlineId - The glyph id whose outline it fills.
+ * @param {number} alpha - The fill's opacity, from 0 to 1.
+ * @returns {void}
+ */
+function writeFilledGlyph(table, start, outlineId, alpha) {
+  table.writeUInt8(10, start)
+  table.writeUIntBE(paintGlyphSize, start + 1, 3)
+  table.writeUInt16BE(outlineId, start + 4)
+  table.writeUInt8(2, start + paintGlyphSize)
+  table.writeUInt16BE(foregroundPaletteIndex, start + paintGlyphSize + 1)
+  table.writeInt16BE(Math.round(alpha * 0x4000), start + paintGlyphSize + 3)
+}
+
+/**
+ * Build a COLR version 1 table. A glyph with one layer fills that layer's outline in the text's color at
+ * its opacity. A glyph with more paints a PaintColrLayers whose layers, kept in the table's LayerList,
+ * each fill an outline the same way, from the bottom up.
+ * @param {Array<{ glyphId: number, layers: Array<{ outlineId: number, alpha: number }> }>} paints - The paints, by glyph id.
  * @returns {Buffer} The COLR table.
  */
 function buildColr(paints) {
-  /** The paints in glyph id order, and the base glyph list's size before its paint tables. */
+  /** The paints in glyph id order, and the stacked ones. */
   const sorted = [...paints].sort((a, b) => a.glyphId - b.glyphId)
+  const stacked = sorted.filter(paint => paint.layers.length > 1)
+
+  /** The base glyph list's size before its paints, each base paint's size, and the base glyph list's whole size. */
   const listHeaderSize = 4 + sorted.length * 6
-  const table = Buffer.alloc(colrHeaderSize + listHeaderSize + sorted.length * (paintGlyphSize + paintSolidSize))
+  const basePaintSizes = sorted.map(paint => (paint.layers.length > 1 ? paintColrLayersSize : filledGlyphSize))
+  const listSize = listHeaderSize + basePaintSizes.reduce((sum, size) => sum + size, 0)
+
+  /** Every stacked layer in order, and the layer list's size before its paints. */
+  const layers = stacked.flatMap(paint => paint.layers)
+  const layerHeaderSize = 4 + layers.length * 4
+
+  /** Where the layer list starts, and the table. */
+  const layerListStart = colrHeaderSize + listSize
+  const table = Buffer.alloc(layerListStart + (layers.length ? layerHeaderSize + layers.length * filledGlyphSize : 0))
 
   table.writeUInt16BE(1, 0)
   table.writeUInt32BE(colrHeaderSize, 14)
+  table.writeUInt32BE(layers.length ? layerListStart : 0, 18)
   table.writeUInt32BE(sorted.length, colrHeaderSize)
 
-  sorted.forEach(({ glyphId, outlineId, alpha }, index) => {
-    /** Where the paint starts, from the base glyph list and from the table. */
-    const paintOffset = listHeaderSize + index * (paintGlyphSize + paintSolidSize)
-    const paintStart = colrHeaderSize + paintOffset
+  /** Where the next base paint starts, from the base glyph list, and the next stacked glyph's first layer. */
+  let paintOffset = listHeaderSize
+  let firstLayer = 0
+
+  sorted.forEach(({ glyphId, layers: glyphLayers }, index) => {
+    /** The glyph's record, and where its paint starts in the table. */
     const record = colrHeaderSize + 4 + index * 6
+    const paintStart = colrHeaderSize + paintOffset
 
     table.writeUInt16BE(glyphId, record)
     table.writeUInt32BE(paintOffset, record + 2)
-    table.writeUInt8(10, paintStart)
-    table.writeUIntBE(paintGlyphSize, paintStart + 1, 3)
-    table.writeUInt16BE(outlineId, paintStart + 4)
-    table.writeUInt8(2, paintStart + paintGlyphSize)
-    table.writeUInt16BE(foregroundPaletteIndex, paintStart + paintGlyphSize + 1)
-    table.writeInt16BE(Math.round(alpha * 0x4000), paintStart + paintGlyphSize + 3)
+
+    if (glyphLayers.length > 1) {
+      table.writeUInt8(1, paintStart)
+      table.writeUInt8(glyphLayers.length, paintStart + 1)
+      table.writeUInt32BE(firstLayer, paintStart + 2)
+      firstLayer += glyphLayers.length
+    } else {
+      writeFilledGlyph(table, paintStart, glyphLayers[0].outlineId, glyphLayers[0].alpha)
+    }
+
+    paintOffset += basePaintSizes[index]
+  })
+
+  if (!layers.length) return table
+
+  table.writeUInt32BE(layers.length, layerListStart)
+
+  layers.forEach(({ outlineId, alpha }, index) => {
+    /** Where the layer's paint starts, from the layer list. */
+    const layerOffset = layerHeaderSize + index * filledGlyphSize
+
+    table.writeUInt32BE(layerOffset, layerListStart + 4 + index * 4)
+    writeFilledGlyph(table, layerListStart + layerOffset, outlineId, alpha)
   })
 
   return table
@@ -212,8 +282,8 @@ function writeFont(version, tables) {
 }
 
 /**
- * Add COLR and CPAL tables to a TrueType font so each painting glyph fills another glyph's outline
- * with the text's color at an opacity.
+ * Add COLR and CPAL tables to a TrueType font so each painting glyph fills other glyphs' outlines
+ * with the text's color, each at an opacity.
  * @param {Buffer} font - The TrueType font.
  * @param {GlyphPaint[]} paints - The paints.
  * @returns {Buffer} The font with the color tables.
@@ -235,7 +305,11 @@ function addColorPaints(font, paints) {
     return glyphIds.get(codePoint)
   }
 
-  tables.set('COLR', buildColr(paints.map(({ codePoint, outlineCodePoint, alpha }) => ({ glyphId: glyphIdFor(codePoint), outlineId: glyphIdFor(outlineCodePoint), alpha }))))
+  tables.set('COLR', buildColr(paints.map(({ codePoint, layers }) => ({
+    glyphId: glyphIdFor(codePoint),
+    layers: layers.map(({ outlineCodePoint, alpha }) => ({ outlineId: glyphIdFor(outlineCodePoint), alpha })),
+  }))))
+
   tables.set('CPAL', buildCpal())
 
   return writeFont(font.readUInt32BE(0), tables)

@@ -1,7 +1,7 @@
 {
   "name": "usage",
   "displayName": "Usage",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Write live Claude Code context usage and rate limits for the Statumo VS Code status bar.",
   "author": {
     "name": "Jacob Cassidy"

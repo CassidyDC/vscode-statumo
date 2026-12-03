@@ -3,6 +3,7 @@
  * @file Assemble a tool's hover tooltip from its title, context, rate-limit, and footer sections.
  */
 
+import { resolveActivity } from '../../usage/activity.js'
 import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
 
@@ -28,9 +29,10 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  * @param {Date} now - The current time.
  * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
  * @param {boolean} [isRefreshing] - Whether the refresh command's provider is currently fetching usage.
+ * @param {import('../../usage/activity.js').Activity} [activity] - What the session is doing, as the item shows it.
  * @returns {string} The tooltip's Markdown.
  */
-function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefreshing = false) {
+function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefreshing = false, activity = resolveActivity(usage.session, now)) {
   /** The refresh control's content, shown in the same cell while fetching. */
   const refresh = refreshCommand && (isRefreshing
     ? '<span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span>'
@@ -49,7 +51,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefre
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),
     usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now),
     usage.resets && resetSection(usage.resets, now),
-    footerSection(usage, now),
+    footerSection(usage, now, activity),
   ].filter(Boolean).join('\n\n---\n\n')
 }
 

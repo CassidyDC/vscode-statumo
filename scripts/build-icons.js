@@ -113,7 +113,7 @@ async function buildSvgFont(glyphs) {
 }
 
 /**
- * The color paints of the glyphs that have one, by code point.
+ * The color paints of the glyphs that have one, by code point, each as its layers from the bottom up.
  * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
  * @returns {import('./icons/color.js').GlyphPaint[]} The paints.
  * @throws {Error} When a paint names an icon id that isn't among the glyphs.
@@ -122,14 +122,17 @@ function colorPaints(glyphs) {
   /** The glyphs' code points by icon id. */
   const codePoints = new Map(glyphs.map(({ id, codePoint }) => [id, codePoint]))
 
-  return glyphs.filter(glyph => glyph.paint).map(({ id, codePoint, paint }) => {
-    if (!codePoints.has(paint.outlineId)) throw new Error(`The ${id} glyph paints the outline of ${paint.outlineId}, which isn't a glyph.`)
-    return { codePoint, outlineCodePoint: codePoints.get(paint.outlineId), alpha: paint.alpha }
-  })
+  return glyphs.filter(glyph => glyph.paint).map(({ id, codePoint, paint }) => ({
+    codePoint,
+    layers: [paint].flat().map(({ outlineId, alpha }) => {
+      if (!codePoints.has(outlineId)) throw new Error(`The ${id} glyph paints the outline of ${outlineId}, which isn't a glyph.`)
+      return { outlineCodePoint: codePoints.get(outlineId), alpha }
+    }),
+  }))
 }
 
 /**
- * Point `contributes.icons` in `package.json` at the glyphs.
+ * Point `contributes.icons` in `package.json` at the glyphs, leaving out the helpers that only lend their outlines to paints.
  * @param {import('./icons/glyphs.js').Glyph[]} glyphs - The glyphs.
  * @param {string} output - The font's path.
  * @returns {void}
@@ -139,7 +142,7 @@ function writeManifestIcons(glyphs, output) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
   const fontPath = `./${path.relative(root, output)}`
 
-  manifest.contributes.icons = Object.fromEntries(glyphs.map(({ id, description, codePoint }) => [
+  manifest.contributes.icons = Object.fromEntries(glyphs.filter(glyph => !glyph.isHelper).map(({ id, description, codePoint }) => [
     id,
     { description, default: { fontPath, fontCharacter: `\\${codePoint.toString(16).toUpperCase()}` } },
   ]))

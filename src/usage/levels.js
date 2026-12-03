@@ -3,6 +3,8 @@
  * @file Decide whether a limit reading is still current, how much of it is used or left, and whether it warns.
  */
 
+import { isWaiting } from './activity.js'
+
 /**
  * Whether a window's reset time has passed with no newer reading.
  * @param {import('./model.js').LimitReading | null} limit - The window's reading.
@@ -69,14 +71,15 @@ function getToolLevel(limits, thresholds, now) {
 
 /**
  * Whether a session's context is too old to show: the session hasn't changed in longer than the
- * idle cut-off, so the chat it belongs to has likely ended, even though nothing marks it closed.
+ * idle cut-off, so the chat it belongs to has likely ended, even though nothing marks it closed. A
+ * session waiting on the person is still open, so its context shows however long the wait lasts.
  * @param {import('./model.js').SessionReading | null} session - The session.
  * @param {Date} now - The current time.
  * @param {number | undefined} idleHours - The cut-off in hours, or 0 or less to always show the context.
  * @returns {boolean} True when the context should not be shown.
  */
 function isContextStale(session, now, idleHours) {
-  if (!session || !(idleHours > 0)) return false
+  if (!session || !(idleHours > 0) || isWaiting(session, now)) return false
   return now.getTime() - session.updatedAt.getTime() > idleHours * 3_600_000
 }
 

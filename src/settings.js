@@ -22,6 +22,7 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
  * @property {'12h' | '24h'} timeFormat - Which clock the tooltip shows reset times on.
  * @property {boolean} showTimeUntilReset - Whether the tooltip shows a countdown beside each limit's percentage.
  * @property {number} contextIdleHours - How long a session may go unchanged before its context isn't shown, in hours, or 0 to always show it.
+ * @property {boolean} highlightWaitingChats - Whether an item whose chat waits on the person takes the waiting color.
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
@@ -52,6 +53,7 @@ function readSettings() {
     timeFormat: config.get('timeFormat') === '24h' ? '24h' : '12h',
     showTimeUntilReset: config.get('showTimeUntilReset', true) === true,
     contextIdleHours: Math.max(0, Number(config.get('contextIdleHours', 4)) || 0),
+    highlightWaitingChats: config.get('highlightWaitingChats', true) === true,
     claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),

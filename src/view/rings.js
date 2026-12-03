@@ -77,18 +77,20 @@ function symbolIconId(kind) {
 }
 
 /**
- * The icon ids of the Claude logo that starts the Claude Code item: one while idle, and one the same size
- * while working that takes no width, so the spinner after it draws over it.
- * @type {{ idle: string, working: string }}
+ * The icon ids of the Claude logo that starts the Claude Code item: one while idle, one the same size
+ * while working that takes no width, so the spinner after it draws over it, and one crossed by an
+ * arrow while a chat waits on the person.
+ * @type {{ idle: string, working: string, waiting: string }}
  */
-const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working' }
+const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working', waiting: 'statumo-claude-waiting' }
 
 /**
- * The icon ids of the Codex logo that starts the Codex item: one while idle, and one the same size
- * while working that takes no width, so the spinner after it draws over it.
- * @type {{ idle: string, working: string }}
+ * The icon ids of the Codex logo that starts the Codex item: one while idle, one the same size
+ * while working that takes no width, so the spinner after it draws over it, and one crossed by an
+ * arrow while a chat waits on the person.
+ * @type {{ idle: string, working: string, waiting: string }}
  */
-const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex-working' }
+const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex-working', waiting: 'statumo-codex-waiting' }
 
 /**
  * VS Code's own icon that draws over a working logo. VS Code spins only a few of its own icons with

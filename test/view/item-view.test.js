@@ -160,3 +160,51 @@ test('shows an empty context ring once the chat has gone longer than the idle cu
   assert.match(viewFor(48, 0).text, /51%/)
   assert.match(viewFor(48, undefined).text, /51%/)
 })
+
+test('crosses the logo with the waiting arrow, reads the wait aloud, and names it in the hover', () => {
+  /** The Claude tool with its logos. */
+  const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working', waiting: 'statumo-claude-waiting' } }
+
+  /**
+   * Build the Claude item for a chat with one process's wait.
+   * @param {string | null} waiting - What the chat waits for.
+   * @param {object} [fields] - Other usage fields to replace.
+   * @returns {import('../../src/view/item-view.js').ItemView} The item's content.
+   */
+  const viewFor = (waiting, fields = {}) => buildItemView(tool, {
+    session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 10_000, percent: 10 }, activity: 'working', statuses: [{ waiting, statusAt: now }], updatedAt: new Date(now.getTime() - 5 * 3_600_000) },
+    limits: { fiveHour: { percentUsed: 30, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null },
+    limitsUpdatedAt: now,
+    plan: null,
+    access: null,
+    ...fields,
+  }, { ...thresholds, contextIdleHours: 4 }, now)
+
+  /** The views while waiting for approval, an answer, or something unnamed, and once the wait clears. */
+  const approval = viewFor('approval')
+  const input = viewFor('input')
+  const other = viewFor('other')
+  const cleared = viewFor(null)
+
+  assert.match(approval.text, /^\$\(statumo-claude-waiting\)\s\$\(statumo-cx-10\)\s10%/)
+  assert.equal(approval.isWaiting, true)
+  assert.equal(approval.isWorking, false)
+  assert.match(approval.label, /^Claude Code waiting for approval, context 10% used,/)
+  assert.match(approval.tooltip, />Chat Status<\/span><\/td><td width="12"><\/td><td><span[^>]*>Waiting for approval</)
+  assert.match(approval.tooltip, /Chat Activity/)
+  assert.doesNotMatch(approval.tooltip, /No recent chat/)
+  assert.match(input.label, /waiting for your answer/)
+  assert.match(input.tooltip, /Waiting for your answer/)
+  assert.match(other.label, /waiting for you,/)
+  // Once the wait clears, the turn's own heartbeat is five hours old, so the chat shows idle with no context.
+  assert.match(cleared.text, /^\$\(statumo-claude\)\s\$\(statumo-cx-0\)\s/)
+  assert.equal(cleared.isWaiting, false)
+  assert.doesNotMatch(cleared.tooltip, /Chat Status/)
+
+  /** The compact view of a waiting chat at its 5-hour limit. */
+  const compact = viewFor('approval', { limits: { fiveHour: { percentUsed: 100, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null } })
+
+  assert.match(compact.text, /^\$\(statumo-claude-waiting\)\sResets 2:30\sPM$/)
+  assert.equal(compact.isWaiting, true)
+  assert.equal(compact.label, 'Claude Code waiting for approval, 5-hour limit reached, resets today at 2:30 PM')
+})

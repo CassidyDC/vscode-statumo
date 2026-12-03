@@ -8,6 +8,26 @@ import { hoverCommandIds } from '../commands.js'
 import { buildItemView } from './item-view.js'
 
 /**
+ * The theme color an item whose chat waits on the person takes, which themes and settings can override.
+ * @type {string}
+ */
+const waitingColorId = 'statumo.waitingForeground'
+
+/**
+ * Pick an item's foreground: the error foreground for a compact item, a limit's own foreground while one is
+ * low, the waiting color while a chat waits on the person and highlighting is on, or none, which VS Code
+ * fills with the right status bar foreground in every state.
+ * @param {import('./item-view.js').ItemView} view - What the item shows.
+ * @param {boolean} highlightWaiting - Whether a waiting chat takes the waiting color.
+ * @returns {string | undefined} The theme color's id, or undefined for none.
+ */
+function foregroundColorId(view, highlightWaiting) {
+  if (view.isCompact) return 'errorForeground'
+  if (view.level) return `statusBarItem.${view.level}Foreground`
+  return view.isWaiting && highlightWaiting ? waitingColorId : undefined
+}
+
+/**
  * A tool's status bar item.
  * @typedef {object} StatusItem
  * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, compacting it while a limit is full, or hides the item when there's no usage.
@@ -41,9 +61,9 @@ function createStatusItem(tool) {
 
   /**
    * What the item showed at its last render, and whether it's showing.
-   * @type {{ view: import('./item-view.js').ItemView | null, command: string | undefined, isShown: boolean }}
+   * @type {{ view: import('./item-view.js').ItemView | null, command: string | undefined, color: string | undefined, isShown: boolean }}
    */
-  const last = { view: null, command: undefined, isShown: false }
+  const last = { view: null, command: undefined, color: undefined, isShown: false }
 
   /** The last visible render's inputs, kept so progress changes need no usage read. */
   let lastRender = null
@@ -103,9 +123,10 @@ function createStatusItem(tool) {
       return
     }
 
-    /** What the item shows now, and the command a click runs. */
+    /** What the item shows now, the command a click runs, and its foreground's theme color. */
     const view = buildItemView(tool, usage, settings, now, isRefreshing)
     const command = clickCommand || undefined
+    const color = foregroundColorId(view, settings.highlightWaitingChats)
 
     if (command !== last.command) item.command = command
 
@@ -115,13 +136,15 @@ function createStatusItem(tool) {
 
     if (!last.view || view.level !== last.view.level || view.isCompact !== last.view.isCompact) {
       item.backgroundColor = view.level && !view.isCompact ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
-      item.color = view.isCompact ? new vscode.ThemeColor('errorForeground') : view.level ? new vscode.ThemeColor(`statusBarItem.${view.level}Foreground`) : undefined
     }
+
+    if (!last.view || color !== last.color) item.color = color && new vscode.ThemeColor(color)
 
     if (view.label !== last.view?.label) item.accessibilityInformation = { label: view.label }
 
     last.view = view
     last.command = command
+    last.color = color
     lastRender = { usage, settings, now }
 
     if (!last.isShown) item.show()

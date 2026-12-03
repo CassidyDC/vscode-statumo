@@ -18,23 +18,24 @@ const now = new Date(2026, 10, 22, 10, 0)
  * The Claude Code tool, with its logo.
  * @type {object}
  */
-const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', priority: 100, icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }
+const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', priority: 100, icons: { idle: 'statumo-claude', working: 'statumo-claude-working', waiting: 'statumo-claude-waiting' } }
 
 /**
  * Settings with the Claude Code item on.
  * @type {object}
  */
-const settings = { warningThreshold: 25, errorThreshold: 10, timeFormat: '12h', tools: { claude: { enabled: true, clickCommand: 'claude-vscode.focus' } } }
+const settings = { warningThreshold: 25, errorThreshold: 10, timeFormat: '12h', highlightWaitingChats: true, tools: { claude: { enabled: true, clickCommand: 'claude-vscode.focus' } } }
 
 /**
  * Build Claude Code usage with a session.
  * @param {'working' | 'idle'} activity - The session's activity.
  * @param {number} [fiveHourUsed] - How much of the 5-hour limit is used.
+ * @param {string | null} [waiting] - What the session's one process waits for.
  * @returns {object} The usage.
  */
-function usageFor(activity, fiveHourUsed = 30) {
+function usageFor(activity, fiveHourUsed = 30, waiting = null) {
   return {
-    session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 200_000, percent: 1 }, activity, updatedAt: now },
+    session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 200_000, percent: 1 }, activity, statuses: [{ waiting, statusAt: now }], updatedAt: now },
     limits: { fiveHour: { percentUsed: fiveHourUsed, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null },
     limitsUpdatedAt: now,
     plan: null,
@@ -138,4 +139,47 @@ test('compacts with an error foreground and expands when the limit clears', () =
 
   assert.match(fake.text, /statumo-5h-0/)
   assert.equal(fake.color, undefined)
+})
+
+test('takes the waiting color while a chat waits with the accent on, keeps the colors of a low limit, and restores the foreground once the wait clears', () => {
+  /** The item under test, and the fake VS Code item behind it. */
+  const item = createStatusItem(tool)
+  const [fake] = statusBarItems
+
+  item.render(usageFor('working'), settings, now)
+
+  assert.equal(fake.color, undefined)
+
+  item.render(usageFor('working', 30, 'approval'), settings, now)
+
+  assert.match(fake.text, /^\$\(statumo-claude-waiting\)\s/)
+  assert.equal(fake.color.id, 'statumo.waitingForeground')
+  assert.equal(fake.backgroundColor, undefined)
+  assert.equal(item.isAnimating(), false)
+  assert.match(fake.accessibilityInformation.label, /^Claude Code waiting for approval,/)
+
+  item.render(usageFor('working', 30, 'approval'), { ...settings, highlightWaitingChats: false }, now)
+
+  assert.equal(fake.color, undefined)
+  assert.match(fake.text, /^\$\(statumo-claude-waiting\)\s/)
+
+  item.render(usageFor('working', 80, 'approval'), settings, now)
+
+  assert.equal(fake.color.id, 'statusBarItem.warningForeground')
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.warningBackground')
+
+  item.render(usageFor('working', 100, 'approval'), settings, now)
+
+  assert.match(fake.text, /^\$\(statumo-claude-waiting\)\sResets 2:30\sPM$/)
+  assert.equal(fake.color.id, 'errorForeground')
+
+  item.render(usageFor('working', 30, 'approval'), settings, now)
+
+  assert.equal(fake.color.id, 'statumo.waitingForeground')
+
+  item.render(usageFor('working'), settings, now)
+
+  assert.equal(fake.color, undefined)
+  assert.match(fake.text, /^\$\(statumo-claude-working\)\$\(loading~spin\)/)
+  assert.equal(item.isAnimating(), true)
 })

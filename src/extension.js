@@ -114,7 +114,7 @@ function activate(context) {
         maxAgeMs: sessionFileMaxAgeMs,
         now: new Date(),
       })
-      if (deleted) log.info(`Deleted ${deleted} Claude session files older than 30 days.`)
+      if (deleted) log.info(`Deleted ${deleted} old Claude session and status files.`)
     } catch (error) {
       log.warn(`Couldn't prune Claude session files: ${error instanceof Error ? error.message : String(error)}`)
     }

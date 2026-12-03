@@ -5,6 +5,7 @@
 
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
+import { waitingLabel } from '../../usage/activity.js'
 import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatResetCountdown, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
@@ -115,15 +116,16 @@ function planLabel({ plan, access = null }) {
 
 /**
  * Build the tooltip's footer: a table of the session's chat title, the session's folder, the plan,
- * when the limits were read, and the chat's last activity, each labelled on the left. The limits'
+ * when the limits were read, what a waiting chat waits for, and the chat's last activity, each labelled on the left. The limits'
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
  * other limits.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
+ * @param {import('../../usage/activity.js').Activity} [activity] - What the session is doing.
  * @returns {string} The footer's HTML, or an empty string when there are no details.
  */
-function footerSection(usage, now) {
+function footerSection(usage, now, activity = null) {
   /** The workspace's session, the plan's description, and the footer's rows. */
   const { session } = usage
   const plan = planLabel(usage)
@@ -145,6 +147,8 @@ function footerSection(usage, now) {
   if (usage.limits.sevenDayFable && usage.fableUpdatedAt && usage.fableUpdatedAt.getTime() !== usage.limitsUpdatedAt?.getTime()) {
     rows.push(footerRow('Fable Read', formatAge(usage.fableUpdatedAt, now)))
   }
+
+  if (activity?.state === 'waiting') rows.push(footerRow('Chat Status', waitingLabel(activity.reason)))
 
   if (activityAge) rows.push(footerRow('Chat Activity', activityAge))
 

@@ -22,7 +22,15 @@ const ringCodePointBase = 0xe100
  * @property {number} codePoint - The glyph's code point.
  * @property {Buffer} svg - The glyph's SVG.
  * @property {boolean} [isOverlay] - Whether the glyph takes no width, so it draws over the icon after it.
- * @property {{ outlineId: string, alpha: number }} [paint] - Fill another glyph's outline, by icon id, with the text's color at an opacity from 0 to 1, in place of the glyph's own outline.
+ * @property {boolean} [isHelper] - Whether the glyph only lends its outline to another glyph's paint, so the manifest leaves it out.
+ * @property {GlyphLayer | GlyphLayer[]} [paint] - Fill another glyph's outline, by icon id, with the text's color at an opacity, in place of the glyph's own outline; a list paints its layers in order, bottom first.
+ */
+
+/**
+ * One layer of a glyph's paint.
+ * @typedef {object} GlyphLayer
+ * @property {string} outlineId - The icon id of the glyph whose outline the layer fills.
+ * @property {number} alpha - The fill's opacity, from 0 to 1.
  */
 
 /**

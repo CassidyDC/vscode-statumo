@@ -27,6 +27,13 @@
  */
 
 /**
+ * What one process running a session last reported about its wait on the person.
+ * @typedef {object} WaitStatus
+ * @property {'approval' | 'input' | 'other' | null} waiting - What the session waits on the person for in that process: an approval, an answer, something without a recognized reason, or nothing.
+ * @property {Date} statusAt - When the process last confirmed the status.
+ */
+
+/**
  * The workspace session a tool's item follows.
  * @typedef {object} SessionReading
  * @property {string | null} title - The session's title.
@@ -34,7 +41,8 @@
  * @property {ContextReading | null} context - The session's context use.
  * @property {'working' | 'idle' | null} [activity] - Whether a turn was running at the last reading, when the tool reports it.
  * @property {number} [workingStaleMs] - How long a working session may go without changing before it counts as idle, when it differs from the default.
- * @property {Date} updatedAt - When the session last changed.
+ * @property {WaitStatus[]} [statuses] - Each process's status for the session, when the tool reports waits on the person.
+ * @property {Date} updatedAt - When the session's chat last changed.
  */
 
 /**

@@ -9,7 +9,7 @@ import { isInWorkspace } from '../../files/paths.js'
 import { hasLimits } from '../../usage/model.js'
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
-import { createSessionReader, pruneClaudeSessions } from './sessions.js'
+import { createSessionReader, createStatusReader, pruneClaudeSessions } from './sessions.js'
 import { createTranscriptReader } from './transcript.js'
 
 /**
@@ -120,8 +120,9 @@ function lastActiveAt(sessions, modLimits) {
  * @returns {(options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
 function createClaudeReader() {
-  /** The session, limits, transcript, and account readers. */
+  /** The session, status, limits, transcript, and account readers. */
   const readSessions = createSessionReader()
+  const readStatuses = createStatusReader()
   const readLimits = createLimitsReader()
   const readTranscripts = createTranscriptReader()
   const readAccount = createAccountReader()
@@ -161,13 +162,13 @@ function createClaudeReader() {
      */
     const transcriptPaths = [...new Set([session?.transcriptPath, sessions[0]?.transcriptPath].filter(Boolean))]
 
-    /** What each transcript shows, the workspace session's title, and the limits to show. */
-    const transcripts = await readTranscripts(transcriptPaths)
+    /** What each transcript shows, each process's status for the workspace session, the session's title, and the limits to show. */
+    const [transcripts, statuses] = await Promise.all([readTranscripts(transcriptPaths), session ? readStatuses(configDirectory, session.id) : []])
     const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null
     const picked = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
 
     return {
-      session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, updatedAt: session.updatedAt },
+      session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, statuses, updatedAt: session.updatedAt },
       ...picked,
       ...(resets && { resets }),
       plan: account.plan,
