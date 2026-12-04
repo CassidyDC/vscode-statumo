@@ -1,6 +1,6 @@
 /**
  * Color glyph table tests.
- * @file Check that the icon build's COLR and CPAL tables paint the right outlines at the right opacity, alone or in layers, that the font stays valid, and that the built waiting glyphs keep their widths, fallbacks, and manifest entries.
+ * @file Check that the icon build's COLR and CPAL tables paint the right outlines at the right opacity, alone or in layers, that the font stays valid, and that the built waiting glyphs keep their widths, paints, fallbacks, and manifest entries.
  */
 
 import assert from 'node:assert/strict'
@@ -8,7 +8,6 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import svg2ttf from 'svg2ttf'
 import { addColorPaints, readGlyphIds, readTables } from '../../scripts/icons/color.js'
-import { cutConvex, growConvex, signedArea } from '../../scripts/icons/cutout.js'
 import { arrowHelperId, collectLogoGlyphs } from '../../scripts/icons/logos.js'
 import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
 
@@ -157,30 +156,7 @@ test('stacks the layers of a glyph through a layer list, bottom first, beside a 
   ])
 })
 
-test('cuts a convex shape out of an outline and keeps the rest, holes included', () => {
-  /** A 10-unit square with a 2-unit hole, and a 4-unit square straddling its right edge. */
-  const outer = [[0, 0], [10, 0], [10, 10], [0, 10]]
-  const hole = [[2, 2], [2, 4], [4, 4], [4, 2]]
-  const cutter = [[8, 3], [12, 3], [12, 7], [8, 7]]
-
-  /** The pieces left, and the area they fill. */
-  const pieces = cutConvex([outer, hole], cutter)
-  const area = pieces.reduce((sum, piece) => sum + signedArea(piece) / 2, 0)
-
-  assert.ok(Math.abs(area - (100 - 4 - 8)) < 1e-9, `area ${area}`)
-})
-
-test('grows a convex shape by a distance on every side', () => {
-  /** A 2-unit square grown by 1. */
-  const grown = growConvex([[0, 0], [2, 0], [2, 2], [0, 2]], 1)
-  const xs = grown.map(([x]) => x)
-
-  assert.ok(Math.abs(Math.min(...xs) + 1) < 1e-9)
-  assert.ok(Math.abs(Math.max(...xs) - 3) < 1e-9)
-  assert.ok(signedArea(grown) > 0)
-})
-
-test('builds each waiting glyph as wide as its idle glyph, with a plain fallback, a layered paint, and helpers left out of the manifest', () => {
+test('builds each waiting glyph as wide as its idle glyph, painting the whole logo dimmed under the arrow, with the arrow as its plain fallback and left out of the manifest', () => {
   /** The logo glyphs by icon id. */
   const glyphs = new Map(collectLogoGlyphs().map(glyph => [glyph.id, glyph]))
 
@@ -196,18 +172,14 @@ test('builds each waiting glyph as wide as its idle glyph, with a plain fallback
   }
 
   for (const ids of [claudeIconIds, codexIconIds]) {
-    /** The waiting glyph, its cut logo helper, and the arrow helper. */
+    /** The waiting glyph. */
     const waiting = glyphs.get(ids.waiting)
-    const cut = svgOf(`${ids.waiting}-logo`)
-    const arrow = svgOf(arrowHelperId)
 
     assert.equal(svgOf(ids.waiting).width, svgOf(ids.idle).width)
     assert.ok(!waiting.isOverlay)
-    assert.equal(svgOf(ids.waiting).d, cut.d + arrow.d)
-    assert.deepEqual(waiting.paint, [{ outlineId: `${ids.waiting}-logo`, alpha: 0.5 }, { outlineId: arrowHelperId, alpha: 1 }])
+    assert.equal(svgOf(ids.waiting).d, svgOf(arrowHelperId).d)
+    assert.deepEqual(waiting.paint, [{ outlineId: ids.idle, alpha: 0.5 }, { outlineId: arrowHelperId, alpha: 1 }])
     assert.ok(manifest.contributes.icons[ids.waiting])
-    assert.equal(manifest.contributes.icons[`${ids.waiting}-logo`], undefined)
-    assert.notEqual(cut.d, svgOf(ids.idle).d)
   }
 
   assert.equal(manifest.contributes.icons[arrowHelperId], undefined)

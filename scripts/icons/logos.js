@@ -4,7 +4,6 @@
  */
 
 import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
-import { contoursPath, cutConvex, flattenContours, growConvex } from './cutout.js'
 import { absolutePath, boundingCircle, fitPath, outlinePoints } from './paths.js'
 import { polygon } from './shapes.js'
 
@@ -50,28 +49,12 @@ const waitingLogoAlpha = 0.5
 
 /**
  * The left-pointing arrow across a waiting logo, in the 16-unit grid: centered on the logo's middle
- * line, with its tip and tail, its head's length and half its height, its shaft's thickness, and the
- * gap cut out of the logo around it, which shows the status bar through on any background. Chosen at
- * 16 px in VS Code.
- * @type {{ centerY: number, tipX: number, tailX: number, headLength: number, headHalfHeight: number, thickness: number, gap: number }}
+ * line, with its tip and tail, its head's length and half its height, and its shaft's thickness. It
+ * draws over the whole dimmed logo, which its full strength stands out against. Chosen at 16 px in
+ * VS Code.
+ * @type {{ centerY: number, tipX: number, tailX: number, headLength: number, headHalfHeight: number, thickness: number }}
  */
-const arrow = { centerY: 8, tipX: 1.6, tailX: 14.4, headLength: 3.8, headHalfHeight: 3.2, thickness: 2.35, gap: 1.45 }
-
-/**
- * The arrow's convex parts, its head and its shaft, which overlap a little where they meet.
- * @returns {{ head: Array<[number, number]>, shaft: Array<[number, number]> }} Each part's corners.
- */
-function arrowParts() {
-  /** Where the head ends and the shaft's edges sit. */
-  const { centerY, tipX, tailX, headLength, headHalfHeight, thickness } = arrow
-  const neckX = tipX + headLength
-  const [top, bottom] = [centerY - thickness / 2, centerY + thickness / 2]
-
-  return {
-    head: [[tipX, centerY], [neckX, centerY - headHalfHeight], [neckX, centerY + headHalfHeight]],
-    shaft: [[neckX - 0.5, top], [tailX, top], [tailX, bottom], [neckX - 0.5, bottom]],
-  }
-}
+const arrow = { centerY: 8, tipX: 1.2, tailX: 14.4, headLength: 5, headHalfHeight: 4.4, thickness: 2.35 }
 
 /**
  * Outline the arrow as one polygon: its tip, its head's corners and neck, and its shaft's tail.
@@ -84,18 +67,6 @@ function arrowPath() {
   const [top, bottom] = [centerY - thickness / 2, centerY + thickness / 2]
 
   return polygon([[tipX, centerY], [neckX, centerY - headHalfHeight], [neckX, top], [tailX, top], [tailX, bottom], [neckX, bottom], [neckX, centerY + headHalfHeight]])
-}
-
-/**
- * Cut the gap around the arrow out of a fitted logo: the arrow's head and shaft, each grown by the gap.
- * @param {string} logo - The logo's path data, fitted by `fitLogo`.
- * @returns {string} The cut logo's path data.
- */
-function cutLogo(logo) {
-  /** The arrow's parts. */
-  const { head, shaft } = arrowParts()
-
-  return contoursPath([head, shaft].reduce((contours, part) => cutConvex(contours, growConvex(part, arrow.gap)), flattenContours(logo)))
 }
 
 /**
@@ -135,32 +106,16 @@ const logoCodePointBase = 0xe190
 const arrowHelperId = 'statumo-waiting-arrow'
 
 /**
- * The icon id of a logo with the gap cut out, a helper glyph whose outline a waiting glyph paints.
- * @param {string} waitingId - The waiting glyph's icon id.
- * @returns {string} The helper's icon id.
- */
-function cutLogoHelperId(waitingId) {
-  return `${waitingId}-logo`
-}
-
-/**
- * Draw a logo's waiting glyph and the cut logo it paints. Its plain outline holds the cut logo and the
- * arrow, so a renderer without color glyphs still shows the gap; its paint dims the cut logo and draws
- * the arrow at full strength, both in the text's color.
+ * Draw a logo's waiting glyph. Its paint draws the whole logo dimmed and the arrow over it at full
+ * strength, both in the text's color. Its plain outline is the arrow alone, since in one color the
+ * arrow would merge into the logo, so a renderer without color glyphs still shows the wait.
  * @param {string} id - The waiting glyph's icon id.
+ * @param {string} idleId - The icon id of the logo's idle glyph, whose outline the paint dims.
  * @param {string} name - The logo's name.
- * @param {string} logo - The logo's path data, fitted by `fitLogo`.
- * @returns {Array<Omit<import('./glyphs.js').Glyph, 'codePoint' | 'svg'> & { svg: string }>} The waiting glyph, then its cut logo helper.
+ * @returns {Omit<import('./glyphs.js').Glyph, 'codePoint' | 'svg'> & { svg: string }} The waiting glyph.
  */
-function waitingGlyphs(id, name, logo) {
-  /** The cut logo, and its helper's icon id. */
-  const cut = cutLogo(logo)
-  const logoId = cutLogoHelperId(id)
-
-  return [
-    { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(cut + arrowPath()), paint: [{ outlineId: logoId, alpha: waitingLogoAlpha }, { outlineId: arrowHelperId, alpha: 1 }] },
-    { id: logoId, description: `${name} logo with the waiting arrow's gap`, svg: logoSvg(cut), isHelper: true },
-  ]
+function waitingGlyph(id, idleId, name) {
+  return { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(arrowPath()), paint: [{ outlineId: idleId, alpha: waitingLogoAlpha }, { outlineId: arrowHelperId, alpha: 1 }] }
 }
 
 /**
@@ -169,7 +124,7 @@ function waitingGlyphs(id, name, logo) {
  * icon that follows each draws over it, which VS Code animates; it spins only a few of its own icons.
  * Each working glyph also paints its idle glyph's outline at half opacity, so the logo dims under
  * the spinner while the spinner keeps its full color. Then each logo's waiting glyph, as wide as its
- * idle glyph, and the helper glyphs the waiting glyphs paint, which the manifest leaves out.
+ * idle glyph, and the arrow helper glyph they paint, which the manifest leaves out.
  * @returns {import('./glyphs.js').Glyph[]} The glyphs.
  */
 function collectLogoGlyphs() {
@@ -177,20 +132,14 @@ function collectLogoGlyphs() {
   const claude = fitLogo(claudeLogo, claudeLogoRadius)
   const codex = fitLogo(codexLogo, codexLogoRadius)
 
-  /** Each logo's waiting glyph and cut logo helper. */
-  const [claudeWaiting, claudeCut] = waitingGlyphs(claudeIconIds.waiting, 'Claude', claude)
-  const [codexWaiting, codexCut] = waitingGlyphs(codexIconIds.waiting, 'Codex', codex)
-
   /** The glyphs, before their code points, with new ones after the old so existing code points stay. */
   const glyphs = [
     { id: claudeIconIds.idle, description: 'Claude logo', svg: logoSvg(claude) },
     { id: claudeIconIds.working, description: 'Claude logo under the working spinner', svg: logoSvg(claude), isOverlay: true, paint: { outlineId: claudeIconIds.idle, alpha: workingLogoAlpha } },
     { id: codexIconIds.idle, description: 'Codex logo', svg: logoSvg(codex) },
     { id: codexIconIds.working, description: 'Codex logo under the working spinner', svg: logoSvg(codex), isOverlay: true, paint: { outlineId: codexIconIds.idle, alpha: workingLogoAlpha } },
-    claudeWaiting,
-    codexWaiting,
-    claudeCut,
-    codexCut,
+    waitingGlyph(claudeIconIds.waiting, claudeIconIds.idle, 'Claude'),
+    waitingGlyph(codexIconIds.waiting, codexIconIds.idle, 'Codex'),
     { id: arrowHelperId, description: 'Waiting arrow', svg: logoSvg(arrowPath()), isHelper: true },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
