@@ -6,6 +6,10 @@ This plan waits on that source. Step 0 checks for one each time the Codex extens
 
 ## Why it's blocked
 
+**Step 0 recheck (2026-12-05, macOS arm64).** The latest builds were stable 26.1123.101703 and pre-release 26.51123.101703. Both bundle `codex-cli` 0.173.0-alpha.4.1 and ship the same `out/extension.js`. The extension still launches `app-server --analytics-default-enabled` over its own pipes, and the bundled CLI's `app-server --help` still defaults to `stdio://`. The extension's activation function returns no API for other extensions to query thread status. [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=OpenAI.chatgpt)
+
+The current rollout policy still excludes the prompt request events, and the hooks still lack a matching event for resolving a prompt. The transport check stopped at static inspection, so the runtime evidence below is from the original VM check. Section 1 remains blocked on a source that can attribute and clear a wait for the followed thread. [Rollout policy](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/policy.rs), [Codex hooks](https://learn.chatgpt.com/docs/hooks#permissionrequest)
+
 The waiting plan's step 0 (2026-12-03, project Tart VM) found no source Statumo can read:
 
 - **The extension's app server is private.** The Codex extension 26.1123.101703 (bundled `codex-cli` 0.173.0-alpha.4.1, macOS arm64) starts `codex app-server --analytics-default-enabled`. Its default transport is `stdio://`, so the server answers only the extension over its own pipes. It opens no listening socket, and `codex app-server proxy` finds no control socket at `~/.codex/app-server-control/app-server-control.sock`.
