@@ -287,7 +287,7 @@ function writeFont(version, tables) {
  * @param {Buffer} font - The TrueType font.
  * @param {GlyphPaint[]} paints - The paints.
  * @returns {Buffer} The font with the color tables.
- * @throws {Error} When a paint names a code point the font doesn't map.
+ * @throws {Error} When a paint names a code point the font doesn't map, or two paints share a glyph.
  */
 function addColorPaints(font, paints) {
   /** The font's tables, and its glyph ids by code point. */
@@ -305,10 +305,18 @@ function addColorPaints(font, paints) {
     return glyphIds.get(codePoint)
   }
 
-  tables.set('COLR', buildColr(paints.map(({ codePoint, layers }) => ({
+  /** Each paint with glyph ids in place of code points. */
+  const resolved = paints.map(({ codePoint, layers }) => ({
     glyphId: glyphIdFor(codePoint),
     layers: layers.map(({ outlineCodePoint, alpha }) => ({ outlineId: glyphIdFor(outlineCodePoint), alpha })),
-  }))))
+  }))
+
+  /** The painted glyph ids. */
+  const painted = new Set(resolved.map(({ glyphId }) => glyphId))
+
+  if (painted.size < resolved.length) throw new Error('Two painted code points share one glyph, so only one paint would show. Give their outlines different shapes or widths.')
+
+  tables.set('COLR', buildColr(resolved))
 
   tables.set('CPAL', buildCpal())
 

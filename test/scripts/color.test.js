@@ -1,6 +1,6 @@
 /**
  * Color glyph table tests.
- * @file Check that the icon build's COLR and CPAL tables paint the right outlines at the right opacity, alone or in layers, that the font stays valid, and that the built waiting glyphs keep their widths, paints, fallbacks, and manifest entries.
+ * @file Check that the icon build's COLR and CPAL tables paint the right outlines at the right opacity, alone or in layers, that the font stays valid, and that the built waiting glyphs keep their widths, paints, fallbacks, and manifest entries, and that no two painted glyphs merge.
  */
 
 import assert from 'node:assert/strict'
@@ -118,6 +118,19 @@ test('rejects a paint for a code point the font lacks', () => {
   assert.throws(() => addColorPaints(plain, [{ codePoint: 0xe002, layers: [{ outlineCodePoint: 0xe000, alpha: 0.5 }, { outlineCodePoint: 0xe004, alpha: 1 }] }]), /U\+E004/)
 })
 
+test('rejects two paints on code points the font build merged into one glyph', () => {
+  /** A font whose first and last code points set the same outline and width, so svg2ttf merges them. */
+  const sameWidth = svgFont.replace('unicode="&#xE000;"', 'unicode="&#xE000;" horiz-adv-x="1000"')
+  const merged = Buffer.from(svg2ttf(sameWidth.replace('unicode="&#xE002;" d="M0 0H250V250H0Z"', 'unicode="&#xE002;" horiz-adv-x="1000" d="M0 0H1000V1000H0Z"'), { ts: 0 }).buffer)
+  const glyphIds = readGlyphIds(readTables(merged).get('cmap'))
+
+  assert.equal(glyphIds.get(0xe002), glyphIds.get(0xe000))
+  assert.throws(() => addColorPaints(merged, [
+    { codePoint: 0xe000, layers: [{ outlineCodePoint: 0xe001, alpha: 0.5 }] },
+    { codePoint: 0xe002, layers: [{ outlineCodePoint: 0xe001, alpha: 1 }] },
+  ]), /share one glyph/)
+})
+
 test('stacks the layers of a glyph through a layer list, bottom first, beside a one-layer paint', () => {
   /** The plain font, its glyph ids, and the COLR table with one single-layer and one two-layer paint. */
   const plain = Buffer.from(svg2ttf(svgFont, { ts: 0 }).buffer)
@@ -156,7 +169,7 @@ test('stacks the layers of a glyph through a layer list, bottom first, beside a 
   ])
 })
 
-test('builds each waiting glyph as wide as its idle glyph, painting the whole logo dimmed under the arrow, with the arrow as its plain fallback and left out of the manifest', () => {
+test('builds each waiting glyph as wide as its idle glyph, painting the whole logo dimmed under the arrow, with the logo and arrow as its plain fallback and left out of the manifest', () => {
   /** The logo glyphs by icon id. */
   const glyphs = new Map(collectLogoGlyphs().map(glyph => [glyph.id, glyph]))
 
@@ -177,7 +190,7 @@ test('builds each waiting glyph as wide as its idle glyph, painting the whole lo
 
     assert.equal(svgOf(ids.waiting).width, svgOf(ids.idle).width)
     assert.ok(!waiting.isOverlay)
-    assert.equal(svgOf(ids.waiting).d, svgOf(arrowHelperId).d)
+    assert.equal(svgOf(ids.waiting).d, `${svgOf(ids.idle).d} ${svgOf(arrowHelperId).d}`)
     assert.deepEqual(waiting.paint, [{ outlineId: ids.idle, alpha: 0.5 }, { outlineId: arrowHelperId, alpha: 1 }])
     assert.ok(manifest.contributes.icons[ids.waiting])
   }

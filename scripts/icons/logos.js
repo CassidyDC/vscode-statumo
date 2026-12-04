@@ -107,15 +107,17 @@ const arrowHelperId = 'statumo-waiting-arrow'
 
 /**
  * Draw a logo's waiting glyph. Its paint draws the whole logo dimmed and the arrow over it at full
- * strength, both in the text's color. Its plain outline is the arrow alone, since in one color the
- * arrow would merge into the logo, so a renderer without color glyphs still shows the wait.
+ * strength, both in the text's color. Its plain outline, for a renderer without color glyphs, is the
+ * logo and the arrow together. It must differ between logos: the font build merges glyphs whose
+ * outlines and widths match, and merged waiting glyphs would all draw the last logo's paint.
  * @param {string} id - The waiting glyph's icon id.
  * @param {string} idleId - The icon id of the logo's idle glyph, whose outline the paint dims.
+ * @param {string} logo - The logo's path data, fitted by `fitLogo`.
  * @param {string} name - The logo's name.
  * @returns {Omit<import('./glyphs.js').Glyph, 'codePoint' | 'svg'> & { svg: string }} The waiting glyph.
  */
-function waitingGlyph(id, idleId, name) {
-  return { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(arrowPath()), paint: [{ outlineId: idleId, alpha: waitingLogoAlpha }, { outlineId: arrowHelperId, alpha: 1 }] }
+function waitingGlyph(id, idleId, logo, name) {
+  return { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(`${logo} ${arrowPath()}`), paint: [{ outlineId: idleId, alpha: waitingLogoAlpha }, { outlineId: arrowHelperId, alpha: 1 }] }
 }
 
 /**
@@ -138,8 +140,8 @@ function collectLogoGlyphs() {
     { id: claudeIconIds.working, description: 'Claude logo under the working spinner', svg: logoSvg(claude), isOverlay: true, paint: { outlineId: claudeIconIds.idle, alpha: workingLogoAlpha } },
     { id: codexIconIds.idle, description: 'Codex logo', svg: logoSvg(codex) },
     { id: codexIconIds.working, description: 'Codex logo under the working spinner', svg: logoSvg(codex), isOverlay: true, paint: { outlineId: codexIconIds.idle, alpha: workingLogoAlpha } },
-    waitingGlyph(claudeIconIds.waiting, claudeIconIds.idle, 'Claude'),
-    waitingGlyph(codexIconIds.waiting, codexIconIds.idle, 'Codex'),
+    waitingGlyph(claudeIconIds.waiting, claudeIconIds.idle, claude, 'Claude'),
+    waitingGlyph(codexIconIds.waiting, codexIconIds.idle, codex, 'Codex'),
     { id: arrowHelperId, description: 'Waiting arrow', svg: logoSvg(arrowPath()), isHelper: true },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
