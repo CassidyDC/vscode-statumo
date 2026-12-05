@@ -47,7 +47,7 @@ function limitsTime(scan) {
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
  * @param {object} [options] - How to read the file system.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
- * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
+ * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
  */
 function createCodexReader({ stat } = {}) {
   /** The log index, the log head reader, the log scanner, the title reader, and the access reader. */
@@ -64,10 +64,11 @@ function createCodexReader({ stat } = {}) {
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {Date} options.now - The current time.
    * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read.
+   * @param {(home: string, threadId: string, now: Date) => import('./waiting.js').WaitingReading | null} [options.getWaiting] - Read cached live activity for this profile and thread.
    * @param {boolean} [options.full] - Whether to stat every recent log, not only the ones likely to have changed.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
    */
-  async function readCodexUsage({ homeDirectory, folders, now, live = null, full = false }) {
+  async function readCodexUsage({ homeDirectory, folders, now, live = null, getWaiting = () => null, full = false }) {
     /** The recent logs, newest first, whether every recent log was stat-ed, and the logs' paths. */
     const { logs, isFull } = await index.list(path.join(homeDirectory, 'sessions'), now, { full })
     const filePaths = logs.map(log => log.filePath)
@@ -113,11 +114,15 @@ function createCodexReader({ stat } = {}) {
         /** Session titles by id. */
         const titles = await readTitles(homeDirectory)
 
+        /** Live activity for the selected rollout, when the wrapper confirms it. */
+        const liveActivity = head.id ? getWaiting(homeDirectory, head.id, now) : null
+
         session = {
           title: (head.id && titles.get(head.id)) || null,
           cwd: head.cwd,
           context: scan.context,
-          activity: scan.activity,
+          activity: liveActivity?.activity ?? scan.activity,
+          ...(liveActivity && { isActivityLive: true, statuses: [{ waiting: liveActivity.waiting, statusAt: liveActivity.statusAt }] }),
           workingStaleMs: codexWorkingStaleMs,
           updatedAt: new Date(log.mtimeMs),
         }

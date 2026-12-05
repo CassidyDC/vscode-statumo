@@ -37,10 +37,11 @@ const priorityStep = 0.00001
  * Create the tools Statumo shows, left to right, each with its own reader and caches.
  * @param {object} [options] - Where outside readings come from.
  * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
+ * @param {(home: string, threadId: string, now: Date) => import('./codex/waiting.js').WaitingReading | null} [options.getCodexWaiting] - Gives the wrapper's latest matching thread status.
  * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid: string | null) => (import('./claude/resets.js').ClaudeResets | null)} [options.readClaudeResets] - Reads the account's reset summary and can trigger a refresh.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, readClaudeResets = () => null } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -89,7 +90,7 @@ function createTools({ getCodexLive = async () => null, readClaudeResets = () =>
        * @param {boolean} [options.full] - Whether to stat every recent log.
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
-      read: async (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: await getCodexLive(settings.codexDirectory), full }),
+      read: async (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: await getCodexLive(settings.codexDirectory), getWaiting: getCodexWaiting, full }),
     },
   ]
 }

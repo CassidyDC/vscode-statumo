@@ -9,6 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createCodexReader } from '../../src/providers/codex/index.js'
+import { resolveActivity } from '../../src/usage/activity.js'
+import { isContextStale } from '../../src/usage/levels.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -61,6 +63,83 @@ function dayFolder(homeDirectory, now) {
     String(now.getDate()).padStart(2, '0'),
   )
 }
+
+test('Codex: uses live activity for the followed rollout without changing chat recency', async () => {
+  /** A selected profile and its old open turn. */
+  const homeDirectory = path.join(root, 'codex-waiting')
+  const now = new Date('2026-12-05T20:00:00Z')
+  const updatedAt = new Date('2026-12-05T14:00:00Z')
+  const day = dayFolder(homeDirectory, updatedAt)
+
+  /** The newest workspace rollout and its observed thread ID. */
+  const id = '01a200a0-4500-7642-bd37-dc1c8bda390f'
+  const log = path.join(day, `rollout-2026-12-05T14-00-00-${id}.jsonl`)
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(log, [
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+    tokenCount({ timestamp: updatedAt.toISOString(), tokens: 40_000 }),
+  ].join('\n') + '\n')
+
+  await fs.utimes(log, updatedAt, updatedAt)
+
+  /** The live reading and the provider it is supplied to. */
+  let liveReading = { activity: 'working', waiting: 'input', statusAt: now }
+
+  /** The workspace reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Read the workspace session, serving live status only for its exact home and thread.
+   * @returns {Promise<import('../../src/usage/model.js').SessionReading>} The selected session.
+   */
+  const readSession = async () => (await readCodexUsage({
+    homeDirectory,
+    folders: ['/work/project'],
+    now,
+
+    /**
+     * Assert the provider requests the selected profile and rollout ID.
+     * @param {string} home - The current Codex profile.
+     * @param {string} threadId - The followed thread.
+     * @returns {object|null} This test's latest reading.
+     */
+    getWaiting: (home, threadId) => {
+      assert.equal(home, homeDirectory)
+      assert.equal(threadId, id)
+      return liveReading
+    },
+  })).session
+
+  /** The open wait at its latest confirmation. */
+  const waiting = await readSession()
+
+  assert.deepEqual(waiting.updatedAt, updatedAt)
+  assert.deepEqual(resolveActivity(waiting, now), { state: 'waiting', reason: 'input' })
+  assert.equal(isContextStale(waiting, now, 4), false)
+
+  liveReading = { activity: 'working', waiting: null, statusAt: now }
+
+  /** The same turn resumes while its old rollout stays untouched. */
+  const working = await readSession()
+
+  assert.deepEqual(working.updatedAt, updatedAt)
+  assert.deepEqual(resolveActivity(working, now), { state: 'working', reason: null })
+  assert.equal(isContextStale(working, now, 4), false)
+
+  liveReading = { activity: 'idle', waiting: null, statusAt: now }
+  assert.deepEqual(resolveActivity(await readSession(), now), { state: 'idle', reason: null })
+
+  liveReading = null
+
+  /** An unavailable file falls back to the old rollout and its own expiry. */
+  const fallback = await readSession()
+
+  assert.equal(fallback.activity, 'working')
+  assert.deepEqual(resolveActivity(fallback, now), { state: 'idle', reason: null })
+  assert.equal(isContextStale(fallback, now, 4), true)
+})
 
 test('Codex: reads workspace context, the latest limits, and appended lines', async () => {
   /** The Codex home folder, the current time, and today's log folder. */

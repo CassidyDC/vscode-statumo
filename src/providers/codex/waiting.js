@@ -1,0 +1,104 @@
+/**
+ * Codex waiting status reader.
+ * @file Keep the latest status snapshots for the selected profile off the shared refresh loop.
+ */
+
+import { refreshIntervalMs } from '../../refresh.js'
+import { readWaitingSnapshots, statusExpiryMs } from './waiting-files.js'
+
+/**
+ * One observation matched to a single live writer for this profile and thread.
+ * @typedef {object} WaitingReading
+ * @property {'working'|'idle'} activity - The app server's live activity.
+ * @property {'approval'|'input'|null} waiting - What the thread is waiting for, if anything.
+ * @property {Date} statusAt - When the writer last confirmed this observation.
+ */
+
+/**
+ * Read the wrapper's snapshots in the background without delaying usage rendering.
+ * @param {object} options - Controls for the background reader.
+ * @param {() => void} options.onChange - Refresh the view after changes to status.
+ * @param {(home: string) => Promise<object[]>} [options.read] - Read the snapshots for a profile.
+ * @returns {{setHome: function, latest: function, dispose: function}} The reader and its lifecycle operations.
+ */
+function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
+  /** The selected profile, its current reads, and the timer for the next pass. */
+  let target = null
+  let timer = null
+  let disposed = false
+
+  /**
+   * Read one profile and schedule the next pass if it is still selected.
+   * @param {object} profile - The private state for this selection.
+   */
+  async function poll(profile) {
+    /** The latest complete reads, or an empty set after an unavailable status source. */
+    let snapshots = []
+
+    try {
+      snapshots = await read(profile.home)
+    } catch {
+      // The rollout scanner supplies activity when the status source is unavailable.
+    }
+
+    if (target !== profile) return
+
+    /** Compare the visible state and ownership without reacting to heartbeat-only writes. */
+    const signature = JSON.stringify(snapshots.map(({ statuses }) => JSON.stringify([...statuses].sort())).sort())
+    const changed = profile.signature !== signature
+
+    profile.signature = signature
+    profile.snapshots = snapshots
+    timer = setTimeout(() => void poll(profile), refreshIntervalMs)
+    timer.unref()
+
+    if (changed) onChange()
+  }
+
+  /**
+   * Begin reading a newly selected profile, or stop when Codex is off.
+   * @param {string|null} home - The configured Codex profile, if enabled.
+   */
+  function setHome(home) {
+    if (disposed || (target?.home ?? null) === home) return
+
+    clearTimeout(timer)
+    target = home ? { home, signature: '[]', snapshots: [] } : null
+
+    if (target) void poll(target)
+  }
+
+  /**
+   * Get the fresh reading for the exact profile and thread, if its ownership is unambiguous.
+   * @param {string} home - The configured Codex profile.
+   * @param {string} threadId - The selected rollout's thread ID.
+   * @param {Date} now - When Statumo is reading usage.
+   * @returns {WaitingReading|null} The observed state, or null for rollout fallback.
+   */
+  function latest(home, threadId, now) {
+    if (target?.home !== home) return null
+
+    /** Writers with a recent confirmation for this thread. */
+    const writers = target.snapshots.filter(({ confirmedAt, statuses }) => {
+      /** A small allowance for a write that arrives during the current usage read. */
+      const age = now.getTime() - confirmedAt
+      return age >= -1_000 && age <= statusExpiryMs && statuses.has(threadId)
+    })
+
+    if (writers.length !== 1) return null
+
+    /** This thread's sole live writer. */
+    const [{ confirmedAt, statuses }] = writers
+    return { ...statuses.get(threadId), statusAt: new Date(confirmedAt) }
+  }
+
+  /** Stop reading and discard any snapshots or reads still in progress. */
+  function dispose() {
+    setHome(null)
+    disposed = true
+  }
+
+  return { setHome, latest, dispose }
+}
+
+export { createCodexWaiting }

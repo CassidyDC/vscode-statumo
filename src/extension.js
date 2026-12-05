@@ -9,6 +9,7 @@ import { createCodexResets } from './host/codex-resets.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
+import { createCodexWaiting } from './providers/codex/waiting.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
 import { readSettings } from './settings.js'
@@ -78,9 +79,16 @@ function activate(context) {
     log,
   })
 
+  /** The background reader for status files written by the optional Codex wrapper. */
+  const codexWaiting = createCodexWaiting({
+    /** Refresh the displayed chat when its live state changes. */
+    onChange: () => void loop.refresh(),
+  })
+
   /** The tools. */
   const tools = createTools({
     getCodexLive: codexResets.latest,
+    getCodexWaiting: codexWaiting.latest,
     readClaudeResets: claudeUsage.readResets,
   })
 
@@ -123,11 +131,19 @@ function activate(context) {
   /** The prune timer. */
   const pruneTimer = setInterval(() => void prune(), pruneIntervalMs)
 
+  /** Apply the current profile and stop watching when Codex is disabled. */
+  function configureCodexWaiting() {
+    /** The Codex profile and visibility settings. */
+    const { codexDirectory, tools: visibility } = readSettings()
+    codexWaiting.setHome(visibility.codex.enabled ? codexDirectory : null)
+  }
+
   context.subscriptions.push(
     log,
     ...items.values(),
     loop,
     codexResets,
+    codexWaiting,
     {
       /**
        * Stop pruning old Claude session files.
@@ -143,6 +159,7 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
+      configureCodexWaiting()
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
     }),
@@ -155,6 +172,7 @@ function activate(context) {
     }),
   )
 
+  configureCodexWaiting()
   void prune()
   void loop.refresh()
   void codexResets.readIfOld()

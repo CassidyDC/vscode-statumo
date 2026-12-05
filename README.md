@@ -21,7 +21,7 @@ If the same chat is open in more than one Claude Code process, such as the VS Co
 
 Set `statumo.highlightWaitingChats` to also color the whole item while a chat waits. The color is the `statumo.waitingForeground` theme color, which follows the theme's `editorInfo.foreground`; themes, and `workbench.colorCustomizations` in your settings, can override it. It's off by default because `editorInfo.foreground` is hard to see on a blue status bar, such as the one Dark+ and Light+ use, and on the debugging status bar. A low or full limit keeps its warning or error colors, and a waiting chat at a full limit shows the arrow beside its reset time.
 
-Codex doesn't show waits yet. The Codex extension's app server answers only the extension itself, and Codex's logs leave out open approval and input requests, so Statumo has nothing it could read a pending prompt from.
+The Codex item can show the same arrow when the followed chat waits for an approval or an answer. This uses the optional Codex wrapper on macOS arm64. The item keeps context visible during a confirmed wait and clears the arrow when the prompt clears. [Enable Codex waiting status](#enable-codex-waiting-status)
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
 
@@ -66,11 +66,32 @@ claude plugin install usage@statumo --scope user
 
 ### Codex
 
-Codex needs no setup. Statumo reads the session logs Codex already writes under `~/.codex/sessions/`, along with session titles from `~/.codex/session_index.jsonl` and, from `~/.codex/auth.json`, only whether you sign in with ChatGPT or an API key.
+Codex usage and limits work without setup. Statumo reads the session logs Codex already writes under `~/.codex/sessions/`, along with session titles from `~/.codex/session_index.jsonl` and, from `~/.codex/auth.json`, only whether you sign in with ChatGPT or an API key.
 
 Codex stops a turn at a usage limit without logging a reading of 100%, so when its latest log ends with a usage-limit error, Statumo shows the fullest window as 100% used.
 
 Statumo also asks the Codex app server for the account's current limits and usage resets, every 5 minutes while a window has focus and when a window gains focus without a reading from the last minute. It runs the `codex app-server` that ships with the Codex extension, or `codex` on your `PATH`, which signs in with your existing Codex sign-in. These live limits replace the logs' limits when they're newer. Windows in the same VS Code profile share the latest app server reading for each Codex home. Usage resets aren't in the logs, so the hover's **Usage Resets** section shows only once the app server answers. It shows which reset expires next across from its heading, and how many resets you have, with **Use reset** at the right across from the count. Click **Use reset**, or run **Statumo: Use a Codex Usage Reset**, to use the reset that expires soonest. Statumo reads the resets again first, then asks you to confirm, since a used reset can't be given back. The app server's account methods aren't a public API, so a Codex update can change or remove them.
+
+#### Enable Codex waiting status
+
+This opt-in setup was verified with local VS Code on macOS arm64, Codex extension **26.1123.101703**, and its bundled `codex-cli` **0.173.0-alpha.4.1**. It uses the Codex extension's development-only executable setting. [VS Code developer settings](https://learn.chatgpt.com/docs/developer-settings#editor-settings-reference)
+
+1. Save this launcher at a stable path such as `~/.local/bin/statumo-codex`. Replace the example paths with the absolute paths to Node 22.15 or later, the installed Statumo extension folder, and the installed Codex extension folder. VS Code keeps both extensions under `~/.vscode/extensions/` by default.
+
+   ```sh
+   #!/bin/sh
+   exec "/path/to/node" \
+     "/path/to/jacobcassidy.statumo-0.1.0/src/providers/codex/waiting-wrapper.js" \
+     "/path/to/openai.chatgpt-26.1123.101703-darwin-arm64/bin/macos-aarch64/codex" \
+     "$@"
+   ```
+
+2. Make the launcher executable with `chmod 700 ~/.local/bin/statumo-codex`. In VS Code User Settings, save any previous value of `chatgpt.cliExecutable`, then set it to the absolute path to the launcher and reload the window. If you use a custom Codex home, point `statumo.codex.homeDirectory` at the same home the Codex extension uses.
+3. After either extension updates, check that the paths in the launcher still point to the currently installed versions. To remove the wrapper, restore the previous `chatgpt.cliExecutable` value or clear the setting, then reload VS Code. You can delete the launcher after restoring the setting.
+
+If the wrapper quits unexpectedly during a wait, the arrow clears when its status expires, within 15 seconds plus a refresh. Statumo falls back to the rollout when status is unavailable or two live writers report the same thread.
+
+The bundled app server can report a subagent's approval under the subagent's thread ID. In that case, Statumo shows the arrow only while following the subagent's rollout.
 
 ## Settings
 
@@ -114,6 +135,7 @@ What runs without asking:
 What waits for you:
 
 - Installing or updating the Usage mod, which Statumo offers and does only once you choose **Install** or **Update**.
+- Setting up the optional Codex wrapper. It forwards the IDE and CLI messages and writes the profile path, thread IDs, activity, waiting reasons, confirmation time, and format version to a private file under `statumo-waiting-v1/` in that Codex home. Each file name identifies its writer using a process ID and a random suffix. Chat text, prompt contents, and answers stay on the forwarded connection. Clean exits remove the writer's files, and a later wrapper start can prune expired files from dead writers.
 - Using a Codex usage reset, which Statumo does only once you confirm.
 - Fetching usage now, from the refresh icon or the **Fetch … Usage Now** commands.
 

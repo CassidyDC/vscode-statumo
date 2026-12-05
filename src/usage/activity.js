@@ -66,7 +66,7 @@ function resolveActivity(session, now) {
   /** What the session last reported. */
   const state = session?.activity ?? null
 
-  if (state === 'working' && now.getTime() - session.updatedAt.getTime() > (session.workingStaleMs ?? defaultWorkingStaleMs)) return { state: 'idle', reason: null }
+  if (state === 'working' && !session.isActivityLive && now.getTime() - session.updatedAt.getTime() > (session.workingStaleMs ?? defaultWorkingStaleMs)) return { state: 'idle', reason: null }
 
   return { state, reason: null }
 }

@@ -80,6 +80,7 @@ function getToolLevel(limits, thresholds, now) {
  */
 function isContextStale(session, now, idleHours) {
   if (!session || !(idleHours > 0) || isWaiting(session, now)) return false
+  if (session.isActivityLive && session.activity === 'working') return false
   return now.getTime() - session.updatedAt.getTime() > idleHours * 3_600_000
 }
 

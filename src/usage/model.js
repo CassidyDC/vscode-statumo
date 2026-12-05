@@ -42,6 +42,7 @@
  * @property {'working' | 'idle' | null} [activity] - Whether a turn was running at the last reading, when the tool reports it.
  * @property {number} [workingStaleMs] - How long a working session may go without changing before it counts as idle, when it differs from the default.
  * @property {WaitStatus[]} [statuses] - Each process's status for the session, when the tool reports waits on the person.
+ * @property {boolean} [isActivityLive] - Whether the provider confirmed the activity independently of the rollout age.
  * @property {Date} updatedAt - When the session's chat last changed.
  */
 

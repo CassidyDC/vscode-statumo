@@ -2,6 +2,14 @@
 
 Show the existing Codex waiting arrow when the workspace chat Statumo follows has an open approval or input prompt. The arrow and **Chat Status** label should clear when that prompt clears, even if the rollout log has yet to change. A prompt can stay open for hours. The indicator must still belong to the exact thread and Codex profile.
 
+## Opt-in release results
+
+The opt-in wrapper is verified for local macOS arm64. On 2026-12-05, VS Code 1.148.0 in the project Tart VM ran the stock Codex extension 26.1123.101703 with its bundled `codex-cli` 0.173.0-alpha.4.1. A loopback fixture produced real approval and question cards without using an account. The stock server reported both waiting flags for the followed rollout's thread. The flags cleared after allowing, denying, answering, and dismissing, and a window reload ended the old server connection.
+
+The integrated item showed the 16 px arrow, the **Chat Status** hover row, and the accessible labels. It kept the arrow and error foreground in the compact limit-reached view, refreshed a held wait across multiple heartbeats, suppressed the wait for the same rollout ID in another profile, and cleared the stale arrow after the wrapper was killed. The VS Code extension smoke test also passed in the VM on 1.149.0. [Wrapper setup](../../../README.md#enable-codex-waiting-status)
+
+Two VM windows running the built VSIX displayed the same profile's approval wait and both cleared it after denial. The bundled CLI completed a new chat after the override was cleared. A separate packaged-wrapper check observed cancellation on turn interrupt and removed the thread's reading when it was archived. The bundled server attributed a subagent approval only to the child thread. Statumo shows that wait when it follows the child rollout.
+
 ## Choose the release scope
 
 The executable override is a release decision. The wrapper is the first candidate when an opt-in install is acceptable. The native-source path applies when the default setup is required.
