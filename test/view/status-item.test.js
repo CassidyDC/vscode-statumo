@@ -116,7 +116,30 @@ test('renders all provider label options in both layouts while keeping the full 
   }
 })
 
-test('keeps the selected label when a compact item collapses and returns to rings after reset', () => {
+test('shows standalone chat status after a text-only label in both layouts', () => {
+  /** The item and the fake VS Code item behind it. */
+  const item = createStatusItem(tool, 0)
+  const [fake] = statusBarItems
+
+  for (const statusBarLayout of ['standard', 'compact']) {
+    /** The text-only label settings for this layout. */
+    const textSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout, statusBarLabel: 'text' } } }
+
+    item.render(usageFor('working'), textSettings, now)
+    assert.match(fake.text, /^Claude\s\$\(loading~spin\)\s\$\(statumo-(?:compact-)?cx-5\)/)
+    assert.equal(item.isAnimating(), true)
+
+    item.render(usageFor('working', 30, 'input'), textSettings, now)
+    assert.match(fake.text, /^Claude\s\$\(statumo-waiting-arrow\)\s\$\(statumo-(?:compact-)?cx-5\)/)
+    assert.equal(item.isAnimating(), false)
+
+    item.render(usageFor('idle'), textSettings, now)
+    assert.match(fake.text, /^Claude\s\$\(statumo-(?:compact-)?cx-5\)/)
+    assert.equal(item.isAnimating(), false)
+  }
+})
+
+test('keeps text-only chat status next to the name at a full limit and returns to rings after reset', () => {
   /** A compact item with a text-only label. */
   const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
@@ -126,8 +149,19 @@ test('keeps the selected label when a compact item collapses and returns to ring
 
   item.render(usageFor('working', 100), compactSettings, now)
 
-  assert.equal(fake.text, 'Claude Resets 2:30 PM')
+  assert.equal(fake.text, 'Claude $(loading~spin) Resets 2:30 PM')
   assert.equal(fake.color.id, 'errorForeground')
+  assert.equal(item.isAnimating(), true)
+  assert.equal(fake.accessibilityInformation.label, 'Claude Code working, 5-hour limit reached, resets today at 2:30 PM')
+
+  item.render(usageFor('working', 100, 'approval'), compactSettings, now)
+
+  assert.equal(fake.text, 'Claude $(statumo-waiting-arrow) Resets 2:30 PM')
+  assert.equal(item.isAnimating(), false)
+
+  item.render(usageFor('idle', 100), compactSettings, now)
+
+  assert.equal(fake.text, 'Claude Resets 2:30 PM')
 
   item.render(usageFor('working', 100), compactSettings, new Date(2026, 10, 22, 14, 30))
 

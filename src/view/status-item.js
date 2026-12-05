@@ -39,7 +39,7 @@ function foregroundColorId(view, highlightWaiting) {
  * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, collapses it while a limit is full, or hides the item when there's no usage.
  * @property {(isRefreshing: boolean) => void} setRefreshing - Updates the hover's refresh control immediately.
  * @property {() => void} hide - Hides the item.
- * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
+ * @property {() => boolean} isAnimating - Whether the item shows a spinner for a working session.
  * @property {() => void} dispose - Removes the item.
  */
 
@@ -177,7 +177,7 @@ function createStatusItem(tool, position) {
     },
 
     /**
-     * Whether the item is spinning its logo.
+     * Whether the item shows a spinner.
      * @returns {boolean} True while the item shows a working session.
      */
     isAnimating: () => last.isShown && Boolean(last.view?.isWorking),

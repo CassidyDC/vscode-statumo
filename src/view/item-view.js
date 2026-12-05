@@ -8,7 +8,7 @@ import { resolveActivity, waitingLabel } from '../usage/activity.js'
 import { collapseTarget } from '../usage/collapse.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
 import { formatCompactReset, formatReset } from './format.js'
-import { compactRingIcon, spinnerIconId } from './rings.js'
+import { compactRingIcon, spinnerIconId, waitingIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -17,6 +17,9 @@ import { buildTooltip } from './tooltip/index.js'
  * @type {string}
  */
 const gap = ' '
+
+/** VS Code's animated icon for a working chat. */
+const workingIcon = `$(${spinnerIconId}~spin)`
 
 /**
  * A tool's logo icons: one while idle, one the spinner draws over while working, and one with an arrow while waiting on the person.
@@ -35,9 +38,20 @@ const gap = ' '
  * @returns {string} The part's text.
  */
 function toolIcon(icons, state) {
-  if (state === 'working' && icons.working) return `$(${icons.working})$(${spinnerIconId}~spin)`
+  if (state === 'working' && icons.working) return `$(${icons.working})${workingIcon}`
   if (state === 'waiting' && icons.waiting) return `$(${icons.waiting})`
   return `$(${icons.idle})`
+}
+
+/**
+ * The standalone chat activity icon that follows a text-only provider label.
+ * @param {import('../usage/activity.js').Activity['state']} state - What the session is doing.
+ * @returns {string} The status icon, or an empty string when no activity is shown.
+ */
+function chatStatusIcon(state) {
+  if (state === 'working') return workingIcon
+  if (state === 'waiting') return `$(${waitingIconId})`
+  return ''
 }
 
 /**
@@ -74,11 +88,17 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   const isWaiting = activity.state === 'waiting'
   const waiting = isWaiting ? waitingLabel(activity.reason).toLowerCase() : null
 
-  /** The provider's display preferences, visible logo, and the parts of its label in order. */
+  /** The provider's display preferences and whether the selected label includes a spinner. */
   const { statusBarLayout, statusBarLabel } = settings.tools?.[tool.id] ?? {}
-  const icons = statusBarLabel === 'text' ? undefined : tool.icons
+  const textOnly = statusBarLabel === 'text'
+  const icons = tool.icons
   const iconState = target && !isWaiting ? null : activity.state
-  const provider = [icons && toolIcon(icons, iconState), (!icons || statusBarLabel === 'iconAndText') && tool.label].filter(Boolean)
+  const isWorking = textOnly ? activity.state === 'working' : iconState === 'working' && Boolean(icons?.working)
+
+  /** The parts of the provider label in display order. */
+  const provider = (textOnly
+    ? [tool.label, chatStatusIcon(activity.state)]
+    : [icons && toolIcon(icons, iconState), (!icons || statusBarLabel === 'iconAndText') && tool.label]).filter(Boolean)
 
   if (target) {
     /** The short reset label and the more descriptive screen reader text. */
@@ -88,11 +108,11 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
     return {
       text: [...provider, reset].join(gap),
       isCollapsed: true,
-      isWorking: false,
+      isWorking,
       isWaiting,
       tooltip,
       level: 'error',
-      label: `${tool.name} ${[waiting, `${windowNames[target.window]} reached`, when].filter(Boolean).join(', ')}`,
+      label: `${tool.name} ${[waiting, isWorking && 'working', `${windowNames[target.window]} reached`, when].filter(Boolean).join(', ')}`,
     }
   }
 
@@ -116,7 +136,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   return {
     text: [...provider, ...usageText].join(gap),
     isCollapsed: false,
-    isWorking: activity.state === 'working' && Boolean(icons?.working),
+    isWorking,
     isWaiting,
     tooltip,
     level: getToolLevel(usage.limits, settings, now),

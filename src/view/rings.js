@@ -125,4 +125,7 @@ const geminiIconIds = { idle: 'statumo-gemini' }
  * @type {string}
  */
 const spinnerIconId = 'loading'
-export { claudeIconIds, codexIconIds, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }
+
+/** The standalone chat waiting arrow, also painted over the provider logos. */
+const waitingIconId = 'statumo-waiting-arrow'
+export { claudeIconIds, codexIconIds, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId, waitingIconId }

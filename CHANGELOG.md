@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Show the working spinner or waiting arrow after a text-only provider name. Idle chats show just the provider name in the label.
 - Give the compact status bar rings a uniform thickness, with unused portions dimmed and used portions at full opacity.
 - Show reset countdowns next to each limit's percentage by default, updating together each minute and using only nonzero weeks, days, hours, and minutes.
 - Show VS Code's loading spinner in place of the refresh icon in the Claude and ChatGPT hovers while usage is being fetched.

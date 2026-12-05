@@ -3,7 +3,7 @@
  * @file Draw the provider logos and the Claude and Codex variants for working and waiting chats.
  */
 
-import { claudeIconIds, codexIconIds, geminiIconIds } from '../../src/view/rings.js'
+import { claudeIconIds, codexIconIds, geminiIconIds, waitingIconId } from '../../src/view/rings.js'
 import { absolutePath, boundingCircle, fitPath, outlinePoints } from './paths.js'
 import { polygon } from './shapes.js'
 
@@ -103,12 +103,6 @@ function logoSvg(logo) {
 const logoCodePointBase = 0xe190
 
 /**
- * The icon id of the arrow drawn alone, a helper glyph whose outline the waiting glyphs paint.
- * @type {string}
- */
-const arrowHelperId = 'statumo-waiting-arrow'
-
-/**
  * Draw a logo's waiting glyph. Its paint draws the whole logo dimmed and the arrow over it at full
  * strength, both in the text's color. Its plain outline, for a renderer without color glyphs, is the
  * logo and the arrow together. It must differ between logos: the font build merges glyphs whose
@@ -120,7 +114,7 @@ const arrowHelperId = 'statumo-waiting-arrow'
  * @returns {Omit<import('./glyphs.js').Glyph, 'codePoint' | 'svg'> & { svg: string }} The waiting glyph.
  */
 function waitingGlyph(id, idleId, logo, name) {
-  return { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(`${logo} ${arrowPath()}`), paint: [{ outlineId: idleId, alpha: waitingLogoAlpha }, { outlineId: arrowHelperId, alpha: 1 }] }
+  return { id, description: `${name} logo crossed by the waiting arrow`, svg: logoSvg(`${logo} ${arrowPath()}`), paint: [{ outlineId: idleId, alpha: waitingLogoAlpha }, { outlineId: waitingIconId, alpha: 1 }] }
 }
 
 /**
@@ -129,7 +123,7 @@ function waitingGlyph(id, idleId, logo, name) {
  * icon that follows each draws over it, which VS Code animates; it spins only a few of its own icons.
  * Each working glyph also paints its idle glyph's outline at half opacity, so the logo dims under
  * the spinner while the spinner keeps its full color. Then each logo's waiting glyph, as wide as its
- * idle glyph, and the arrow helper glyph they paint, which the manifest leaves out.
+ * idle glyph, and the standalone waiting arrow that they also paint.
  * @returns {import('./glyphs.js').Glyph[]} The glyphs.
  */
 function collectLogoGlyphs() {
@@ -145,10 +139,10 @@ function collectLogoGlyphs() {
     { id: codexIconIds.working, description: 'Codex logo under the working spinner', svg: logoSvg(codex), isOverlay: true, paint: { outlineId: codexIconIds.idle, alpha: workingLogoAlpha } },
     waitingGlyph(claudeIconIds.waiting, claudeIconIds.idle, claude, 'Claude'),
     waitingGlyph(codexIconIds.waiting, codexIconIds.idle, codex, 'Codex'),
-    { id: arrowHelperId, description: 'Waiting arrow', svg: logoSvg(arrowPath()), isHelper: true },
+    { id: waitingIconId, description: 'Waiting arrow', svg: logoSvg(arrowPath()) },
     { id: geminiIconIds.idle, description: 'Gemini logo', svg: logoSvg(geminiLogo) },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
 }
 
-export { arrow, arrowHelperId, collectLogoGlyphs, waitingLogoAlpha }
+export { arrow, collectLogoGlyphs, waitingLogoAlpha }

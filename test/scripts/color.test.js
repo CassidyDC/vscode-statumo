@@ -9,9 +9,9 @@ import { test } from 'node:test'
 import svg2ttf from 'svg2ttf'
 import { addColorPaints, readGlyphIds, readTables } from '../../scripts/icons/color.js'
 import { collectGlyphs } from '../../scripts/icons/glyphs.js'
-import { arrowHelperId, collectLogoGlyphs } from '../../scripts/icons/logos.js'
+import { collectLogoGlyphs } from '../../scripts/icons/logos.js'
 import { annulus, arcBand } from '../../scripts/icons/shapes.js'
-import { claudeIconIds, codexIconIds, compactRingIconId } from '../../src/view/rings.js'
+import { claudeIconIds, codexIconIds, compactRingIconId, waitingIconId } from '../../src/view/rings.js'
 
 /**
  * A three-glyph SVG font: a square at U+E000, a narrower square at U+E001, and a third square at U+E002.
@@ -171,7 +171,7 @@ test('stacks the layers of a glyph through a layer list, bottom first, beside a 
   ])
 })
 
-test('builds each waiting glyph as wide as its idle glyph, painting the whole logo dimmed under the arrow, with the logo and arrow as its plain fallback and left out of the manifest', () => {
+test('builds the standalone waiting arrow and uses its outline over each dimmed provider logo', () => {
   /** The logo glyphs by icon id. */
   const glyphs = new Map(collectLogoGlyphs().map(glyph => [glyph.id, glyph]))
 
@@ -192,15 +192,13 @@ test('builds each waiting glyph as wide as its idle glyph, painting the whole lo
 
     assert.equal(svgOf(ids.waiting).width, svgOf(ids.idle).width)
     assert.ok(!waiting.isOverlay)
-    assert.equal(svgOf(ids.waiting).d, `${svgOf(ids.idle).d} ${svgOf(arrowHelperId).d}`)
-    assert.deepEqual(waiting.paint, [{ outlineId: ids.idle, alpha: 0.5 }, { outlineId: arrowHelperId, alpha: 1 }])
+    assert.equal(svgOf(ids.waiting).d, `${svgOf(ids.idle).d} ${svgOf(waitingIconId).d}`)
+    assert.deepEqual(waiting.paint, [{ outlineId: ids.idle, alpha: 0.5 }, { outlineId: waitingIconId, alpha: 1 }])
     assert.ok(manifest.contributes.icons[ids.waiting])
   }
 
-  assert.equal(manifest.contributes.icons[arrowHelperId], undefined)
-
   for (const glyph of glyphs.values()) {
-    if (!glyph.isHelper) assert.equal(manifest.contributes.icons[glyph.id]?.default.fontCharacter, `\\${glyph.codePoint.toString(16).toUpperCase()}`, glyph.id)
+    assert.equal(manifest.contributes.icons[glyph.id]?.default.fontCharacter, `\\${glyph.codePoint.toString(16).toUpperCase()}`, glyph.id)
   }
 })
 

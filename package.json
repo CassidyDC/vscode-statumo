@@ -755,6 +755,13 @@
           "fontCharacter": "\\E195"
         }
       },
+      "statumo-waiting-arrow": {
+        "description": "Waiting arrow",
+        "default": {
+          "fontPath": "./images/statumo-icons-ad277275.woff",
+          "fontCharacter": "\\E196"
+        }
+      },
       "statumo-gemini": {
         "description": "Gemini logo",
         "default": {
@@ -1327,7 +1334,7 @@
             "Icon and Text"
           ],
           "default": "icon",
-          "markdownDescription": "How the Claude Code status bar item identifies its provider in both layouts. When both are shown, the icon comes first."
+          "markdownDescription": "How the Claude Code status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting."
         },
         "statumo.claude.clickCommand": {
           "type": "string",
@@ -1371,7 +1378,7 @@
             "Icon and Text"
           ],
           "default": "icon",
-          "markdownDescription": "How the Codex status bar item identifies its provider in both layouts. When both are shown, the icon comes first."
+          "markdownDescription": "How the Codex status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting."
         },
         "statumo.codex.clickCommand": {
           "type": "string",

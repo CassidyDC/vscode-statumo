@@ -13,6 +13,8 @@ By default, each tool has a standard status bar item that starts with its logo. 
 
 Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and Claude's Fable limit when available. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
 
+With a text-only label, a working chat shows a spinner after the provider name and a waiting chat shows a left-pointing arrow. An idle chat shows only the name in the label.
+
 The Claude logo shows whether the session the item follows is working: during a turn the logo dims to half strength and VS Code's spinning loading icon turns over it, and otherwise the logo stands alone at full strength. VS Code spins only a few of its own icons, so the logo itself stays upright while the ring turns over it. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The spinner needs Usage 0.4.0 or later.
 
 The Codex logo dims in the same way, under the same spinner, while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write.
