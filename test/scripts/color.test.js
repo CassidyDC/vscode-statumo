@@ -218,11 +218,38 @@ test('paints compact rings with the same edges for dimmed tracks and opaque used
 
     assert.equal(track.outlineId, full.id)
     assert.ok(track.alpha > 0 && track.alpha < 1)
-    assert.deepEqual(empty.paint, track)
+    assert.deepEqual(empty.paint, [track])
     assert.equal(full.paint, undefined)
     assert.equal(used.alpha, 1)
     assert.ok(full.svg.toString().includes(`d="${annulus(radius + 0.7, radius - 0.7)}"`))
     assert.ok(arc.svg.toString().includes(`d="${arcBand(radius + 0.7, radius - 0.7, 0.5)}"`))
     assert.equal(manifest.contributes.icons[arc.id], undefined)
+  }
+})
+
+test('gives the compact Fable ring its own cell and an opaque star at every usage level', () => {
+  /** The icon glyphs and helpers by id. */
+  const glyphs = new Map(collectGlyphs().map(glyph => [glyph.id, glyph]))
+
+  /** The empty, half-used, and full Fable rings. */
+  const empty = glyphs.get(compactRingIconId('fb', 0))
+  const halfUsed = glyphs.get(compactRingIconId('fb', 50))
+  const full = glyphs.get(compactRingIconId('fb', 100))
+
+  /** The three painted shapes and the star's outline. */
+  const [track, star, used] = halfUsed.paint
+  const starPath = glyphs.get(star.outlineId).svg.toString().match(/ d="([^"]*)"/)[1]
+
+  assert.equal(track.outlineId, compactRingIconId('7d', 100))
+  assert.equal(track.alpha, glyphs.get(compactRingIconId('7d', 50)).paint[0].alpha)
+  assert.equal(star.alpha, 1)
+  assert.equal(used.alpha, 1)
+  assert.deepEqual(empty.paint, [track, star])
+  assert.ok(full.svg.toString().includes(`d="${annulus(7.8, 6.4)}${starPath}"`))
+  assert.equal(manifest.contributes.icons[star.outlineId], undefined)
+
+  for (const glyph of [empty, halfUsed, full]) {
+    assert.equal(glyph.isOverlay, false)
+    assert.equal(manifest.contributes.icons[glyph.id]?.default.fontCharacter, `\\${glyph.codePoint.toString(16).toUpperCase()}`)
   }
 })

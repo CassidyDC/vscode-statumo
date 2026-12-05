@@ -101,7 +101,7 @@ test('renders all provider label options in both layouts while keeping the full 
   /** The expected usage text for each layout. */
   const layouts = {
     standard: '$(statumo-cx-5) 1% $(statumo-5h-30) 30% $(statumo-7d-55) 57% $(statumo-fb-80) 80%',
-    compact: '$(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-55)',
+    compact: '$(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-55) $(statumo-compact-fb-80)',
   }
 
   for (const [statusBarLayout, rings] of Object.entries(layouts)) {
@@ -114,6 +114,34 @@ test('renders all provider label options in both layouts while keeping the full 
       assert.equal(fake.accessibilityInformation.label, 'Claude Code idle, context 1% used, 5-hour limit 30% used, weekly limit 57% used, weekly Fable limit 80% used')
     }
   }
+})
+
+test('shows the compact Fable ring only when reported, including at zero and full usage', () => {
+  /** The compact Claude item and its settings. */
+  const item = createStatusItem(tool, 0)
+  const [fake] = statusBarItems
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact' } } }
+
+  /** The readings and the three-ring text shared by each case. */
+  const usage = usageFor('idle')
+  const label = '$(statumo-claude) $(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-0)'
+
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, label)
+
+  usage.limits.sevenDayFable = { percentUsed: 0, resetsAt: null }
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, `${label}\u2002$(statumo-compact-fb-0)`)
+
+  usage.limits.sevenDayFable = { percentUsed: 100, resetsAt: new Date(2026, 10, 22, 14, 30) }
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, `${label}\u2002$(statumo-compact-fb-100)`)
+  assert.match(fake.accessibilityInformation.label, /weekly Fable limit 100% used$/)
+  assert.match(fake.tooltip.value, /Weekly Fable Limit/i)
+
+  usage.limits.sevenDayFable = null
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, label)
 })
 
 test('shows standalone chat status after a text-only label in both layouts', () => {

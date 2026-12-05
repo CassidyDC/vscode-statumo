@@ -8,7 +8,7 @@ import { resolveActivity, waitingLabel } from '../usage/activity.js'
 import { collapseTarget } from '../usage/collapse.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
 import { formatCompactReset, formatReset } from './format.js'
-import { compactRingIcon, spinnerIconId, waitingIconId } from './rings.js'
+import { compactFableRingIcon, compactRingIcon, spinnerIconId, waitingIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -118,9 +118,9 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
 
   /** The item's segments and their display in the selected layout. */
   const { context, windows } = buildSegments(usage, now, settings)
-  const [fiveHour, sevenDay] = windows
+  const [fiveHour, sevenDay, fable] = windows
   const usageText = statusBarLayout === 'compact'
-    ? [compactRingIcon(context.percent, fiveHour.percent, sevenDay.percent)]
+    ? [compactRingIcon(context.percent, fiveHour.percent, sevenDay.percent), fable && compactFableRingIcon(fable.percent)].filter(Boolean)
     : [context.text, ...windows.map(window => window.text)]
 
   /** How a screen reader reads the context when it shows no percent: an idle chat has reported, unlike a missing one. */

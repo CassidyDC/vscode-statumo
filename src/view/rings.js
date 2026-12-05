@@ -67,8 +67,8 @@ function ringIcon(kind, percent) {
 }
 
 /**
- * The icon id of one layer of the compact ring glyph at a given step.
- * @param {Exclude<RingKind, 'fb'>} kind - Which ring.
+ * The icon id of a compact ring at a given step.
+ * @param {RingKind} kind - Which ring.
  * @param {number} step - The ring step.
  * @returns {string} The contributed icon id.
  */
@@ -88,6 +88,15 @@ function compactRingIcon(context, fiveHour, sevenDay) {
   return `$(${compactRingIconId('cx', ringStep(context))})`
     + `$(${compactRingIconId('5h', ringStep(fiveHour))})`
     + `$(${compactRingIconId('7d', ringStep(sevenDay))})`
+}
+
+/**
+ * Draw the separate star-marked ring that follows Claude's compact icon when Fable usage is reported.
+ * @param {number | null} percent - The Fable limit used, in percent.
+ * @returns {string} The status bar icon reference.
+ */
+function compactFableRingIcon(percent) {
+  return `$(${compactRingIconId('fb', ringStep(percent))})`
 }
 
 /**
@@ -128,4 +137,4 @@ const spinnerIconId = 'loading'
 
 /** The standalone chat waiting arrow, also painted over the provider logos. */
 const waitingIconId = 'statumo-waiting-arrow'
-export { claudeIconIds, codexIconIds, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId, waitingIconId }
+export { claudeIconIds, codexIconIds, compactFableRingIcon, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId, waitingIconId }

@@ -18,19 +18,26 @@ const ringCodePointBase = 0xe100
 const compactCodePointBase = 0xe1a0
 
 /** The first code point of the used-arc helpers, with the same block layout as the compact rings. */
-const compactHelperCodePointBase = 0xe200
+const compactHelperCodePointBase = 0xe220
+
+/** The outline used to paint the compact Fable ring's star at full opacity. */
+const compactFableStarId = 'statumo-compact-fb-star'
+
+/** The centerline radius shared by the outer compact ring and the separate Fable ring. */
+const compactOuterRadius = 7.1
 
 /** The unused portion's opacity in the status bar's foreground color. */
 const compactTrackAlpha = 0.35
 
 /**
- * The compact ring layers from inner to outer, and their centerline radii in the 16-unit grid.
- * @type {Array<{ kind: Exclude<import('../../src/view/rings.js').RingKind, 'fb'>, description: string, radius: number }>}
+ * The concentric compact ring layers from inner to outer, followed by the standalone Fable ring.
+ * @type {Array<{ kind: import('../../src/view/rings.js').RingKind, description: string, radius: number }>}
  */
 const compactRings = [
-  { kind: 'cx', description: 'Context', radius: 2.6 },
+  { kind: 'cx', description: 'context', radius: 2.6 },
   { kind: '5h', description: '5-hour limit', radius: 4.85 },
-  { kind: '7d', description: 'Weekly limit', radius: 7.1 },
+  { kind: '7d', description: 'weekly limit', radius: compactOuterRadius },
+  { kind: 'fb', description: 'weekly Fable limit', radius: compactOuterRadius },
 ]
 
 /**
@@ -186,7 +193,7 @@ function ringSvg(symbol, step) {
 }
 
 /**
- * Draw compact ring paths in the same 16-unit box so the three rings align.
+ * Draw compact ring paths in a 16-unit box.
  * @param {string} d - The path data.
  * @returns {Buffer} The glyph's SVG.
  */
@@ -202,8 +209,11 @@ function compactRingSvg(d) {
  * @returns {Glyph[]} The ring and helper glyphs.
  */
 function compactRingGlyphs({ kind, description, radius }, index) {
-  /** The full ring's outline, reused as the dimmed track at every step below 100%. */
-  const trackPaint = { outlineId: compactRingIconId(kind, 100), alpha: compactTrackAlpha }
+  /** The Fable ring shares the outer ring's track and paints its own star at full opacity. */
+  const hasStar = kind === 'fb'
+  const center = hasStar ? symbols.star : ''
+  const trackPaint = { outlineId: compactRingIconId(hasStar ? '7d' : kind, 100), alpha: compactTrackAlpha }
+  const basePaint = hasStar ? [trackPaint, { outlineId: compactFableStarId, alpha: 1 }] : [trackPaint]
 
   /** The ring's edges and its monochrome fallback track. */
   const outer = radius + 0.7
@@ -218,21 +228,21 @@ function compactRingGlyphs({ kind, description, radius }, index) {
     /** The status bar glyph with its monochrome outline. */
     const glyph = {
       id,
-      description: `Compact ${description.toLowerCase()} ring at ${step}%`,
+      description: `Compact ${description} ring at ${step}%`,
       codePoint: compactCodePointBase + index * 0x20 + stepIndex,
-      svg: compactRingSvg(step === 100 ? usedArc : fallbackTrack + usedArc),
-      isOverlay: kind !== '7d',
+      svg: compactRingSvg((step === 100 ? usedArc : fallbackTrack + usedArc) + center),
+      isOverlay: kind === 'cx' || kind === '5h',
     }
 
     if (step === 100) return [glyph]
 
-    if (step === 0) return [{ ...glyph, paint: trackPaint }]
+    if (step === 0) return [{ ...glyph, paint: basePaint }]
 
     /** A helper whose outline paints only the used portion at full opacity. */
     const usedId = `${id}-used`
 
     return [
-      { ...glyph, paint: [trackPaint, { outlineId: usedId, alpha: 1 }] },
+      { ...glyph, paint: [...basePaint, { outlineId: usedId, alpha: 1 }] },
       { id: usedId, description: '', codePoint: compactHelperCodePointBase + index * 0x20 + stepIndex, svg: compactRingSvg(usedArc), isHelper: true },
     ]
   })
@@ -311,6 +321,7 @@ function collectGlyphs() {
     })),
     ...collectLogoGlyphs(),
     ...compactRings.flatMap(compactRingGlyphs),
+    { id: compactFableStarId, description: '', codePoint: 0xe2a0, svg: compactRingSvg(symbols.star), isHelper: true },
   ]
 }
 

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Show a separate star-marked Fable progress ring next to Claude's compact three-ring icon when a Fable limit is available.
 - Add **Statumo: Open Settings** to the Command Palette to open the Settings editor filtered to Statumo.
 - Add `statumo.statusBarOrder` to reorder the status bar items. The default left-to-right order is Claude, Codex, and Gemini.
 - Add a compact status bar layout per provider with three concentric rings for context, the 5-hour limit, and the weekly limit. Both layouts let you show the provider icon, its name, or both.

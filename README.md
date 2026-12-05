@@ -11,7 +11,7 @@ By default, each tool has a standard status bar item that starts with its logo. 
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
 - **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account.
 
-Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and Claude's Fable limit when available. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
+Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
 
 With a text-only label, a working chat shows a spinner after the provider name and a waiting chat shows a left-pointing arrow. An idle chat shows only the name in the label.
 
@@ -131,7 +131,7 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 | Setting | Default | Description |
 | --- | --- | --- |
 | `statumo.statusBarOrder` | `["claude", "codex", "gemini"]` | Left-to-right order of Claude, Codex, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
-| `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a single three-ring icon (`compact`). Set independently for `claude`, `codex`, and `gemini`. |
+| `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a three-ring icon (`compact`). Claude's compact layout adds a separate Fable ring when available. Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.<provider>.statusBarLabel` | `icon` | Show the provider icon (`icon`), provider name (`text`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
