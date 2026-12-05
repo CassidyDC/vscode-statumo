@@ -10,6 +10,7 @@
 - Run `npm run lint` and `npm test` before committing; `npx eslint --fix .` fixes most spacing problems.
 - Match the existing commit message style and formatting; use a plain, sentence-case imperative subject without adding prefixes or changing the format.
 - When relevant, document completed tasks or features in `CHANGELOG.md` and/or `README.md`.
+- When a verified change needs to be available in the user's local VS Code installation, run `npm run install:local` to package and install the extension from the command line.
 - Do not add attribution to anything written to Git or GitHub: commit messages, tags, pull request titles and descriptions, issues, comments or release notes. That includes `Co-Authored-By` lines and any "Generated with Claude", "Generated with Claude Code" or similar text, links or emoji.
 - Order `package.json` scripts in two groups: single-word commands first, then all other commands (such as colon-separated names). Sort each group alphabetically by script name.
 - Keep the current task visible in interactive terminal output whenever a project script can run for more than one second without producing output. Use `createTerminalProgress` for JavaScript commands, update its message as the work changes, and stop it before final output and on every error or cancellation path. For redirected output, print plain stage messages without animation or terminal control sequences. Apply equivalent visible progress to shell commands and child processes during quiet work.
@@ -21,6 +22,7 @@
 - Before starting, move the item to `In Progress` as `- [ ] Task (Codex session: <session ID>)`. Record the active, resumable Codex session ID, available as `CODEX_SESSION_ID` when set. If work is interrupted, keep the item and session ID in `In Progress` so the session can be resumed. If the user asks to resume it in a different Codex session, update the entry with that session's ID before continuing.
 - For a TODO that only asks a question, answer it in chat and move the item to `Completed` as `- [x] Question (Codex session: <session ID>) — <short answer>`. Keep the answer as brief as possible. Use `Yes` or `No` when it fully answers the question.
 - For a TODO that requires a commit, verify and commit the work, then move the item to `Completed` as `- [x] Task (commit ID)`. Remove the session ID and use the short commit hash as the label for a working VS Code commit link when available. Otherwise, link to the GitHub commit using the repository remote and full commit hash. Use the plain short hash if there is no commit URL.
+- End each `Completed` entry with the completion date and time in the user's time zone. Put it after the commit link or hash, or after the short answer for a question. Use three-letter weekday and month names, the full year, and a 12-hour clock, as in `Sun, Dec 6, 2026 at 6:15 AM`.
 - The user manages `Waiting` and moves those entries to `Next` when ready. Keep the ignored TODO file local.
 
 ## JavaScript documentation
