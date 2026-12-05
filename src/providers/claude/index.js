@@ -58,9 +58,8 @@ const hitWindows = Object.freeze(['fiveHour', 'sevenDay'])
 
 /**
  * Show each limit Claude Code stopped a turn at as fully used, since the turn that reached it never
- * reports a reading and the last one can be 99% or less. A stop counts until a later turn reports
- * limits, which shows usage is available again, or until its window resets. A reading whose reset
- * is more than a window after the stop belongs to a later window and is left as it is.
+ * reports a reading and the last one can be 99% or less. Use the stop's reset when the latest reading
+ * lacks one for that window. A stop counts until a later turn reports the same limit or it resets.
  * @param {PickedLimits} picked - The limits to show.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
  * @param {Array<import('./transcript.js').Transcript | null>} transcripts - The transcripts read, with their latest stop at each limit.
@@ -72,22 +71,36 @@ function markLimitHits(picked, modLimits, transcripts) {
 
   for (const window of hitWindows) {
     /** The latest stop at the limit across the transcripts. */
-    const at = transcripts.reduce((latest, transcript) => {
+    const hit = transcripts.reduce((latest, transcript) => {
       /** The transcript's stop at the limit. */
-      const hit = transcript?.limitHits[window] ?? null
-      return hit && (!latest || hit > latest) ? hit : latest
+      const stop = transcript?.limitHits[window] ?? null
+      return stop && (!latest || stop.at > latest.at) ? stop : latest
     }, null)
 
-    if (!at || (modLimits && modLimits.updatedAt >= at)) continue
+    if (!hit) continue
 
-    /** The limit's reading, and how long after the stop it resets. */
+    /** A later turn reporting usage for this window supersedes the stop. */
+    const modReading = modLimits?.limits[window]
+
+    if (modReading && modLimits.updatedAt >= hit.at && (!modReading.resetsAt || modReading.resetsAt > hit.at)) continue
+
+    /** The selected reading and whether its reset matches the window that just filled up. */
     const reading = limits[window]
-    const untilReset = reading?.resetsAt ? reading.resetsAt.getTime() - at.getTime() : Number.NaN
+    const reportedReset = reading?.resetsAt ?? null
+    const untilReset = reportedReset ? reportedReset.getTime() - hit.at.getTime() : Number.NaN
+    const isMatchingReset = untilReset > 0 && untilReset <= windowLengthsMs[window]
+      && (!hit.resetsAt || Math.floor(reportedReset.getTime() / 60_000) === hit.resetsAt.getTime() / 60_000)
 
-    if (!(untilReset > 0 && untilReset <= windowLengthsMs[window])) continue
+    /** Where possible, keep the matching reading's reset with its full precision. */
+    const resetsAt = isMatchingReset ? reportedReset : hit.resetsAt
 
-    limits = { ...limits, [window]: { ...reading, percentUsed: Math.max(100, reading.percentUsed) } }
-    limitsUpdatedAt = limitsUpdatedAt && limitsUpdatedAt > at ? limitsUpdatedAt : at
+    if (!resetsAt) continue
+
+    // Keep a newer reading of the next window if usage was fetched after the stop's reset.
+    if (reading && picked.limitsUpdatedAt >= resetsAt && (!reportedReset || reportedReset > resetsAt)) continue
+
+    limits = { ...limits, [window]: { percentUsed: Math.max(100, reading?.percentUsed ?? 0), resetsAt } }
+    limitsUpdatedAt = limitsUpdatedAt && limitsUpdatedAt > hit.at ? limitsUpdatedAt : hit.at
   }
 
   return { ...picked, limits, limitsUpdatedAt }

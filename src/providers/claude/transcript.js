@@ -20,10 +20,15 @@ const tailLength = 256 * 1024
 const maxTailLength = 4 * 1024 * 1024
 
 /**
+ * A stopped turn and the reset time Claude gave, when it could be read.
+ * @typedef {{ at: Date, resetsAt: Date | null }} LimitHit
+ */
+
+/**
  * When Claude Code last stopped a turn because the account reached each limit.
  * @typedef {object} LimitHits
- * @property {Date | null} fiveHour - The latest stop at the 5-hour limit.
- * @property {Date | null} sevenDay - The latest stop at the weekly limit.
+ * @property {LimitHit | null} fiveHour - The latest stop at the 5-hour limit.
+ * @property {LimitHit | null} sevenDay - The latest stop at the weekly limit.
  */
 
 /**
@@ -72,9 +77,53 @@ function cleanTitle(value) {
 }
 
 /**
+ * Read the next reset from a 5-hour stop's clock time and time zone. Check the clock at both ends
+ * of the window so a change of UTC offset can be accounted for, and verify the resulting local time.
+ * @param {string} text - Claude Code's limit message.
+ * @param {Date} at - When Claude stopped the turn.
+ * @returns {Date | null} The next matching minute within the window, when the message gives one.
+ */
+function readSessionReset(text, at) {
+  /** The clock time and zone in the message, such as `10:40am (Asia/Bangkok)`. */
+  const match = / · resets (1[0-2]|[1-9])(?::([0-5]\d))?(am|pm) \(([^)]+)\)/i.exec(text)
+
+  if (!match) return null
+
+  /** The clock time as minutes after midnight, and the bounds of the search in epoch minutes. */
+  const [, hour, minute = '0', period, timeZone] = match
+  const target = (Number(hour) % 12 + (period.toLowerCase() === 'pm' ? 12 : 0)) * 60 + Number(minute)
+  const start = Math.floor(at.getTime() / 60_000)
+  const end = start + 5 * 60
+
+  try {
+    /** The clock Claude used, and the earliest matching reset found so far. */
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+    let reset = null
+
+    for (const reference of [start, end]) {
+      /** How far to move from this reference, using the UTC offset at the reference. */
+      const [localHour, localMinute] = clock.format(reference * 60_000).split(':').map(Number)
+      const minutesToTarget = (target - localHour * 60 - localMinute + 1440) % 1440
+      const next = reference + minutesToTarget
+      const candidate = next > end ? next - 1440 : next
+
+      if (candidate <= start || (reset !== null && candidate >= reset)) continue
+
+      /** The actual local time at the candidate, which may have a different offset. */
+      const [candidateHour, candidateMinute] = clock.format(candidate * 60_000).split(':').map(Number)
+      if (candidateHour * 60 + candidateMinute === target) reset = candidate
+    }
+
+    return reset === null ? null : new Date(reset * 60_000)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Read the limit a transcript row says Claude Code stopped a turn at.
  * @param {any} row - The parsed row.
- * @returns {{ window: keyof LimitHits, at: Date } | null} The limit and when, or null when the row isn't a 5-hour or weekly limit stop.
+ * @returns {{ window: keyof LimitHits, hit: LimitHit } | null} The stopped limit and its timing, or null for other rows.
  */
 function readLimitHit(row) {
   if (row?.type !== 'assistant' || row.apiError !== 'usage_limit_reached') return null
@@ -86,7 +135,9 @@ function readLimitHit(row) {
 
   /** The limit the message names. */
   const window = typeof text === 'string' ? limitMessages.find(([start]) => text.startsWith(start))?.[1] : null
-  return window && at ? { window, at } : null
+  if (!window || !at) return null
+
+  return { window, hit: { at, resetsAt: window === 'fiveHour' ? readSessionReset(text, at) : null } }
 }
 
 /**
@@ -114,8 +165,8 @@ function foldTranscript(lines, scan) {
     if (row?.type === 'ai-title') ai = cleanTitle(row.aiTitle) ?? ai
 
     /** The limit the row says a turn stopped at. */
-    const hit = isLimitRow ? readLimitHit(row) : null
-    if (hit) limitHits = { ...limitHits, [hit.window]: hit.at }
+    const stop = isLimitRow ? readLimitHit(row) : null
+    if (stop) limitHits = { ...limitHits, [stop.window]: stop.hit }
   }
 
   return { custom, ai, limitHits }

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createClaudeReader, pruneClaudeSessions } from '../../src/providers/claude/index.js'
+import { buildItemView } from '../../src/view/item-view.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -294,6 +295,61 @@ test('Claude: shows a limit Claude Code stopped a turn at as fully used until a 
 
   assert.equal(later.limits.fiveHour.percentUsed, 2)
   assert.equal(later.limits.sevenDay.percentUsed, 62, 'a later turn\'s limits replace the stops')
+})
+
+test('Claude: shows a five-hour stop through its stated reset when usage has an expired or missing reset', async () => {
+  /** The config folder, its session transcript, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-limit-reset')
+  const transcriptPath = path.join(configDirectory, 'projects', '-work-project', 'session.jsonl')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage for the workspace.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  await writeSession(configDirectory, 'session', { cwd: '/work/project', transcriptPath })
+  await writeFile(transcriptPath, limitRow('You\'ve hit your 5-hour limit · resets 12:40am (Asia/Bangkok)', '2026-11-22T15:30:00.000Z'))
+  await writeLimits(configDirectory, [
+    { kind: 'five_hour', percentUsed: 96, resetsAt: '2026-11-22T14:00:00.000Z' },
+  ], new Date('2026-11-22T13:00:00.000Z'))
+
+  /** The reset later that night in Bangkok, and the expected full window. */
+  const resetsAt = new Date('2026-11-22T17:40:00.000Z')
+  const full = { percentUsed: 100, resetsAt }
+
+  assert.deepEqual((await read()).limits.fiveHour, full, 'the expired reading should not mask the stop')
+
+  await writeLimits(configDirectory, [{ kind: 'seven_day', percentUsed: 54 }], new Date('2026-11-22T15:35:00.000Z'))
+  await writeUsageCache(configDirectory, {
+    fetchedAt: '2026-11-22T15:40:00.000Z',
+    utilization: {
+      five_hour: { utilization: 0, resets_at: null },
+      seven_day: { utilization: 55, resets_at: '2026-11-24T02:00:00.000Z' },
+    },
+  })
+
+  /** The usage when the cache gives no reset, and the status bar item before and at the reset. */
+  const usage = await read()
+  const tool = { id: 'claude', label: 'Claude', name: 'Claude Code' }
+  const settings = { warningThreshold: 25, errorThreshold: 10, timeFormat: '12h' }
+  const blocked = buildItemView(tool, usage, settings, new Date('2026-11-22T17:39:59.000Z'))
+  const reset = buildItemView(tool, usage, settings, resetsAt)
+
+  assert.deepEqual(usage.limits.fiveHour, full)
+  assert.equal(usage.limits.sevenDay.percentUsed, 55)
+  assert.equal(blocked.isCompact, true)
+  assert.match(blocked.label, /5-hour limit reached/)
+  assert.equal(reset.isCompact, false)
+  assert.match(reset.label, /5-hour limit 0% used/)
+
+  await writeUsageCache(configDirectory, {
+    fetchedAt: '2026-11-22T17:45:00.000Z',
+    utilization: { five_hour: { utilization: 8, resets_at: '2026-11-22T22:45:00.000Z' } },
+  })
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 8, 'a fresh reading after the reset takes effect')
 })
 
 test('Claude: names the plan and access from the signed-in account in the global config file', async () => {
