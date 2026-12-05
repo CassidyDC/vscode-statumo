@@ -8,8 +8,10 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import svg2ttf from 'svg2ttf'
 import { addColorPaints, readGlyphIds, readTables } from '../../scripts/icons/color.js'
+import { collectGlyphs } from '../../scripts/icons/glyphs.js'
 import { arrowHelperId, collectLogoGlyphs } from '../../scripts/icons/logos.js'
-import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
+import { annulus, arcBand } from '../../scripts/icons/shapes.js'
+import { claudeIconIds, codexIconIds, compactRingIconId } from '../../src/view/rings.js'
 
 /**
  * A three-glyph SVG font: a square at U+E000, a narrower square at U+E001, and a third square at U+E002.
@@ -199,5 +201,30 @@ test('builds each waiting glyph as wide as its idle glyph, painting the whole lo
 
   for (const glyph of glyphs.values()) {
     if (!glyph.isHelper) assert.equal(manifest.contributes.icons[glyph.id]?.default.fontCharacter, `\\${glyph.codePoint.toString(16).toUpperCase()}`, glyph.id)
+  }
+})
+
+test('paints compact rings with the same edges for dimmed tracks and opaque used arcs', () => {
+  /** The generated icons and paint helpers by id. */
+  const glyphs = new Map(collectGlyphs().map(glyph => [glyph.id, glyph]))
+
+  for (const [kind, radius] of [['cx', 2.6], ['5h', 4.85], ['7d', 7.1]]) {
+    /** The empty, half-used, and full ring glyphs. */
+    const empty = glyphs.get(compactRingIconId(kind, 0))
+    const halfUsed = glyphs.get(compactRingIconId(kind, 50))
+    const full = glyphs.get(compactRingIconId(kind, 100))
+
+    /** The painted portions of the half-used ring and the helper that draws its opaque arc. */
+    const [track, used] = halfUsed.paint
+    const arc = glyphs.get(used.outlineId)
+
+    assert.equal(track.outlineId, full.id)
+    assert.ok(track.alpha > 0 && track.alpha < 1)
+    assert.deepEqual(empty.paint, track)
+    assert.equal(full.paint, undefined)
+    assert.equal(used.alpha, 1)
+    assert.ok(full.svg.toString().includes(`d="${annulus(radius + 0.7, radius - 0.7)}"`))
+    assert.ok(arc.svg.toString().includes(`d="${arcBand(radius + 0.7, radius - 0.7, 0.5)}"`))
+    assert.equal(manifest.contributes.icons[arc.id], undefined)
   }
 })

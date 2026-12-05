@@ -17,6 +17,12 @@ const ringCodePointBase = 0xe100
 /** The first code point of the compact ring glyphs, with a block of 32 for each layer. */
 const compactCodePointBase = 0xe1a0
 
+/** The first code point of the used-arc helpers, with the same block layout as the compact rings. */
+const compactHelperCodePointBase = 0xe200
+
+/** The unused portion's opacity in the status bar's foreground color. */
+const compactTrackAlpha = 0.35
+
 /**
  * The compact ring layers from inner to outer, and their centerline radii in the 16-unit grid.
  * @type {Array<{ kind: Exclude<import('../../src/view/rings.js').RingKind, 'fb'>, description: string, radius: number }>}
@@ -180,15 +186,56 @@ function ringSvg(symbol, step) {
 }
 
 /**
- * Draw one concentric ring, centered on the same 16-unit box as the other layers.
- * @param {number} radius - The centerline radius.
- * @param {number} step - How full the ring is, in percent.
+ * Draw compact ring paths in the same 16-unit box so the three rings align.
+ * @param {string} d - The path data.
  * @returns {Buffer} The glyph's SVG.
  */
-function compactRingSvg(radius, step) {
-  /** The thin track and the thicker arc indicating usage. */
-  const d = annulus(radius + 0.25, radius - 0.25) + arcBand(radius + 0.7, radius - 0.7, step / 100)
+function compactRingSvg(d) {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`)
+}
+
+/**
+ * Draw each step of one compact ring with an opaque used arc over a dimmed ring of the same width.
+ * The monochrome outline uses a thin track so the used arc is still visible without color font support.
+ * @param {typeof compactRings[number]} ring - The ring to draw.
+ * @param {number} index - The ring's code point block index.
+ * @returns {Glyph[]} The ring and helper glyphs.
+ */
+function compactRingGlyphs({ kind, description, radius }, index) {
+  /** The full ring's outline, reused as the dimmed track at every step below 100%. */
+  const trackPaint = { outlineId: compactRingIconId(kind, 100), alpha: compactTrackAlpha }
+
+  /** The ring's edges and its monochrome fallback track. */
+  const outer = radius + 0.7
+  const inner = radius - 0.7
+  const fallbackTrack = annulus(radius + 0.25, radius - 0.25)
+
+  return ringSteps.flatMap((step, stepIndex) => {
+    /** The contributed icon id and the outline of the used portion. */
+    const id = compactRingIconId(kind, step)
+    const usedArc = arcBand(outer, inner, step / 100)
+
+    /** The status bar glyph with its monochrome outline. */
+    const glyph = {
+      id,
+      description: `Compact ${description.toLowerCase()} ring at ${step}%`,
+      codePoint: compactCodePointBase + index * 0x20 + stepIndex,
+      svg: compactRingSvg(step === 100 ? usedArc : fallbackTrack + usedArc),
+      isOverlay: kind !== '7d',
+    }
+
+    if (step === 100) return [glyph]
+
+    if (step === 0) return [{ ...glyph, paint: trackPaint }]
+
+    /** A helper whose outline paints only the used portion at full opacity. */
+    const usedId = `${id}-used`
+
+    return [
+      { ...glyph, paint: [trackPaint, { outlineId: usedId, alpha: 1 }] },
+      { id: usedId, description: '', codePoint: compactHelperCodePointBase + index * 0x20 + stepIndex, svg: compactRingSvg(usedArc), isHelper: true },
+    ]
+  })
 }
 
 /**
@@ -263,13 +310,7 @@ function collectGlyphs() {
       svg: Buffer.from(symbolSvg(symbol)),
     })),
     ...collectLogoGlyphs(),
-    ...compactRings.flatMap(({ kind, description, radius }, index) => ringSteps.map((step, stepIndex) => ({
-      id: compactRingIconId(kind, step),
-      description: `Compact ${description.toLowerCase()} ring at ${step}%`,
-      codePoint: compactCodePointBase + index * 0x20 + stepIndex,
-      svg: compactRingSvg(radius, step),
-      isOverlay: kind !== '7d',
-    }))),
+    ...compactRings.flatMap(compactRingGlyphs),
   ]
 }
 
