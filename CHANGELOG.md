@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Add `statumo.statusBarOrder` to reorder the status bar items. The default left-to-right order is ChatGPT, Claude, and Gemini.
+- Add a compact status bar layout per provider with three concentric rings for context, the 5-hour limit, and the weekly limit. Both layouts let you show the provider icon, its name, or both.
 - Show Gemini’s Antigravity quota in a third status bar item, with the five-hour and weekly limits, reset times, and a refresh command. An optional Antigravity CLI status-line helper adds context for the latest terminal chat in the workspace.
 - Show the number of available Claude usage resets and their soonest expiry in the Claude hover, with a link to Claude's Usage settings.
 - Stop showing a chat's context once it has gone 4 hours without activity, since neither tool marks a chat as closed: the item shows an empty context ring, a screen reader reads it as no recent chat, and the hover says when the last chat was used. The `statumo.contextIdleHours` setting sets how long, and `0` turns it off.

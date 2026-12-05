@@ -4,12 +4,14 @@ Statumo shows how much context and rate limit you've used in Claude Code, Codex,
 
 ![Statumo in the status bar: Claude at 6%, 22%, 9%, and 3%, and Codex at 15%, 0%, and 22%, each percent led by a ring](images/statumo-status-bar.png)
 
-Each tool has a status bar item that starts with its logo. Each percentage has a ring that fills to match it in 5% steps.
+By default, each tool has a standard status bar item that starts with its logo. Each percentage has a ring that fills to match it in 5% steps.
 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
 - **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used.
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
-- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude only gets this fourth ring once Claude Code reports a Fable limit for your account.
+- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account.
+
+Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. Hover for exact percentages and Claude's Fable limit when available. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
 
 The Claude logo shows whether the session the item follows is working: during a turn the logo dims to half strength and VS Code's spinning loading icon turns over it, and otherwise the logo stands alone at full strength. VS Code spins only a few of its own icons, so the logo itself stays upright while the ring turns over it. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The spinner needs Usage 0.4.0 or later.
 
@@ -25,7 +27,7 @@ The Codex item can show the same arrow when the followed chat waits for an appro
 
 Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low. The hover can show the session title, token counts, reset times, plan, and reading ages. Click an item to open the tool's panel when available, or right-click the status bar to hide an item.
 
-When Claude Code or Codex reaches its regular 5-hour or weekly limit, its status bar item compacts to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. It shows just the time for a reset today and a date and time for later resets, using the configured clock format. If both limits are full, it shows when the last one resets. A limit counts as full once the tool stops a turn at it, even when its last reading was 99% or less. The full item returns at reset or as soon as a new reading shows usage is available again. The hover still shows the full breakdown. Gemini keeps its rings visible when a quota is exhausted.
+When Claude Code or Codex reaches its regular 5-hour or weekly limit, its status bar item collapses to the configured provider label and **Resets** followed by the reset time, in the theme's error foreground color. It shows just the time for a reset today and a date and time for later resets, using the configured clock format. If both limits are full, it shows when the last one resets. A limit counts as full once the tool stops a turn at it, even when its last reading was 99% or less. The full item returns at reset or as soon as a new reading shows usage is available again. The hover still shows the full breakdown. Gemini keeps its rings visible when a quota is exhausted.
 
 ![The Claude Code hover: context, 5-hour limit, weekly limit, and weekly Fable limit sections, each with a percent and progress bar, above the session title, folder, plan, and reading ages](images/statumo-hover.png)
 
@@ -125,6 +127,8 @@ After Statumo updates, check that the helper's path points to the installed vers
 | Setting | Default | Description |
 | --- | --- | --- |
 | `statumo.statusBarOrder` | `["codex", "claude", "gemini"]` | Left-to-right order of ChatGPT, Claude, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
+| `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a single three-ring icon (`compact`). Set independently for `claude`, `codex`, and `gemini`. |
+| `statumo.<provider>.statusBarLabel` | `icon` | Show the provider icon (`icon`), provider name (`text`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |

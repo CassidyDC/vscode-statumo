@@ -51,7 +51,7 @@ test('builds segments with context and limits used', () => {
 })
 
 test('shows only an empty context ring when the workspace has no session', () => {
-  assert.deepEqual(buildSegments(makeUsage({ session: null }), now).context, { text: '$(statumo-cx-0)', value: null })
+  assert.deepEqual(buildSegments(makeUsage({ session: null }), now).context, { text: '$(statumo-cx-0)', percent: null })
 })
 
 test('shows 0% for a window whose reset has passed', () => {
@@ -67,7 +67,7 @@ test('shows 0% for a window whose reset has passed', () => {
   const segments = buildSegments(usage, now)
 
   assert.deepEqual(texts(segments), ['$(statumo-cx-10) 12%', '$(statumo-5h-0) 0%', '$(statumo-7d-40) 39%'])
-  assert.equal(segments.windows[0].value, '0%')
+  assert.equal(segments.windows[0].percent, 0)
   assert.equal(segments.windows[0].isStale, true)
 })
 
@@ -76,7 +76,7 @@ test('shows only an empty ring for a window that was never reported', () => {
   const segments = buildSegments(makeUsage({ limits: { fiveHour: null, sevenDay: makeUsage().limits.sevenDay } }), now)
 
   assert.deepEqual(texts(segments), ['$(statumo-cx-10) 12%', '$(statumo-5h-0)', '$(statumo-7d-40) 39%'])
-  assert.equal(segments.windows[0].value, null)
+  assert.equal(segments.windows[0].percent, null)
   assert.equal(segments.windows[0].isStale, false)
 })
 

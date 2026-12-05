@@ -11,7 +11,7 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * One tool's status bar item.
  * @typedef {object} Tool
  * @property {'claude' | 'codex' | 'gemini'} id - The tool's settings key.
- * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
+ * @property {string} label - The tool's short name for the status bar item.
  * @property {import('../view/item-view.js').ToolIcons} [icons] - The tool's status bar logo.
  * @property {boolean} [collapseOnLimit] - Whether a full limit blocks use of the tool's models.
  * @property {string} name - The tool's full name.

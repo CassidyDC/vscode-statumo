@@ -52,6 +52,34 @@ test('respects custom order and appends unlisted items in default order', () => 
   assert.deepEqual(readSettings().statusBarOrder, ['claude', 'gemini', 'codex'])
 })
 
+test('reads status bar layouts and provider labels independently with the advertised defaults', () => {
+  /** The advertised settings and the default provider preferences. */
+  const { properties } = manifest.contributes.configuration
+  const { tools: defaults } = readSettings()
+
+  for (const [id, settings] of Object.entries(defaults)) {
+    assert.equal(settings.statusBarLayout, 'standard')
+    assert.equal(settings.statusBarLabel, 'icon')
+    assert.equal(properties[`statumo.${id}.statusBarLayout`].default, settings.statusBarLayout)
+    assert.equal(properties[`statumo.${id}.statusBarLabel`].default, settings.statusBarLabel)
+  }
+
+  setConfiguration({
+    'statumo.claude.statusBarLayout': 'compact',
+    'statumo.claude.statusBarLabel': 'iconAndText',
+    'statumo.codex.statusBarLabel': 'text',
+    'statumo.gemini.statusBarLayout': 'unknown',
+    'statumo.gemini.statusBarLabel': null,
+  })
+
+  /** Settings for each tool after changing only some of its preferences. */
+  const { tools: { claude, codex, gemini } } = readSettings()
+
+  assert.deepEqual([claude.statusBarLayout, claude.statusBarLabel], ['compact', 'iconAndText'])
+  assert.deepEqual([codex.statusBarLayout, codex.statusBarLabel], ['standard', 'text'])
+  assert.deepEqual(gemini, defaults.gemini)
+})
+
 test('reads a negative idle cut-off as 0, which always shows the context', () => {
   setConfiguration({ 'statumo.contextIdleHours': -3 })
 

@@ -86,6 +86,56 @@ test('animates only while it is shown and its session is working', () => {
   assert.equal(item.isAnimating(), false)
 })
 
+test('renders all provider label options in both layouts while keeping the full usage breakdown', () => {
+  /** The item and a reading with distinct values for every ring, including Fable. */
+  const item = createStatusItem(tool, 0)
+  const [fake] = statusBarItems
+  const usage = usageFor('idle')
+
+  usage.limits.sevenDay = { percentUsed: 57, resetsAt: null }
+  usage.limits.sevenDayFable = { percentUsed: 80, resetsAt: null }
+
+  /** The expected provider labels and usage text for both layouts. */
+  const labels = { icon: '$(statumo-claude)', text: 'Claude', iconAndText: '$(statumo-claude) Claude' }
+
+  /** The expected usage text for each layout. */
+  const layouts = {
+    standard: '$(statumo-cx-5) 1% $(statumo-5h-30) 30% $(statumo-7d-55) 57% $(statumo-fb-80) 80%',
+    compact: '$(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-55)',
+  }
+
+  for (const [statusBarLayout, rings] of Object.entries(layouts)) {
+    for (const [statusBarLabel, label] of Object.entries(labels)) {
+      item.render(usage, { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout, statusBarLabel } } }, now)
+
+      assert.equal(fake.text, [label, rings].join(' '))
+      assert.equal(fake.backgroundColor.id, 'statusBarItem.warningBackground')
+      assert.match(fake.tooltip.value, /Weekly Fable Limit/i)
+      assert.equal(fake.accessibilityInformation.label, 'Claude Code idle, context 1% used, 5-hour limit 30% used, weekly limit 57% used, weekly Fable limit 80% used')
+    }
+  }
+})
+
+test('keeps the selected label when a compact item collapses and returns to rings after reset', () => {
+  /** A compact item with a text-only label. */
+  const item = createStatusItem(tool, 0)
+  const [fake] = statusBarItems
+
+  /** The display preferences for that item. */
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact', statusBarLabel: 'text' } } }
+
+  item.render(usageFor('working', 100), compactSettings, now)
+
+  assert.equal(fake.text, 'Claude Resets 2:30 PM')
+  assert.equal(fake.color.id, 'errorForeground')
+
+  item.render(usageFor('working', 100), compactSettings, new Date(2026, 10, 22, 14, 30))
+
+  assert.equal(fake.text, 'Claude $(statumo-compact-cx-5)$(statumo-compact-5h-0)$(statumo-compact-7d-0)')
+  assert.equal(fake.color, undefined)
+  assert.equal(item.isAnimating(), false)
+})
+
 test('replaces the hover refresh link with a spinner and restores it when fetching finishes', () => {
   /** The item under test, and the fake VS Code item behind it. */
   const item = createStatusItem(tool, 0)

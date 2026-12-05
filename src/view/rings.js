@@ -67,6 +67,30 @@ function ringIcon(kind, percent) {
 }
 
 /**
+ * The icon id of one layer of the compact ring glyph at a given step.
+ * @param {Exclude<RingKind, 'fb'>} kind - Which ring.
+ * @param {number} step - The ring step.
+ * @returns {string} The contributed icon id.
+ */
+function compactRingIconId(kind, step) {
+  return `statumo-compact-${kind}-${step}`
+}
+
+/**
+ * Draw three concentric rings in one icon cell. The inner and middle glyphs have zero advance,
+ * so both draw in the same cell as the outer glyph which follows them.
+ * @param {number | null} context - Context used, in percent.
+ * @param {number | null} fiveHour - 5-hour limit used, in percent.
+ * @param {number | null} sevenDay - Weekly limit used, in percent.
+ * @returns {string} The status bar icon references.
+ */
+function compactRingIcon(context, fiveHour, sevenDay) {
+  return `$(${compactRingIconId('cx', ringStep(context))})`
+    + `$(${compactRingIconId('5h', ringStep(fiveHour))})`
+    + `$(${compactRingIconId('7d', ringStep(sevenDay))})`
+}
+
+/**
  * The icon id of a ring kind's symbol drawn alone, without its ring. It has no digits, so a hover
  * keeps it.
  * @param {RingKind} kind - Which ring.
@@ -101,4 +125,4 @@ const geminiIconIds = { idle: 'statumo-gemini' }
  * @type {string}
  */
 const spinnerIconId = 'loading'
-export { claudeIconIds, codexIconIds, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }
+export { claudeIconIds, codexIconIds, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }

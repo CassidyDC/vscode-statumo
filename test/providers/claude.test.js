@@ -339,9 +339,9 @@ test('Claude: shows a five-hour stop through its stated reset when usage has an 
 
   assert.deepEqual(usage.limits.fiveHour, full)
   assert.equal(usage.limits.sevenDay.percentUsed, 55)
-  assert.equal(blocked.isCompact, true)
+  assert.equal(blocked.isCollapsed, true)
   assert.match(blocked.label, /5-hour limit reached/)
-  assert.equal(reset.isCompact, false)
+  assert.equal(reset.isCollapsed, false)
   assert.match(reset.label, /5-hour limit 0% used/)
 
   await writeUsageCache(configDirectory, {

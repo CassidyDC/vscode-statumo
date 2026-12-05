@@ -28,7 +28,7 @@ const windowRings = { fiveHour: '5h', sevenDay: '7d', sevenDayFable: 'fb' }
  * @typedef {object} WindowSegment
  * @property {WindowKey} key - Which window.
  * @property {string} text - The window's ring icon and percent used, such as `$(statumo-5h-15) 16%`, `0%` once it has reset with no newer reading, or the empty ring alone when unreported.
- * @property {string | null} value - The percent used, such as `16%`, or null when unreported.
+ * @property {number | null} percent - The rounded percent used, or null when unreported.
  * @property {boolean} isStale - Whether the reading predates the window's reset.
  * @property {import('../usage/model.js').LimitReading | null} limit - The window's reading.
  */
@@ -37,8 +37,18 @@ const windowRings = { fiveHour: '5h', sevenDay: '7d', sevenDayFable: 'fb' }
  * The context part of the status bar.
  * @typedef {object} ContextSegment
  * @property {string} text - The context ring icon and percent used, such as `$(statumo-cx-10) 12%`, or the empty ring alone when unknown.
- * @property {string | null} value - The percent used, such as `12%`, or null when unknown.
+ * @property {number | null} percent - The rounded percent used, or null when unknown.
  */
+
+/**
+ * Draw a standard segment's ring and append its exact displayed percentage when known.
+ * @param {import('./rings.js').RingKind} ring - The segment's ring.
+ * @param {number | null} percent - The rounded percent used, or null when unknown.
+ * @returns {string} The segment's text.
+ */
+function segmentText(ring, percent) {
+  return ringIcon(ring, percent) + (percent === null ? '' : ` ${percent}%`)
+}
 
 /**
  * Build one window's segment. A window whose reset has passed with no newer reading has reset, so it shows 0%.
@@ -49,12 +59,12 @@ const windowRings = { fiveHour: '5h', sevenDay: '7d', sevenDayFable: 'fb' }
  * @returns {WindowSegment} The segment.
  */
 function buildWindowSegment(key, ring, limit, now) {
-  if (!limit) return { key, text: ringIcon(ring, null), value: null, isStale: false, limit }
+  if (!limit) return { key, text: segmentText(ring, null), percent: null, isStale: false, limit }
 
   /** Whether the reading predates the window's reset, and the rounded percent used. */
   const isStale = isLimitStale(limit, now)
-  const used = isStale ? 0 : percentUsed(limit)
-  return { key, text: `${ringIcon(ring, used)} ${used}%`, value: `${used}%`, isStale, limit }
+  const percent = isStale ? 0 : percentUsed(limit)
+  return { key, text: segmentText(ring, percent), percent, isStale, limit }
 }
 
 /**
@@ -67,13 +77,12 @@ function buildWindowSegment(key, ring, limit, now) {
  * @returns {{ context: ContextSegment, windows: WindowSegment[] }} The context and the windows.
  */
 function buildSegments(usage, now, settings = {}) {
-  /** The session's context percent, unless it's too old to show, rounded, and as text. */
+  /** The session's context percent, unless it's too old to show, and its rounded value. */
   const percent = isContextStale(usage.session, now, settings.contextIdleHours) ? null : usage.session?.context?.percent ?? null
   const used = percent === null ? null : Math.round(percent)
-  const value = used === null ? null : `${used}%`
 
   return {
-    context: { text: value === null ? ringIcon('cx', null) : `${ringIcon('cx', used)} ${value}`, value },
+    context: { text: segmentText('cx', used), percent: used },
     windows: [
       buildWindowSegment('fiveHour', windowRings.fiveHour, usage.limits.fiveHour, now),
       buildWindowSegment('sevenDay', windowRings.sevenDay, usage.limits.sevenDay, now),

@@ -18,6 +18,8 @@ const defaultStatusBarOrder = ['codex', 'claude', 'gemini']
  * @typedef {object} ToolSettings
  * @property {boolean} enabled - Whether the tool's item shows.
  * @property {string} clickCommand - The command a click on the item runs, or empty for none.
+ * @property {'standard' | 'compact'} statusBarLayout - How the item shows usage.
+ * @property {'icon' | 'text' | 'iconAndText'} statusBarLabel - How the item identifies its provider.
  */
 
 /**
@@ -56,10 +58,17 @@ function readSettings() {
    * @param {'claude' | 'codex' | 'gemini'} id - The tool's settings key.
    * @returns {ToolSettings} The tool's settings.
    */
-  const readTool = id => ({
-    enabled: config.get(`${id}.enabled`, true),
-    clickCommand: String(config.get(`${id}.clickCommand`, '') ?? '').trim(),
-  })
+  const readTool = id => {
+    /** The configured provider label, checked against the supported styles. */
+    const label = config.get(`${id}.statusBarLabel`)
+
+    return {
+      enabled: config.get(`${id}.enabled`, true),
+      clickCommand: String(config.get(`${id}.clickCommand`, '') ?? '').trim(),
+      statusBarLayout: config.get(`${id}.statusBarLayout`) === 'compact' ? 'compact' : 'standard',
+      statusBarLabel: label === 'text' || label === 'iconAndText' ? label : 'icon',
+    }
+  }
 
   /** The Gemini item settings and the optional executable and terminal source. */
   const gemini = readTool('gemini')

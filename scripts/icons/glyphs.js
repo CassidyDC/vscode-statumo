@@ -1,9 +1,9 @@
 /**
  * Ring glyphs.
- * @file Draw each ring kind at each step as an SVG glyph, with the symbol that marks its kind inside.
+ * @file Draw the standard and compact progress ring glyphs and the symbols used in hovers.
  */
 
-import { ringIconId, ringKinds, ringSteps, symbolIconId } from '../../src/view/rings.js'
+import { compactRingIconId, ringIconId, ringKinds, ringSteps, symbolIconId } from '../../src/view/rings.js'
 import { collectLogoGlyphs } from './logos.js'
 import { boundingCircle, fitPath, outlinePoints } from './paths.js'
 import { annulus, arcBand, bar, polygon, roundedRect, strokedFigure } from './shapes.js'
@@ -13,6 +13,19 @@ import { annulus, arcBand, bar, polygon, roundedRect, strokedFigure } from './sh
  * @type {number}
  */
 const ringCodePointBase = 0xe100
+
+/** The first code point of the compact ring glyphs, with a block of 32 for each layer. */
+const compactCodePointBase = 0xe1a0
+
+/**
+ * The compact ring layers from inner to outer, and their centerline radii in the 16-unit grid.
+ * @type {Array<{ kind: Exclude<import('../../src/view/rings.js').RingKind, 'fb'>, description: string, radius: number }>}
+ */
+const compactRings = [
+  { kind: 'cx', description: 'Context', radius: 2.6 },
+  { kind: '5h', description: '5-hour limit', radius: 4.85 },
+  { kind: '7d', description: 'Weekly limit', radius: 7.1 },
+]
 
 /**
  * One glyph to put in the font.
@@ -167,6 +180,18 @@ function ringSvg(symbol, step) {
 }
 
 /**
+ * Draw one concentric ring, centered on the same 16-unit box as the other layers.
+ * @param {number} radius - The centerline radius.
+ * @param {number} step - How full the ring is, in percent.
+ * @returns {Buffer} The glyph's SVG.
+ */
+function compactRingSvg(radius, step) {
+  /** The thin track and the thicker arc indicating usage. */
+  const d = annulus(radius + 0.25, radius - 0.25) + arcBand(radius + 0.7, radius - 0.7, step / 100)
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="${d}"/></svg>`)
+}
+
+/**
  * The first code point of the ringless symbol glyphs, one per ring kind.
  * @type {number}
  */
@@ -220,7 +245,7 @@ function symbolSvg(symbol) {
 }
 
 /**
- * Every glyph in the font: each ring kind at each step, each kind's symbol alone for the hover, then the tool logos.
+ * Every glyph in the font: standard rings, hover symbols, tool logos, and compact ring layers.
  * @returns {Glyph[]} The glyphs.
  */
 function collectGlyphs() {
@@ -238,6 +263,13 @@ function collectGlyphs() {
       svg: Buffer.from(symbolSvg(symbol)),
     })),
     ...collectLogoGlyphs(),
+    ...compactRings.flatMap(({ kind, description, radius }, index) => ringSteps.map((step, stepIndex) => ({
+      id: compactRingIconId(kind, step),
+      description: `Compact ${description.toLowerCase()} ring at ${step}%`,
+      codePoint: compactCodePointBase + index * 0x20 + stepIndex,
+      svg: compactRingSvg(radius, step),
+      isOverlay: kind !== '7d',
+    }))),
   ]
 }
 

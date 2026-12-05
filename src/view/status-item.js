@@ -20,7 +20,7 @@ const firstPriority = 101.00002
 const priorityStep = 0.00001
 
 /**
- * Pick an item's foreground: the error foreground for a compact item, a limit's own foreground while one is
+ * Pick an item's foreground: the error foreground for a collapsed item, a limit's own foreground while one is
  * low, the waiting color while a chat waits on the person and highlighting is on, or none, which VS Code
  * fills with the right status bar foreground in every state.
  * @param {import('./item-view.js').ItemView} view - What the item shows.
@@ -28,7 +28,7 @@ const priorityStep = 0.00001
  * @returns {string | undefined} The theme color's id, or undefined for none.
  */
 function foregroundColorId(view, highlightWaiting) {
-  if (view.isCompact) return 'errorForeground'
+  if (view.isCollapsed) return 'errorForeground'
   if (view.level) return `statusBarItem.${view.level}Foreground`
   return view.isWaiting && highlightWaiting ? waitingColorId : undefined
 }
@@ -36,7 +36,7 @@ function foregroundColorId(view, highlightWaiting) {
 /**
  * A tool's status bar item.
  * @typedef {object} StatusItem
- * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, compacting it while a limit is full, or hides the item when there's no usage.
+ * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, collapses it while a limit is full, or hides the item when there's no usage.
  * @property {(isRefreshing: boolean) => void} setRefreshing - Updates the hover's refresh control immediately.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item is spinning its logo while a session works.
@@ -141,8 +141,8 @@ function createStatusItem(tool, position) {
 
     if (view.tooltip !== last.view?.tooltip) item.tooltip = toTooltip(view.tooltip)
 
-    if (!last.view || view.level !== last.view.level || view.isCompact !== last.view.isCompact) {
-      item.backgroundColor = view.level && !view.isCompact ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
+    if (!last.view || view.level !== last.view.level || view.isCollapsed !== last.view.isCollapsed) {
+      item.backgroundColor = view.level && !view.isCollapsed ? new vscode.ThemeColor(`statusBarItem.${view.level}Background`) : undefined
     }
 
     if (!last.view || color !== last.color) item.color = color && new vscode.ThemeColor(color)

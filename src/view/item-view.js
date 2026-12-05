@@ -8,7 +8,7 @@ import { resolveActivity, waitingLabel } from '../usage/activity.js'
 import { collapseTarget } from '../usage/collapse.js'
 import { getToolLevel, isContextStale } from '../usage/levels.js'
 import { formatCompactReset, formatReset } from './format.js'
-import { spinnerIconId } from './rings.js'
+import { compactRingIcon, spinnerIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
 
@@ -24,30 +24,29 @@ const gap = ' '
  */
 
 /**
- * The part that starts a tool's item: its logo when it has one, inside a spinner while a session works,
- * crossed by a still arrow while it waits on the person, or else its name.
+ * The logo that starts a tool's item, inside a spinner while a session works or crossed by a still
+ * arrow while it waits on the person.
  *
  * The working logo takes no width, so VS Code's `loading` icon after it draws over it, which VS Code
  * spins itself with `~spin`. VS Code spins only a few of its own icons, so the logo can't spin, and
  * animating the item's text instead redraws an open hover each time, which makes the hover flicker.
- * @param {{ label: string, icons?: ToolIcons }} tool - The tool's short name and logo icons.
+ * @param {ToolIcons} icons - The tool's logo icons.
  * @param {'working' | 'waiting' | 'idle' | null} state - What the session is doing.
  * @returns {string} The part's text.
  */
-function toolMark(tool, state) {
-  if (!tool.icons) return tool.label
-  if (state === 'working' && tool.icons.working) return `$(${tool.icons.working})$(${spinnerIconId}~spin)`
-  if (state === 'waiting' && tool.icons.waiting) return `$(${tool.icons.waiting})`
-  return `$(${tool.icons.idle})`
+function toolIcon(icons, state) {
+  if (state === 'working' && icons.working) return `$(${icons.working})$(${spinnerIconId}~spin)`
+  if (state === 'waiting' && icons.waiting) return `$(${icons.waiting})`
+  return `$(${icons.idle})`
 }
 
 /**
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
- * @property {string} text - The item's text: the tool's logo, inside a spinner while a session works, or else its name, then context and each window.
- * @property {boolean} isCompact - Whether to show just the provider and reset with an error foreground.
- * @property {boolean} isWorking - Whether the session is working, so the spinner turns.
- * @property {boolean} isWaiting - Whether the session waits on the person, so the logo shows the arrow.
+ * @property {string} text - The provider label followed by its usage or reset time.
+ * @property {boolean} isCollapsed - Whether to show just the provider and reset with an error foreground.
+ * @property {boolean} isWorking - Whether a visible spinner marks a working session.
+ * @property {boolean} isWaiting - Whether the session waits on the person.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
  * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
  * @property {string} label - The screen reader label.
@@ -55,11 +54,11 @@ function toolMark(tool, state) {
 
 /**
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
- * and its tooltip has the full breakdown. A full 5-hour or weekly limit compacts the item to its logo
+ * and its tooltip has the full breakdown. A full 5-hour or weekly limit collapses the item to its provider label
  * and reset time, with an error foreground.
  * @param {{ id?: string, label: string, name: string, icons?: ToolIcons, collapseOnLimit?: boolean }} tool - The tool's names, icons, and limit behavior.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
- * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
+ * @param {import('./tooltip/index.js').TooltipSettings & { tools?: Record<string, import('../settings.js').ToolSettings> }} settings - The thresholds, reset times, and status bar display preferences.
  * @param {Date} now - The current time.
  * @param {boolean} [isRefreshing] - Whether this provider is currently fetching usage.
  * @returns {ItemView} The item's content.
@@ -75,14 +74,20 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   const isWaiting = activity.state === 'waiting'
   const waiting = isWaiting ? waitingLabel(activity.reason).toLowerCase() : null
 
+  /** The provider's display preferences, visible logo, and the parts of its label in order. */
+  const { statusBarLayout, statusBarLabel } = settings.tools?.[tool.id] ?? {}
+  const icons = statusBarLabel === 'text' ? undefined : tool.icons
+  const iconState = target && !isWaiting ? null : activity.state
+  const provider = [icons && toolIcon(icons, iconState), (!icons || statusBarLabel === 'iconAndText') && tool.label].filter(Boolean)
+
   if (target) {
     /** The short reset label and the more descriptive screen reader text. */
     const reset = target.resetsAt ? `Resets ${formatCompactReset(target.resetsAt, now, settings.timeFormat)}` : 'Reset time unknown'
     const when = target.resetsAt ? `resets ${formatReset(target.resetsAt, now, { timeFormat: settings.timeFormat })}` : 'reset time unknown'
 
     return {
-      text: [toolMark(tool, isWaiting ? 'waiting' : null), reset].join(gap),
-      isCompact: true,
+      text: [...provider, reset].join(gap),
+      isCollapsed: true,
       isWorking: false,
       isWaiting,
       tooltip,
@@ -91,8 +96,12 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
     }
   }
 
-  /** The item's segments. */
-  const segments = buildSegments(usage, now, settings)
+  /** The item's segments and their display in the selected layout. */
+  const { context, windows } = buildSegments(usage, now, settings)
+  const [fiveHour, sevenDay] = windows
+  const usageText = statusBarLayout === 'compact'
+    ? [compactRingIcon(context.percent, fiveHour.percent, sevenDay.percent)]
+    : [context.text, ...windows.map(window => window.text)]
 
   /** How a screen reader reads the context when it shows no percent: an idle chat has reported, unlike a missing one. */
   const noContext = isContextStale(usage.session, now, settings.contextIdleHours) ? 'no recent chat' : 'no context yet'
@@ -100,14 +109,14 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   /** How a screen reader reads each segment. */
   const parts = [
     ...(waiting ? [waiting] : activity.state ? [activity.state] : []),
-    segments.context.value === null ? noContext : `context ${segments.context.value} used`,
-    ...segments.windows.map(window => `${windowNames[window.key]} ${window.value === null ? 'not reported yet' : `${window.value} used`}`),
+    context.percent === null ? noContext : `context ${context.percent}% used`,
+    ...windows.map(window => `${windowNames[window.key]} ${window.percent === null ? 'not reported yet' : `${window.percent}% used`}`),
   ]
 
   return {
-    text: [toolMark(tool, activity.state), segments.context.text, ...segments.windows.map(window => window.text)].join(gap),
-    isCompact: false,
-    isWorking: activity.state === 'working',
+    text: [...provider, ...usageText].join(gap),
+    isCollapsed: false,
+    isWorking: activity.state === 'working' && Boolean(icons?.working),
     isWaiting,
     tooltip,
     level: getToolLevel(usage.limits, settings, now),

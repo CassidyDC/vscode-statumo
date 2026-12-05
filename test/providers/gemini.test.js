@@ -150,7 +150,7 @@ test('keeps the quota display and offers a refresh when the CLI’s Gemini bucke
   const view = buildItemView(tool, usage, viewSettings, now)
 
   assert.equal(view.level, 'error')
-  assert.equal(view.isCompact, false)
+  assert.equal(view.isCollapsed, false)
   assert.match(view.text, /statumo-gemini.*100%/u)
   assert.match(view.label, /weekly limit 100% used/u)
   assert.match(view.tooltip, /statumo\.fetchGeminiUsage/u)
