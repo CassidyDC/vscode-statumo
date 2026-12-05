@@ -114,7 +114,7 @@ test('lays out each tooltip section as one table of label and note, heading-size
   const sections = tooltip.split('\n\n---\n\n')
 
   assert.equal(sections.length, 5)
-  assert.equal(sections[0], `<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0ChatGPT Usage</h2></td><td align="right"><h2><span style="color:var(--vscode-descriptionForeground);"><small><small><small>Statumo</small></small></small></span></h2></td></tr></table>`)
+  assert.equal(sections[0], `<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0ChatGPT Usage</h2></td><td align="right"><h2><small><span style="color:var(--vscode-descriptionForeground);">Statumo</span></small></h2></td></tr></table>`)
   assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
   assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<\/span><\/td><\/tr><tr><td><h2>16% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4h 30m<\/span><\/td><\/tr><tr><td colspan="2"><h6>/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<\/span><\/td><\/tr><tr><td><h2>39% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4d 23h<\/span><\/td><\/tr>/)
@@ -306,16 +306,16 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
-test('right-aligns the smaller Statumo label before the optional refresh control', () => {
+test('right-aligns the Statumo label with a smaller refresh control or spinner', () => {
   /** Tooltips with a refresh icon, a spinner, and no refresh control. */
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const refreshing = buildTooltip('Gemini', makeUsage(), thresholds, now, 'statumo.fetchGeminiUsage', true)
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  /** The right-aligned label at three steps below heading size. */
-  const label = '<td align="right"><h2><span style="color:var(--vscode-descriptionForeground);"><small><small><small>Statumo</small></small></small></span>'
+  /** The right-aligned label one step below heading size. */
+  const label = '<td align="right"><h2><small><span style="color:var(--vscode-descriptionForeground);">Statumo</span>'
 
-  assert.ok(withRefresh.includes(`Claude Usage</h2></td>${label}\u00a0<a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"></span></a></h2></td></tr></table>`))
-  assert.ok(refreshing.includes(`Gemini Usage</h2></td>${label}\u00a0<span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span></h2></td></tr></table>`))
-  assert.ok(without.includes(`ChatGPT Usage</h2></td>${label}</h2></td></tr></table>`))
+  assert.ok(withRefresh.includes(`Claude Usage</h2></td>${label}\u00a0<small><a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"></span></a></small></small></h2></td></tr></table>`))
+  assert.ok(refreshing.includes(`Gemini Usage</h2></td>${label}\u00a0<small><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span></small></small></h2></td></tr></table>`))
+  assert.ok(without.includes(`ChatGPT Usage</h2></td>${label}</small></h2></td></tr></table>`))
 })
