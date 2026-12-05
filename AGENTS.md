@@ -20,11 +20,11 @@
 
 - When the user asks to do the next TODO, open [docs/tasks/TODO.md](docs/tasks/TODO.md). Resume the current Codex session's item in `In Progress` if it has one. Otherwise, take the first item under `Next`, where entries use `- Task`.
 - Before starting, move the item to `In Progress` as `- [ ] Task (Codex session: <session ID>)`. Record the active, resumable Codex session ID, available as `CODEX_SESSION_ID` when set. If work is interrupted, keep the item and session ID in `In Progress` so the session can be resumed. If the user asks to resume it in a different Codex session, update the entry with that session's ID before continuing.
-- For a TODO that only asks a question, answer it in chat and move the item to `Completed` as `- [x] Question (Codex session: <session ID>) <timestamp> — <short answer>`. Keep the answer as brief as possible. Use `Yes` or `No` when it fully answers the question.
-- For a TODO that requires a commit, verify and commit the work, then move the item to `Completed` as `- [x] Task (commit ID)`. Remove the session ID and use the short commit hash as the label for a working VS Code commit link when available. Otherwise, link to the GitHub commit using the repository remote and full commit hash. Use the plain short hash if there is no commit URL.
+- For a TODO that only asks a question, answer it in chat and move the item to `Completed` as `- [x] Question (Codex session: <session ID>) <timestamp> — <short answer>`. Keep the answer as brief as possible. Use `Yes` or `No` when it fully answers the question. Commit the `TODO.md` update by itself.
+- For a TODO that requires a commit, verify the work, move the item to `Completed` as `- [x] Task <timestamp>` without the session ID, and include that `TODO.md` change in the task's commit. Don't add commit IDs or links; find a task's commit with Git blame on its line or `git log -G '\[x\] <task text>' -- docs/tasks/TODO.md`.
 - Keep `Completed` newest first by adding each new entry at the top of the section.
-- Add the completion date and time in the user's time zone to each `Completed` entry. Put it after the commit link or hash, separated by a single space with no dash. For a question, put it after the session ID and before the dash and short answer. Make it bold and use three-letter weekday and month names, the full year, and a 12-hour clock, as in `**Sun, Dec 6, 2026 at 6:15 AM**`.
-- The user manages `Waiting` and moves those entries to `Next` when ready. Keep the ignored TODO file local.
+- Add the completion date and time in the user's time zone to each `Completed` entry. Put it after the task text, separated by a single space with no dash. For a question, put it after the session ID and before the dash and short answer. Make it bold and use three-letter weekday and month names, the full year, and a 12-hour clock, as in `**Sun, Dec 6, 2026 at 6:15 AM**`.
+- The user manages `Waiting` and moves those entries to `Next` when ready. `TODO.md` is tracked; commit its changes along with the work they record.
 
 ## JavaScript documentation
 
