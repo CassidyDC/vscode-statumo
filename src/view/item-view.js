@@ -20,7 +20,7 @@ const gap = ' '
 
 /**
  * A tool's logo icons: one while idle, one the spinner draws over while working, and one with an arrow while waiting on the person.
- * @typedef {{ idle: string, working: string, waiting: string }} ToolIcons
+ * @typedef {{ idle: string, working?: string, waiting?: string }} ToolIcons
  */
 
 /**
@@ -36,8 +36,8 @@ const gap = ' '
  */
 function toolMark(tool, state) {
   if (!tool.icons) return tool.label
-  if (state === 'working') return `$(${tool.icons.working})$(${spinnerIconId}~spin)`
-  if (state === 'waiting') return `$(${tool.icons.waiting})`
+  if (state === 'working' && tool.icons.working) return `$(${tool.icons.working})$(${spinnerIconId}~spin)`
+  if (state === 'waiting' && tool.icons.waiting) return `$(${tool.icons.waiting})`
   return `$(${tool.icons.idle})`
 }
 
@@ -57,7 +57,7 @@ function toolMark(tool, state) {
  * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
  * and its tooltip has the full breakdown. A full 5-hour or weekly limit compacts the item to its logo
  * and reset time, with an error foreground.
- * @param {{ id?: string, label: string, name: string, icons?: ToolIcons }} tool - The tool's id, which picks its tooltip's refresh command, its short and full names, and its logo icons when it has them.
+ * @param {{ id?: string, label: string, name: string, icons?: ToolIcons, collapseOnLimit?: boolean }} tool - The tool's names, icons, and limit behavior.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
@@ -67,8 +67,9 @@ function toolMark(tool, state) {
 function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   /** What the session is doing, the full tooltip, and the limit that blocks usage, if any. */
   const activity = resolveActivity(usage.session, now)
-  const tooltip = buildTooltip(tool.name, usage, settings, now, fetchUsageCommandIds[tool.id] ?? null, isRefreshing, activity)
-  const target = collapseTarget(usage.limits, now)
+  const refreshCommand = usage.canFetch === false ? null : fetchUsageCommandIds[tool.id] ?? null
+  const tooltip = buildTooltip(tool.name, usage, settings, now, refreshCommand, isRefreshing, activity)
+  const target = tool.collapseOnLimit === false ? null : collapseTarget(usage.limits, now)
 
   /** Whether the session waits on the person, and how a screen reader reads the wait. */
   const isWaiting = activity.state === 'waiting'

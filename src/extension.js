@@ -1,11 +1,12 @@
 /**
  * Statumo extension entry point.
- * @file Show Claude Code and Codex usage as two status bar items and keep them current.
+ * @file Show Claude Code, Codex, and Gemini usage in the status bar and keep it current.
  */
 
 import * as vscode from 'vscode'
 import { createClaudeUsage } from './host/claude-usage.js'
 import { createCodexResets } from './host/codex-resets.js'
+import { createGeminiUsage } from './host/gemini-usage.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
@@ -85,11 +86,27 @@ function activate(context) {
     onChange: () => void loop.refresh(),
   })
 
+  /** Antigravity quota and terminal usage, read outside the common refresh loop. */
+  const geminiUsage = createGeminiUsage({
+    /** Whether this VS Code window is focused. */
+    isFocused: () => vscode.window.state.focused,
+
+    /** Refresh the displayed usage after Antigravity supplies a reading. */
+    onChange: () => void loop.refresh(),
+
+    /**
+     * Swap the Gemini hover's refresh control while the CLI runs.
+     * @param {boolean} fetching - Whether the quota command is running.
+     */
+    onFetchingChange: fetching => items.get('gemini').setRefreshing(fetching),
+  })
+
   /** The tools. */
   const tools = createTools({
     getCodexLive: codexResets.latest,
     getCodexWaiting: codexWaiting.latest,
     readClaudeResets: claudeUsage.readResets,
+    readGeminiUsage: geminiUsage.latest,
   })
 
   /** Each tool's status bar item. */
@@ -138,12 +155,41 @@ function activate(context) {
     codexWaiting.setHome(visibility.codex.enabled ? codexDirectory : null)
   }
 
+  /** Re-read each provider's local usage on demand. */
+  async function refreshUsage() {
+    await Promise.all([geminiUsage.reread(), loop.refresh({ full: true })])
+  }
+
+  /** Fetch quota for the CLI account, or explain how to refresh the terminal source. */
+  async function fetchGeminiUsage() {
+    /** The Gemini source and visibility for this window. */
+    const settings = readSettings()
+
+    if (!settings.tools.gemini.enabled) return
+
+    if (settings.geminiStatusLineDirectory) {
+      await refreshUsage()
+      void vscode.window.showInformationMessage('Run /usage in Antigravity CLI to refresh the quota for that terminal session.')
+      return
+    }
+
+    if (!await geminiUsage.fetchNow()) {
+      /** The current settings, which may have changed during the fetch. */
+      const current = readSettings()
+
+      if (settings.geminiCliPath !== current.geminiCliPath || current.geminiStatusLineDirectory || !current.tools.gemini.enabled) return
+
+      void vscode.window.showInformationMessage('Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.')
+    }
+  }
+
   context.subscriptions.push(
     log,
     ...items.values(),
     loop,
     codexResets,
     codexWaiting,
+    geminiUsage,
     {
       /**
        * Stop pruning old Claude session files.
@@ -151,15 +197,17 @@ function activate(context) {
        */
       dispose: () => clearInterval(pruneTimer),
     },
-    vscode.commands.registerCommand(commandIds.refresh, () => loop.refresh({ full: true })),
+    vscode.commands.registerCommand(commandIds.refresh, refreshUsage),
     vscode.commands.registerCommand(commandIds.useCodexReset, () => codexResets.useReset()),
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
+    vscode.commands.registerCommand(commandIds.fetchGeminiUsage, fetchGeminiUsage),
     vscode.commands.registerCommand(commandIds.installClaudeMod, () => installClaudeMod(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
       configureCodexWaiting()
+      geminiUsage.configure(readSettings())
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
     }),
@@ -169,10 +217,12 @@ function activate(context) {
 
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
+      void geminiUsage.refreshIfDue()
     }),
   )
 
   configureCodexWaiting()
+  geminiUsage.configure(readSettings())
   void prune()
   void loop.refresh()
   void codexResets.readIfOld()

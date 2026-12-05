@@ -1,6 +1,6 @@
 /**
  * Usage data shapes.
- * @file Describe the usage readings both readers return and build their parts from raw values.
+ * @file Describe the usage readings providers return and build their parts from raw values.
  */
 
 /**
@@ -37,6 +37,7 @@
  * The workspace session a tool's item follows.
  * @typedef {object} SessionReading
  * @property {string | null} title - The session's title.
+ * @property {string | null} [model] - The model used in this session, when reported.
  * @property {string | null} cwd - The session's working folder.
  * @property {ContextReading | null} context - The session's context use.
  * @property {'working' | 'idle' | null} [activity] - Whether a turn was running at the last reading, when the tool reports it.
@@ -55,6 +56,7 @@
  * @property {Date | null} [fableUpdatedAt] - When the Fable limit was read, when it's reported.
  * @property {string | null} plan - The account's plan, when the tool reports it.
  * @property {'subscription' | 'api' | null} access - Whether the tool signs in with a subscription or an API key, when known.
+ * @property {boolean} [canFetch] - Whether the reading's source supports an on-demand quota fetch.
  * @property {import('../providers/codex/live.js').ResetCredits | import('../providers/claude/resets.js').ClaudeResets | null} [resets] - The account's usage resets, when reported.
  */
 

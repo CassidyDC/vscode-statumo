@@ -1,6 +1,6 @@
 /**
  * Extension host smoke test.
- * @file Activate Statumo inside VS Code, run its refresh command, verify that canceling a Codex usage reset consumes nothing, and check the Usage mod with the test profile.
+ * @file Exercise Statumo's usage commands and the Claude Usage mod inside VS Code with test profiles.
  */
 
 import assert from 'node:assert/strict'
@@ -38,6 +38,14 @@ async function run() {
 
   await vscode.commands.executeCommand('statumo.refresh')
   console.log('✔ registers its commands and refreshes')
+
+  await vscode.commands.executeCommand('statumo.fetchGeminiUsage')
+
+  /** The arguments used to fetch quota from the fake Antigravity CLI. */
+  const geminiRuns = await fs.readFile(process.env.STATUMO_SMOKE_GEMINI_LOG, 'utf8')
+
+  assert.equal(geminiRuns, 'usage --output-format json\n')
+  console.log('✔ fetches Gemini usage without a model prompt')
 
   /** The warning dialog, replaced while the reset runs so it answers Cancel, and the dialogs it was asked to show. */
   const showWarningMessage = vscode.window.showWarningMessage

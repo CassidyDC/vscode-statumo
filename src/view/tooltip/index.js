@@ -4,6 +4,7 @@
  */
 
 import { resolveActivity } from '../../usage/activity.js'
+import { geminiIconIds } from '../rings.js'
 import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
 
@@ -39,7 +40,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefre
     : commandIconLink(refreshCommand, 'refresh', `Fetch ${name} usage now`))
 
   /** The provider icon shown beside its usage title. */
-  const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex' }[name] ?? null
+  const icon = { 'Claude Code': 'statumo-claude', Codex: 'statumo-codex', Gemini: geminiIconIds.idle }[name] ?? null
 
   /** The account name used in the usage title. */
   const titleName = { 'Claude Code': 'Claude', Codex: 'ChatGPT' }[name] ?? name

@@ -1,9 +1,9 @@
 /**
  * Logo glyphs.
- * @file Draw the Claude and Codex logos that start each tool's status bar item, the same logos taking no width, so VS Code's spinning loading icon draws over them while a session works, and the logos crossed by an arrow while a chat waits on the person.
+ * @file Draw the provider logos and the Claude and Codex variants for working and waiting chats.
  */
 
-import { claudeIconIds, codexIconIds } from '../../src/view/rings.js'
+import { claudeIconIds, codexIconIds, geminiIconIds } from '../../src/view/rings.js'
 import { absolutePath, boundingCircle, fitPath, outlinePoints } from './paths.js'
 import { polygon } from './shapes.js'
 
@@ -32,6 +32,9 @@ const claudeLogoRadius = 7.5
  * @type {number}
  */
 const codexLogoRadius = 7.5
+
+/** The Gemini sparkle, centered in the same 16-unit box as the other logos. */
+const geminiLogo = 'M8 .5C8.8 4.6 11.4 7.2 15.5 8C11.4 8.8 8.8 11.4 8 15.5C7.2 11.4 4.6 8.8 .5 8C4.6 7.2 7.2 4.6 8 .5Z'
 
 /**
  * How opaque a working logo is: it fills the idle logo's outline with the item's own color at half
@@ -143,6 +146,7 @@ function collectLogoGlyphs() {
     waitingGlyph(claudeIconIds.waiting, claudeIconIds.idle, claude, 'Claude'),
     waitingGlyph(codexIconIds.waiting, codexIconIds.idle, codex, 'Codex'),
     { id: arrowHelperId, description: 'Waiting arrow', svg: logoSvg(arrowPath()), isHelper: true },
+    { id: geminiIconIds.idle, description: 'Gemini logo', svg: logoSvg(geminiLogo) },
   ]
   return glyphs.map((glyph, index) => ({ ...glyph, codePoint: logoCodePointBase + index, svg: Buffer.from(glyph.svg) }))
 }

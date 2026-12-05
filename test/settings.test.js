@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { readSettings } from '../src/settings.js'
-import { reset, setConfiguration } from './support/fake-vscode.js'
+import { reset, setConfiguration, setExtension } from './support/fake-vscode.js'
 
 /**
  * The inherited `CLAUDE_CONFIG_DIR`, restored after each test.
@@ -47,6 +47,22 @@ test('expands a Codex home folder that starts with ~ to the home folder', () => 
   setConfiguration({ 'statumo.codex.homeDirectory': '~/codex-test' })
 
   assert.equal(readSettings().codexDirectory, path.join(os.homedir(), 'codex-test'))
+})
+
+test('reads the Gemini source and only assigns the default click when Antigravity is installed', () => {
+  setConfiguration({
+    'statumo.gemini.clickCommand': 'antigravity.panel.focus',
+    'statumo.gemini.statusLineDirectory': '~/gemini-fixtures',
+    'statumo.gemini.autoFetch': false,
+  })
+
+  assert.equal(readSettings().tools.gemini.clickCommand, '')
+  assert.equal(readSettings().geminiStatusLineDirectory, path.join(os.homedir(), 'gemini-fixtures'))
+  assert.equal(readSettings().geminiAutoFetch, false)
+
+  setExtension('google.google-antigravity', '/extensions/antigravity')
+
+  assert.equal(readSettings().tools.gemini.clickCommand, 'antigravity.panel.focus')
 })
 
 test('resolves the Claude profile from the setting and the inherited CLAUDE_CONFIG_DIR', () => {

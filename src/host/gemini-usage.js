@@ -1,0 +1,158 @@
+/**
+ * Gemini usage lifecycle.
+ * @file Keep Antigravity reads off the shared refresh loop and discard superseded results.
+ */
+
+import { fetchGeminiLimits } from '../providers/gemini/cli.js'
+import { geminiUsage, selectSnapshotUsage } from '../providers/gemini/index.js'
+import { readSnapshots } from '../providers/gemini/snapshots.js'
+import { refreshIntervalMs } from '../refresh.js'
+
+/** How often a focused window can refresh the CLI account's quota. */
+const quotaIntervalMs = 5 * 60_000
+
+/**
+ * Manage one profile's quota command or local terminal readings.
+ * @param {object} options - The host callbacks and sources.
+ * @param {() => boolean} options.isFocused - Whether the window is focused.
+ * @param {() => void} options.onChange - Redraw the items after a source changes.
+ * @param {(fetching: boolean) => void} options.onFetchingChange - Update the hover spinner.
+ * @param {typeof readSnapshots} [options.read] - Read the configured terminal snapshots.
+ * @param {typeof fetchGeminiLimits} [options.fetch] - Query the Antigravity CLI account.
+ * @returns {object} The controller and its lifecycle operations.
+ */
+function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readSnapshots, fetch = fetchGeminiLimits }) {
+  /** The current settings generation and its periodic refresh. */
+  let profile = null
+  let timer = null
+
+  /**
+   * Read the active source once, sharing the work with overlapping callers.
+   * @param {object} selected - The settings generation being read.
+   * @returns {Promise<boolean>} Whether the configured source responded.
+   */
+  function refresh(selected) {
+    if (selected.running) return selected.running
+
+    selected.running = (async () => {
+      /** When this attempt began, used separately from the successful reading time. */
+      selected.attemptedAt = Date.now()
+
+      try {
+        if (selected.directory) {
+          /** The current observations written by interactive CLI sessions. */
+          const snapshots = await read(selected.directory, new Date())
+
+          if (selected !== profile) return false
+
+          selected.snapshots = snapshots
+          return snapshots.length > 0
+        }
+
+        onFetchingChange(true)
+
+        /** Account quota from the selected CLI executable. */
+        const limits = await fetch(selected.cli, selected.abort.signal)
+
+        if (selected !== profile) return false
+
+        selected.quota = limits ? { limits, limitsUpdatedAt: Date.now() } : null
+
+        return Boolean(limits?.fiveHour || limits?.sevenDay)
+      } catch {
+        if (selected === profile) {
+          selected.snapshots = []
+          selected.quota = null
+        }
+
+        return false
+      } finally {
+        selected.running = null
+
+        if (selected === profile) {
+          if (!selected.directory) onFetchingChange(false)
+
+          onChange()
+        }
+      }
+    })()
+
+    return selected.running
+  }
+
+  /**
+   * Refresh local snapshots, or refresh the CLI quota if the focused window is due for a fetch.
+   * @returns {Promise<boolean>} Whether a source was read and supplied a reading.
+   */
+  function refreshIfDue() {
+    if (profile?.directory || (profile?.automatic && isFocused() && Date.now() - profile.attemptedAt >= quotaIntervalMs)) {
+      return refresh(profile)
+    }
+
+    return Promise.resolve(false)
+  }
+
+  /**
+   * Stop a previous configuration and begin observing the newly selected source.
+   * @param {import('../settings.js').Settings | null} settings - Current settings, or null to stop.
+   * @returns {void}
+   */
+  function configure(settings) {
+    /** The selected source and whether it allows background quota queries. */
+    const directory = settings?.geminiStatusLineDirectory ?? null
+    const cli = directory ? null : settings?.geminiCliPath ?? null
+    const automatic = settings?.geminiAutoFetch === true
+
+    if (settings?.tools.gemini.enabled && profile?.directory === directory && profile.cli === cli && profile.automatic === automatic) return
+
+    clearInterval(timer)
+    profile?.abort.abort()
+    profile = null
+    if (!settings?.tools.gemini.enabled) return
+
+    onFetchingChange(false)
+
+    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null }
+    timer = setInterval(() => void refreshIfDue(), refreshIntervalMs)
+    timer.unref()
+    void refreshIfDue()
+  }
+
+  /**
+   * Re-read local observations when the general refresh command runs.
+   * @returns {Promise<boolean>} Whether the status-line source had readings.
+   */
+  function reread() {
+    return profile?.directory ? refresh(profile) : Promise.resolve(false)
+  }
+
+  /**
+   * Fetch the CLI account's quota on demand.
+   * @returns {Promise<boolean>} Whether it reported a Gemini quota.
+   */
+  function fetchNow() {
+    return profile && !profile.directory ? refresh(profile) : Promise.resolve(false)
+  }
+
+  /**
+   * Read the currently selected source without waiting for disk or Antigravity.
+   * @param {import('../settings.js').Settings} settings - The settings used by this draw.
+   * @param {readonly string[]} folders - Current workspace paths.
+   * @param {Date} now - The time used by the view.
+   * @returns {import('../usage/model.js').ToolUsage | null} The available Gemini readings.
+   */
+  function latest(settings, folders, now) {
+    if (!profile || profile.directory !== settings.geminiStatusLineDirectory) return null
+    if (profile.directory) return selectSnapshotUsage(profile.snapshots, folders, now)
+    return profile.cli === settings.geminiCliPath && profile.quota ? geminiUsage(profile.quota, now) : null
+  }
+
+  /** Cancel the current source and release its timer. */
+  function dispose() {
+    configure(null)
+  }
+
+  return { configure, dispose, fetchNow, latest, reread, refreshIfDue }
+}
+
+export { createGeminiUsage }

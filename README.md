@@ -1,10 +1,10 @@
 # Statumo
 
-Statumo shows how much context and rate limit you've used in Claude Code and Codex, right in the VS Code status bar.
+Statumo shows how much context and rate limit you've used in Claude Code, Codex, and Gemini, right in the VS Code status bar.
 
 ![Statumo in the status bar: Claude at 6%, 22%, 9%, and 3%, and Codex at 15%, 0%, and 22%, each percent led by a ring](images/statumo-status-bar.png)
 
-Each tool is one status bar item that starts with its logo, Claude's or Codex's, and shows three percents, each led by a ring that fills to match it in 5% steps:
+Each tool has a status bar item that starts with its logo. Each percentage has a ring that fills to match it in 5% steps.
 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
 - **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used.
@@ -23,20 +23,20 @@ Set `statumo.highlightWaitingChats` to also color the whole item while a chat wa
 
 The Codex item can show the same arrow when the followed chat waits for an approval or an answer. This uses the optional Codex wrapper on macOS arm64. The item keeps context visible during a confirmed wait and clears the arrow when the prompt clears. [Enable Codex waiting status](#enable-codex-waiting-status)
 
-Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low: the session title, token counts, when each limit resets (just the time for the 5-hour limit, and as today or tomorrow for the weekly limits when it's that soon), your plan when the tool reports it, and how recently each reading arrived. Click an item to open that tool's panel, or right-click the status bar to hide either one.
+Hover over an item for the full breakdown, with a progress bar for context and each limit that turns the warning or error color when a limit runs low. The hover can show the session title, token counts, reset times, plan, and reading ages. Click an item to open the tool's panel when available, or right-click the status bar to hide an item.
 
-When a tool reaches its 5-hour or weekly limit, its status bar item compacts to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. It shows just the time for a reset today and a date and time for later resets, using the configured clock format. If both limits are full, it shows when the last one resets. A limit counts as full once the tool stops a turn at it, even when its last reading was 99% or less. The full item returns at reset or as soon as a new reading shows usage is available again. The hover still shows the full breakdown. The weekly Fable limit does not trigger compaction.
+When Claude Code or Codex reaches its regular 5-hour or weekly limit, its status bar item compacts to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. It shows just the time for a reset today and a date and time for later resets, using the configured clock format. If both limits are full, it shows when the last one resets. A limit counts as full once the tool stops a turn at it, even when its last reading was 99% or less. The full item returns at reset or as soon as a new reading shows usage is available again. The hover still shows the full breakdown. Gemini keeps its rings visible when a quota is exhausted.
 
 ![The Claude Code hover: context, 5-hour limit, weekly limit, and weekly Fable limit sections, each with a percent and progress bar, above the session title, folder, plan, and reading ages](images/statumo-hover.png)
 
 ## What each part follows
 
-- **Context** comes from the most recently active session whose working folder is in the current VS Code workspace. Until a tool has a session here, context shows just an empty ring. Neither tool marks a chat as closed, and a new chat leaves no trace until its first message, so once the followed chat has gone 4 hours without activity, context shows an empty ring again, and the hover says when the last chat was used. `statumo.contextIdleHours` sets how long, and `0` keeps showing the last chat's context. Archiving a Codex chat stops Statumo following it right away.
+- **Context** comes from the most recent reported session whose working folder is in the current VS Code workspace. After 4 hours without activity, context shows an empty ring and the hover says when the last chat was used. `statumo.contextIdleHours` sets how long, and `0` keeps showing the last chat's context. Archiving a Codex chat stops Statumo following it right away.
 - **Rate limits** belong to your account, so they come from the most recent reading in any session. For Claude Code, that's whichever is newer: the Usage mod's reading or the usage Claude Code itself last fetched. The Fable limit only comes from the latter.
-- When a window's reset time passes with no newer reading, it shows 0%, and its hover section says when it reset, until the tool reports again. Use on another app, such as claude.ai or ChatGPT, counts against the same limits and shows up at the next reading. A window the tool hasn't reported yet shows just an empty ring.
+- After a reported reset time passes, Claude Code and Codex show 0% until the next reading. Gemini shows an empty ring until Antigravity reports that window again. A window the tool hasn't reported yet also shows an empty ring.
 - An item turns the warning color when any window has 25% or less left (75% or more used), and the error color at 10% or less left (90% or more used). Both thresholds are settings, set as percent left.
 
-A tool's item stays hidden until it has written any usage on this machine, or, for Codex, until the Codex app server reports the account's limits or usage resets.
+A tool's item appears once Statumo has a reading to show.
 
 ## Requirements
 
@@ -93,6 +93,33 @@ If the wrapper quits unexpectedly during a wait, the arrow clears when its statu
 
 The bundled app server can report a subagent's approval under the subagent's thread ID. In that case, Statumo shows the arrow only while following the subagent's rollout.
 
+### Gemini
+
+Install [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) 1.5.22 or later and sign in there. Statumo displays the signed-in CLI account's Gemini five-hour and weekly quota when Antigravity reports those windows. It runs `agy usage --output-format json` on focus and every five minutes while focused. The hover's refresh icon and **Statumo: Fetch Gemini Usage Now** run the same read-only command on demand. The default click opens the [Google Antigravity VS Code panel](https://antigravity.google/docs/ide/extensions/vscode/) when installed.
+
+#### Enable Gemini terminal context
+
+The optional status-line helper follows the latest Antigravity CLI conversation in the workspace and reads quota for that conversation's account. Editor chat context is outside this integration. The helper uses Antigravity's [custom status line](https://antigravity.google/docs/cli/statusline/) and requires Node 22.15 or later and a POSIX filesystem. It was exercised on macOS arm64.
+
+1. In VS Code User Settings, set `statumo.gemini.statusLineDirectory` to `~/.gemini/antigravity-cli/statumo-v1`. This selects the terminal feed for both context and quota.
+2. Save any existing `statusLine` value from `~/.gemini/antigravity-cli/settings.json`. Add or update that entry using absolute paths to Node and the installed Statumo extension. VS Code normally stores extensions under `~/.vscode/extensions/`.
+
+   ```json
+   {
+     "statusLine": {
+       "type": "command",
+       "command": "'/path/to/node' '/path/to/statumo/src/providers/gemini/statusline.js'",
+       "stack_with_default": true
+     }
+   }
+   ```
+
+   If you already use a custom command, keep its other settings and pipe the helper into the existing command. Set `command` to `'/path/to/node' '/path/to/statumo/src/providers/gemini/statusline.js' --passthrough | (your-existing-command)`. The helper forwards the original input bytes to your formatter.
+
+3. Restart the Antigravity terminal session in the workspace. Run `/usage` there for a fresh account reading. Statumo picks up the feed on its next scan and shows an estimated context token count based on the percentage and window size.
+
+After Statumo updates, check that the helper's path points to the installed version. To remove the integration, restore the previous `statusLine` value or remove the added entry, clear `statumo.gemini.statusLineDirectory`, and restart the terminal session. You can then delete the helper's `statumo-v1` readings directory.
+
 ## Settings
 
 | Setting | Default | Description |
@@ -110,17 +137,23 @@ The bundled app server can report a subagent's approval under the subagent's thr
 | `statumo.codex.enabled` | `true` | Show the Codex item. |
 | `statumo.codex.homeDirectory` | `""` | The Codex home folder. Empty uses `CODEX_HOME`, then `~/.codex`. |
 | `statumo.codex.clickCommand` | `chatgpt.openSidebar` | The command a click on the Codex item runs. |
+| `statumo.gemini.enabled` | `true` | Show the Gemini item when Antigravity supplies a reading. |
+| `statumo.gemini.cliPath` | `""` | Absolute path to `agy`. Empty tries the default install under `~/.local/bin/` and then PATH. |
+| `statumo.gemini.autoFetch` | `true` | Fetch Antigravity CLI quota every five minutes while the window has focus. |
+| `statumo.gemini.statusLineDirectory` | `""` | Optional terminal snapshot directory. Empty selects account quota from the standalone CLI command. |
+| `statumo.gemini.clickCommand` | `antigravity.panel.focus` | The command a click on the Gemini item runs. |
 
 ## Commands
 
-- **Statumo: Refresh Usage** re-reads both tools right away. Statumo also refreshes every 3 seconds in every window and whenever a window regains focus. Most of those refreshes check only the Codex logs likely to have changed; every recent Codex log is checked every 2 minutes, when the window regains focus, and when you run this command.
+- **Statumo: Refresh Usage** re-reads local usage right away. Statumo also refreshes every 3 seconds in every window and whenever a window regains focus. Most refreshes check only the Codex logs likely to have changed. Every recent Codex log is checked every 2 minutes, when the window regains focus, and when you run this command.
 - **Statumo: Fetch Claude Code Usage Now** has Claude Code fetch your account's usage right away, which updates every limit, including the weekly Fable limit. The refresh icon at the right of the Claude hover's title runs it too.
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
+- **Statumo: Fetch Gemini Usage Now** runs Antigravity's account quota command. With the terminal feed selected, run `/usage` in the terminal that supplies the reading.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.
 
 ## Privacy
 
-Statumo reads files on your machine, runs Claude Code's and Codex's programs, and makes a read-only request to Anthropic for Claude reset availability.
+Statumo reads files on your machine, runs Claude Code, Codex, and Antigravity programs, and makes a read-only request to Anthropic for Claude reset availability.
 
 What runs without asking:
 
@@ -129,6 +162,7 @@ What runs without asking:
 - **`claude -p /usage`.** Statumo refreshes a known subscription when the window first gets focus to load its usage resets. After that, it refreshes every 15 minutes while the window has focus if Claude Code has been used since the last fetch. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns automatic refreshes off. It's skipped for an API key.
 - **Claude reset inventory.** After a Claude usage refresh, Statumo reads the selected subscription's access token from the macOS Keychain or its `.credentials.json` file and sends it to `api.anthropic.com` to check the available resets. The grants are held in memory for the signed-in profile. The access token is used only for that request.
 - **`codex app-server`.** Every 5 minutes while a window has focus, and on opening or focusing a window if there's no reading from the last minute, Statumo asks the Codex app server for your limits and usage resets. Turning off the Codex item with `statumo.codex.enabled` stops it. Statumo saves the latest limits and reset details locally in the extension's profile storage so other windows can display them.
+- **`agy usage`.** Antigravity checks account quota using its existing sign-in. Statumo keeps only Gemini's reported quota and reset times in memory, and the command starts no model turn.
 - **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days, and the status files in each session's `.status` folder beside them that haven't changed in a day, with any folder left empty.
 - **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.
 
@@ -136,6 +170,7 @@ What waits for you:
 
 - Installing or updating the Usage mod, which Statumo offers and does only once you choose **Install** or **Update**.
 - Setting up the optional Codex wrapper. It forwards the IDE and CLI messages and writes the profile path, thread IDs, activity, waiting reasons, confirmation time, and format version to a private file under `statumo-waiting-v1/` in that Codex home. Each file name identifies its writer using a process ID and a random suffix. Chat text, prompt contents, and answers stay on the forwarded connection. Clean exits remove the writer's files, and a later wrapper start can prune expired files from dead writers.
+- Setting up the optional Gemini terminal feed. The helper writes the workspace folder, chat title, model, context, quota, plan, and reading times into a user-only directory. It fingerprints the account email and leaves credentials, prompts, and transcripts out of the snapshots.
 - Using a Codex usage reset, which Statumo does only once you confirm.
 - Fetching usage now, from the refresh icon or the **Fetch … Usage Now** commands.
 
@@ -149,4 +184,4 @@ The Usage mod for Claude Code lives in `claude-mod/`, which is also its `statumo
 
 ## Trademarks
 
-Claude is a trademark of Anthropic. OpenAI and Codex are trademarks of OpenAI. Statumo isn't affiliated with or endorsed by either company, and uses their names only to label each tool's usage.
+Claude is a trademark of Anthropic. OpenAI and Codex are trademarks of OpenAI. Gemini and Antigravity are trademarks of Google. Statumo uses these names to label each tool's usage.

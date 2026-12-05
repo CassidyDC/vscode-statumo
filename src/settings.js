@@ -1,6 +1,6 @@
 /**
  * Statumo settings.
- * @file Read Statumo's settings, resolving the Claude Code and Codex folders.
+ * @file Read Statumo's settings and resolve each provider's local paths.
  */
 
 import * as vscode from 'vscode'
@@ -26,7 +26,10 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
- * @property {Record<'claude' | 'codex', ToolSettings>} tools - Each tool's settings.
+ * @property {string | null} geminiCliPath - The optional Antigravity CLI executable.
+ * @property {string | null} geminiStatusLineDirectory - The opt-in status-line source, when selected.
+ * @property {boolean} geminiAutoFetch - Whether to refresh Antigravity CLI quota while focused.
+ * @property {Record<'claude' | 'codex' | 'gemini', ToolSettings>} tools - Each tool's settings.
  */
 
 /**
@@ -39,13 +42,20 @@ function readSettings() {
 
   /**
    * Read one tool's settings.
-   * @param {'claude' | 'codex'} id - The tool's settings key.
+   * @param {'claude' | 'codex' | 'gemini'} id - The tool's settings key.
    * @returns {ToolSettings} The tool's settings.
    */
   const readTool = id => ({
     enabled: config.get(`${id}.enabled`, true),
     clickCommand: String(config.get(`${id}.clickCommand`, '') ?? '').trim(),
   })
+
+  /** The Gemini item settings and the optional executable and terminal source. */
+  const gemini = readTool('gemini')
+  const cliPath = String(config.get('gemini.cliPath', '') ?? '').trim()
+  const statusLineDirectory = String(config.get('gemini.statusLineDirectory', '') ?? '').trim()
+
+  if (gemini.clickCommand === 'antigravity.panel.focus' && !vscode.extensions.getExtension('google.google-antigravity')) gemini.clickCommand = ''
 
   return {
     warningThreshold: config.get('warningThreshold', 25),
@@ -57,7 +67,10 @@ function readSettings() {
     claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),
-    tools: { claude: readTool('claude'), codex: readTool('codex') },
+    geminiCliPath: cliPath ? resolveFolder(cliPath, undefined, '') : null,
+    geminiStatusLineDirectory: statusLineDirectory ? resolveFolder(statusLineDirectory, undefined, '') : null,
+    geminiAutoFetch: config.get('gemini.autoFetch', true),
+    tools: { claude: readTool('claude'), codex: readTool('codex'), gemini },
   }
 }
 

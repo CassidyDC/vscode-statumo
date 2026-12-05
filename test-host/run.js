@@ -1,6 +1,6 @@
 /**
  * Extension host smoke test runner.
- * @file Download VS Code, then run the smoke test in it with fake Claude Code and Codex extensions, whose programs are fakes, and empty profiles, so no real account or file is touched.
+ * @file Run VS Code smoke tests with isolated profiles and fake Claude Code, Codex, and Antigravity programs.
  *
  * VS Code replaces the test's PATH with the login shell's, so the fake programs ship inside fake
  * extensions, which Statumo prefers over programs on the PATH. The extensions folder holds nothing else.
@@ -34,9 +34,11 @@ async function main() {
   const workspace = path.join(sandbox, 'workspace')
   const codexLog = path.join(sandbox, 'codex-requests.jsonl')
   const claudeLog = path.join(sandbox, 'claude-runs.jsonl')
+  const agy = path.join(sandbox, 'agy')
+  const geminiLog = path.join(sandbox, 'gemini-runs.log')
 
   try {
-    console.log('Writing the fake Claude Code and Codex extensions')
+    console.log('Writing the fake Claude Code, Codex, and Antigravity programs')
 
     for (const folder of [extensions, path.join(userData, 'User'), claudeConfig, codexHome, workspace]) await fs.mkdir(folder, { recursive: true })
 
@@ -47,10 +49,18 @@ async function main() {
 
     await writeFakeExtension(extensions, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath: claudeLog }))
 
+    await fs.writeFile(agy, `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(geminiLog)}, process.argv.slice(2).join(' ') + '\\n')
+console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.75 }] }] } } }))
+`, { mode: 0o700 })
+
     // The settings name the test profiles too, in case the login shell sets CLAUDE_CONFIG_DIR or CODEX_HOME.
     await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
       'statumo.claude.configDirectory': claudeConfig,
       'statumo.codex.homeDirectory': codexHome,
+      'statumo.gemini.cliPath': agy,
+      'statumo.gemini.autoFetch': false,
     }))
 
     console.log('Starting VS Code with the smoke test')
@@ -67,6 +77,7 @@ async function main() {
         CODEX_HOME: codexHome,
         STATUMO_SMOKE_CODEX_LOG: codexLog,
         STATUMO_SMOKE_CLAUDE_LOG: claudeLog,
+        STATUMO_SMOKE_GEMINI_LOG: geminiLog,
       },
     })
   } finally {

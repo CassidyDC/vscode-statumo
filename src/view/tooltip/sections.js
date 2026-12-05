@@ -115,7 +115,7 @@ function planLabel({ plan, access = null }) {
 }
 
 /**
- * Build the tooltip's footer: a table of the session's chat title, the session's folder, the plan,
+ * Build the tooltip's footer: a table of the session's chat title, model, folder, plan,
  * when the limits were read, what a waiting chat waits for, and the chat's last activity, each labelled on the left. The limits'
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
@@ -137,6 +137,8 @@ function footerSection(usage, now, activity = null) {
 
   // Text inside an HTML block can't break it with a blank line, so whitespace runs become spaces.
   if (session?.title) rows.push(footerRow('Chat', session.title.replace(/\s+/g, ' ')))
+
+  if (session?.model) rows.push(footerRow('Model', session.model))
 
   if (session?.cwd) rows.push(footerRow('Folder', truncatePath(tildify(session.cwd))))
 

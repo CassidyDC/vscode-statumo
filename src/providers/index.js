@@ -5,14 +5,15 @@
 
 import { createClaudeReader } from './claude/index.js'
 import { createCodexReader } from './codex/index.js'
-import { claudeIconIds, codexIconIds } from '../view/rings.js'
+import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
 
 /**
  * One tool's status bar item.
  * @typedef {object} Tool
- * @property {'claude' | 'codex'} id - The tool's settings key.
+ * @property {'claude' | 'codex' | 'gemini'} id - The tool's settings key.
  * @property {string} label - The tool's short name, which starts its status bar item when it has no logo.
- * @property {{ idle: string, working: string, waiting: string }} [icons] - The tool's logo icons, which start its item in place of its name: one while idle, one the same size that VS Code's spinner draws over while working, and one crossed by an arrow while a chat waits on the person.
+ * @property {import('../view/item-view.js').ToolIcons} [icons] - The tool's status bar logo.
+ * @property {boolean} [collapseOnLimit] - Whether a full limit blocks use of the tool's models.
  * @property {string} name - The tool's full name.
  * @property {number} priority - The tool's status bar priority; higher sits further left.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
@@ -39,9 +40,10 @@ const priorityStep = 0.00001
  * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
  * @param {(home: string, threadId: string, now: Date) => import('./codex/waiting.js').WaitingReading | null} [options.getCodexWaiting] - Gives the wrapper's latest matching thread status.
  * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid: string | null) => (import('./claude/resets.js').ClaudeResets | null)} [options.readClaudeResets] - Reads the account's reset summary and can trigger a refresh.
+ * @param {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => import('../usage/model.js').ToolUsage | null} [options.readGeminiUsage] - Reads the last Gemini observation.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, readGeminiUsage = () => null } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -91,6 +93,23 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
       read: async (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: await getCodexLive(settings.codexDirectory), getWaiting: getCodexWaiting, full }),
+    },
+    {
+      id: 'gemini',
+      label: 'Gemini',
+      name: 'Gemini',
+      icons: geminiIconIds,
+      priority: basePriority,
+      collapseOnLimit: false,
+
+      /**
+       * Read Gemini's latest local observations.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @param {readonly string[]} folders - The workspace folder paths.
+       * @param {Date} now - The current time.
+       * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
+       */
+      read: async (settings, folders, now) => readGeminiUsage(settings, folders, now),
     },
   ]
 }

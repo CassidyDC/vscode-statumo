@@ -92,10 +92,13 @@ const claudeIconIds = { idle: 'statumo-claude', working: 'statumo-claude-working
  */
 const codexIconIds = { idle: 'statumo-codex', working: 'statumo-codex-working', waiting: 'statumo-codex-waiting' }
 
+/** Gemini's status bar and hover glyph. */
+const geminiIconIds = { idle: 'statumo-gemini' }
+
 /**
  * VS Code's own icon that draws over a working logo. VS Code spins only a few of its own icons with
  * `~spin`, such as this one, and none an extension contributes.
  * @type {string}
  */
 const spinnerIconId = 'loading'
-export { claudeIconIds, codexIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }
+export { claudeIconIds, codexIconIds, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId }
