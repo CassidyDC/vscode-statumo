@@ -32,7 +32,7 @@ test('starts the text with the tool name and reads each part aloud', () => {
   assert.equal(view.text, 'Claude $(statumo-cx-10) 12% $(statumo-5h-80) 80% $(statumo-7d-0)')
   assert.equal(view.level, 'warning')
   assert.equal(view.label, 'Claude Code context 12% used, 5-hour limit 80% used, weekly limit not reported yet')
-  assert.match(view.tooltip, /^<table><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage <span[^>]*>· Statumo<\/span>/)
+  assert.match(view.tooltip, /^<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-claude"><\/span>\u00a0Claude Usage<\/h2><\/td>/)
 })
 
 test('reads a workspace with no session as no context yet', () => {

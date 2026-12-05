@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
 - Show **Chat Activity** as the last row in the hover footer.
 - Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.
-- Title the Claude and Codex hovers **Claude Usage · Statumo** and **ChatGPT Usage · Statumo**, with the dot and Statumo text dimmed using the current theme.
+- Show a smaller, dimmed Statumo label on the right of each hover title, just before the refresh icon when available.
 - Describe in the README's privacy section every program Statumo runs, when each runs without asking, which settings turn each off, and what Statumo keeps from the sign-in files it opens.
 - Check only the Codex logs likely to have changed on most refreshes: new logs, logs changed in the last hour, and this workspace's logs. Every recent log is checked every 2 minutes, when the window gets focus, and on **Statumo: Refresh Usage**.
 - Leave out Codex limits from session logs that haven't changed in more than a week, since every window they report has reset, and stop scanning those logs for them.

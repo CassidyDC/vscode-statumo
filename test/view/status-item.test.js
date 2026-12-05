@@ -100,7 +100,7 @@ test('replaces the hover refresh link with a spinner and restores it when fetchi
   item.setRefreshing(true)
   item.setRefreshing(true)
 
-  assert.match(fake.tooltip.value, /<td align="right"><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage">/)
+  assert.match(fake.tooltip.value, /<span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage">/)
   assert.doesNotMatch(fake.tooltip.value, /command:statumo\.fetchClaudeUsage/)
   assert.deepEqual(fake.log.slice(assignments).map(entry => entry[0]), ['tooltip'])
 
