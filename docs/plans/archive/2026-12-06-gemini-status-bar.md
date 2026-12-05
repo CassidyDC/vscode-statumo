@@ -1,5 +1,15 @@
 # Add Gemini to the status bar
 
+## Implementation and verification
+
+Statumo uses the standalone Antigravity CLI for the Gemini account’s five-hour and weekly quotas. It fetches in the background while VS Code has focus and on demand with **Statumo: Fetch Gemini Usage Now**. The opt-in terminal status-line helper supplies workspace context and account-matched quotas. Expired quota rings remain empty until a new reading arrives. The item stays expanded at exhaustion because other model allowances can still be available. [Gemini setup](../../../README.md#gemini) · [CLI release notes](https://antigravity.google/docs/changelog/) · [CLI status-line schema](https://antigravity.google/docs/cli/statusline/)
+
+In the project’s macOS arm64 Tart VM, Antigravity CLI 1.5.25 exposed the standalone JSON quota command and returned a sign-in error in an isolated unsigned profile. The official Google Antigravity VS Code extension 1.14.0 provided the panel focus command, which opened Antigravity when the packaged Gemini item was clicked in VS Code 1.148.0. The editor backend probe timed out in the VM, so editor chat context remains unverified and context uses the CLI fallback. Fixtures represented signed-in quota responses and terminal context. Live account and plan coverage remains unverified. [Antigravity for VS Code](https://antigravity.google/docs/ide/extensions/vscode/) · [CLI quota response example](https://discuss.ai.google.dev/t/google-ai-ultra-gemini-weekly-quota-stuck-at-0-01-after-dec-1-reset-8h-5m-utc-reset-mismatch-vs-3p-pool/208451)
+
+The packaged VSIX showed all three adjacent items, a 16 px Gemini icon in light, dark, and high-contrast themes, the Gemini hover with the model and reset times, and the percentage values in the screen reader label. The helper passed the input unchanged to a custom formatter, and removing its feed hid Gemini while Claude and Codex remained visible. The VS Code 1.149.0 extension smoke test passed in the VM. Local lint and all 196 unit tests passed.
+
+## Original plan
+
 Add a third Statumo item beside Claude Code and Codex. Use a Gemini glyph and the same context and usage rings, hover sections, warning colors, reset times, and screen reader labels. Target the official Google Antigravity VS Code extension first so the item can follow the Gemini chat in the editor. Confirm terminal support through Antigravity CLI as a fallback. Google moved individual, AI Pro, and AI Ultra users from Gemini CLI and Gemini Code Assist to Antigravity in June 2026. The older products still serve some enterprise and API-key users, who can be considered separately after the first release. [Google’s migration announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) · [Antigravity for VS Code](https://antigravity.google/docs/ide/extensions/vscode/)
 
 ## 1. Verify what Antigravity exposes
