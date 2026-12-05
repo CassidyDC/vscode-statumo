@@ -8,7 +8,7 @@ Before Statumo is published publicly, we checked how other users get their Claud
 
 | | What the user needs | Where readings come from |
 | --- | --- | --- |
-| **Codex** | Codex signed in. No setup. | Session logs and `session_index.jsonl` under `~/.codex/`, which need no Codex program. Live limits and usage resets come from `codex app-server`, which uses the existing sign-in and needs the program the ChatGPT/Codex extension (`openai.chatgpt`) ships, or `codex` on `PATH` ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Without either, the item still shows the logs' limits. |
+| **Codex** | Codex signed in. No setup. | Session logs and `session_index.jsonl` under `~/.codex/`, which need no Codex program. Live limits and usage resets come from `codex app-server`, which uses the existing sign-in and needs the program the Codex extension (`openai.chatgpt`) ships, or `codex` on `PATH` ([src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Without either, the item still shows the logs' limits. |
 | **Claude Code** | Claude Code 2.1.304 or later, signed in. They accept the **Install** prompt for the Usage mod. | 5-hour and weekly limits, and context, come from the mod's files in `~/.claude/statumo/`. The weekly Fable limit comes from Claude Code's usage cache in `~/.claude.json`, which Statumo refreshes with `claude -p /usage`. |
 
 Without the mod, a Claude user still sees the cached 5-hour and weekly limits once Claude Code has fetched usage, but no context.

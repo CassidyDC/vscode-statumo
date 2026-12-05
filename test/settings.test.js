@@ -34,7 +34,7 @@ test('uses the advertised alphabetical status bar order by default', () => {
   /** The setting exposed in VS Code. */
   const orderSetting = manifest.contributes.configuration.properties['statumo.statusBarOrder']
 
-  assert.deepEqual(readSettings().statusBarOrder, ['codex', 'claude', 'gemini'])
+  assert.deepEqual(readSettings().statusBarOrder, ['claude', 'codex', 'gemini'])
   assert.deepEqual(orderSetting.default, readSettings().statusBarOrder)
 
   setConfiguration({ 'statumo.statusBarOrder': 'gemini' })
@@ -45,7 +45,7 @@ test('uses the advertised alphabetical status bar order by default', () => {
 test('respects custom order and appends unlisted items in default order', () => {
   setConfiguration({ 'statumo.statusBarOrder': ['gemini', null, 'gemini', 'unknown'] })
 
-  assert.deepEqual(readSettings().statusBarOrder, ['gemini', 'codex', 'claude'])
+  assert.deepEqual(readSettings().statusBarOrder, ['gemini', 'claude', 'codex'])
 
   setConfiguration({ 'statumo.statusBarOrder': ['claude', 'gemini', 'codex'] })
 

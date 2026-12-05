@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Add **Statumo: Open Settings** to the Command Palette to open the Settings editor filtered to Statumo.
-- Add `statumo.statusBarOrder` to reorder the status bar items. The default left-to-right order is ChatGPT, Claude, and Gemini.
+- Add `statumo.statusBarOrder` to reorder the status bar items. The default left-to-right order is Claude, Codex, and Gemini.
 - Add a compact status bar layout per provider with three concentric rings for context, the 5-hour limit, and the weekly limit. Both layouts let you show the provider icon, its name, or both.
 - Show Gemini’s Antigravity quota in a third status bar item, with the five-hour and weekly limits, reset times, and a refresh command. An optional Antigravity CLI status-line helper adds context for the latest terminal chat in the workspace.
 - Show the number of available Claude usage resets and their soonest expiry in the Claude hover, with a link to Claude's Usage settings.
@@ -28,10 +28,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Use Codex as the provider name throughout Statumo, including the **Codex Usage** hover title.
 - Show the working spinner or waiting arrow after a text-only provider name. Idle chats show just the provider name in the label.
 - Give the compact status bar rings a uniform thickness, with unused portions dimmed and used portions at full opacity.
 - Show reset countdowns next to each limit's percentage by default, updating together each minute and using only nonzero weeks, days, hours, and minutes.
-- Show VS Code's loading spinner in place of the refresh icon in the Claude and ChatGPT hovers while usage is being fetched.
+- Show VS Code's loading spinner in place of the refresh icon in the Claude and Codex hovers while usage is being fetched.
 - Rename the hover's **Last Activity** row to **Chat Activity**, since it shows when the followed chat was last active rather than any activity in the folder.
 - Show **Chat Activity** as the last row in the hover footer.
 - Automatically compact a status bar item at its 5-hour or weekly limit to the provider icon and **Resets** followed by the reset time, in the theme's error foreground color. The label follows the clock setting and adds the date for later resets.

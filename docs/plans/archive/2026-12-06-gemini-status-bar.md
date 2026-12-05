@@ -31,6 +31,6 @@ Add a third Statumo item beside Claude Code and Codex. Use a Gemini glyph and th
 
 ## 4. Verify and ship
 
-- Test fixture readings for context-only and quota-only results, missing windows, exact exhaustion, reset boundaries, and invalid data. Cover two workspaces and two accounts, switching profiles during a read, setup removal, enable and click settings, and a slow Gemini fetch while Claude and ChatGPT continue refreshing. Verify the hover and screen reader labels for partial readings.
+- Test fixture readings for context-only and quota-only results, missing windows, exact exhaustion, reset boundaries, and invalid data. Cover two workspaces and two accounts, switching profiles during a read, setup removal, enable and click settings, and a slow Gemini fetch while Claude and Codex continue refreshing. Verify the hover and screen reader labels for partial readings.
 - Run `npm run lint` and `npm test` locally. In `statumo-test`, run `npm run test:extension` and check the packaged VSIX with all three items visible, the default click action, the supported refresh path, and light, dark, and high-contrast themes. Check the install and removal flow with a pre-existing CLI status-line customization if that integration ships.
 - Update the README with the verified data source, setup and removal steps, privacy details, and tested platform and version coverage. Add an **Unreleased** changelog entry and commit the feature.

@@ -1231,18 +1231,18 @@
           "items": {
             "type": "string",
             "enum": [
-              "codex",
               "claude",
+              "codex",
               "gemini"
             ]
           },
           "uniqueItems": true,
           "default": [
-            "codex",
             "claude",
+            "codex",
             "gemini"
           ],
-          "markdownDescription": "Order the usage items from left to right. Use `codex` for ChatGPT, `claude` for Claude Code, and `gemini` for Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes."
+          "markdownDescription": "Order the usage items from left to right. The default is Claude (`claude`), Codex (`codex`), and Gemini (`gemini`). Omitted items follow the listed ones in default order. Reload the window to apply changes."
         },
         "statumo.warningThreshold": {
           "type": "number",

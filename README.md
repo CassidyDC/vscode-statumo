@@ -130,7 +130,7 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `statumo.statusBarOrder` | `["codex", "claude", "gemini"]` | Left-to-right order of ChatGPT, Claude, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
+| `statumo.statusBarOrder` | `["claude", "codex", "gemini"]` | Left-to-right order of Claude, Codex, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
 | `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a single three-ring icon (`compact`). Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.<provider>.statusBarLabel` | `icon` | Show the provider icon (`icon`), provider name (`text`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |

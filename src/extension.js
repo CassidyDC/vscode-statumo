@@ -55,8 +55,8 @@ function activate(context) {
     onChange: () => void loop.refresh(),
 
     /**
-     * Update the ChatGPT hover when usage starts or finishes loading.
-     * @param {boolean} fetching - Whether ChatGPT usage is loading.
+     * Update the Codex hover when usage starts or finishes loading.
+     * @param {boolean} fetching - Whether Codex usage is loading.
      * @returns {void}
      */
     onFetchingChange: fetching => items.get('codex').setRefreshing(fetching),

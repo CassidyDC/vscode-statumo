@@ -8,10 +8,10 @@ import { resolveFolder } from './files/paths.js'
 import { resolveClaudeProfile } from './providers/claude/profile.js'
 
 /**
- * The default left-to-right order of ChatGPT, Claude, and Gemini.
- * @type {readonly ('codex' | 'claude' | 'gemini')[]}
+ * The default left-to-right order of Claude, Codex, and Gemini.
+ * @type {readonly ('claude' | 'codex' | 'gemini')[]}
  */
-const defaultStatusBarOrder = ['codex', 'claude', 'gemini']
+const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
 
 /**
  * One tool's settings.
@@ -31,7 +31,7 @@ const defaultStatusBarOrder = ['codex', 'claude', 'gemini']
  * @property {boolean} showTimeUntilReset - Whether the tooltip shows a countdown beside each limit's percentage.
  * @property {number} contextIdleHours - How long a session may go unchanged before its context isn't shown, in hours, or 0 to always show it.
  * @property {boolean} highlightWaitingChats - Whether an item whose chat waits on the person takes the waiting color.
- * @property {('codex' | 'claude' | 'gemini')[]} statusBarOrder - The left-to-right order of the usage items.
+ * @property {('claude' | 'codex' | 'gemini')[]} statusBarOrder - The left-to-right order of the usage items.
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
