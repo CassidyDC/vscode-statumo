@@ -1,6 +1,6 @@
 /**
  * Tool list.
- * @file Name the tools Statumo shows, their status bar places, and how each reads its usage.
+ * @file Name the tools Statumo shows and how each reads its usage.
  */
 
 import { createClaudeReader } from './claude/index.js'
@@ -15,27 +15,11 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * @property {import('../view/item-view.js').ToolIcons} [icons] - The tool's status bar logo.
  * @property {boolean} [collapseOnLimit] - Whether a full limit blocks use of the tool's models.
  * @property {string} name - The tool's full name.
- * @property {number} priority - The tool's status bar priority; higher sits further left.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
  */
 
 /**
- * The status bar priority Statumo's items sit at, just left of Copilot's 100.1 and the editor status items.
- *
- * Each tool sits a tiny step above this, off the round numbers other items use, with the tools a
- * step apart, so no other item's priority falls between them and they stay side by side.
- * @type {number}
- */
-const basePriority = 101
-
-/**
- * The gap between neighboring tools' priorities.
- * @type {number}
- */
-const priorityStep = 0.00001
-
-/**
- * Create the tools Statumo shows, left to right, each with its own reader and caches.
+ * Create the tools Statumo shows, each with its own reader and caches.
  * @param {object} [options] - Where outside readings come from.
  * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
  * @param {(home: string, threadId: string, now: Date) => import('./codex/waiting.js').WaitingReading | null} [options.getCodexWaiting] - Gives the wrapper's latest matching thread status.
@@ -54,7 +38,6 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
       label: 'Claude',
       name: 'Claude Code',
       icons: claudeIconIds,
-      priority: basePriority + 2 * priorityStep,
 
       /**
        * Read Claude Code's usage.
@@ -81,7 +64,6 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
       label: 'Codex',
       name: 'Codex',
       icons: codexIconIds,
-      priority: basePriority + priorityStep,
 
       /**
        * Read Codex's usage.
@@ -99,7 +81,6 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
       label: 'Gemini',
       name: 'Gemini',
       icons: geminiIconIds,
-      priority: basePriority,
       collapseOnLimit: false,
 
       /**

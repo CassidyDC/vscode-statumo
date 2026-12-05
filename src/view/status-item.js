@@ -13,6 +13,12 @@ import { buildItemView } from './item-view.js'
  */
 const waitingColorId = 'statumo.waitingForeground'
 
+/** The highest Statumo priority, just left of Copilot and the editor status items. */
+const firstPriority = 101.00002
+
+/** The gap between neighboring priorities, keeping Statumo's items together. */
+const priorityStep = 0.00001
+
 /**
  * Pick an item's foreground: the error foreground for a compact item, a limit's own foreground while one is
  * low, the waiting color while a chat waits on the person and highlighting is on, or none, which VS Code
@@ -53,11 +59,12 @@ function toTooltip(markdown) {
 /**
  * Create a tool's status bar item, hidden until its first render.
  * @param {import('../providers/index.js').Tool} tool - The tool.
+ * @param {number} position - The item's index from the left.
  * @returns {StatusItem} The item.
  */
-function createStatusItem(tool) {
-  /** The VS Code item. */
-  const item = vscode.window.createStatusBarItem(`statumo.${tool.id}`, vscode.StatusBarAlignment.Right, tool.priority)
+function createStatusItem(tool, position) {
+  /** The VS Code item, with higher priority further left. */
+  const item = vscode.window.createStatusBarItem(`statumo.${tool.id}`, vscode.StatusBarAlignment.Right, firstPriority - position * priorityStep)
 
   /**
    * What the item showed at its last render, and whether it's showing.

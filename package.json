@@ -773,6 +773,24 @@
     "configuration": {
       "title": "Statumo",
       "properties": {
+        "statumo.statusBarOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claude",
+              "gemini"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [
+            "codex",
+            "claude",
+            "gemini"
+          ],
+          "markdownDescription": "Order the usage items from left to right. Use `codex` for ChatGPT, `claude` for Claude Code, and `gemini` for Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes."
+        },
         "statumo.warningThreshold": {
           "type": "number",
           "default": 25,

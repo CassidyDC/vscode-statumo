@@ -110,7 +110,8 @@ function activate(context) {
   })
 
   /** Each tool's status bar item. */
-  const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool)]))
+  const { statusBarOrder } = readSettings()
+  const items = new Map(tools.map(tool => [tool.id, createStatusItem(tool, statusBarOrder.indexOf(tool.id))]))
 
   /** The refresh loop. */
   const loop = startRefreshLoop({

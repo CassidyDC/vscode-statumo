@@ -8,6 +8,12 @@ import { resolveFolder } from './files/paths.js'
 import { resolveClaudeProfile } from './providers/claude/profile.js'
 
 /**
+ * The default left-to-right order of ChatGPT, Claude, and Gemini.
+ * @type {readonly ('codex' | 'claude' | 'gemini')[]}
+ */
+const defaultStatusBarOrder = ['codex', 'claude', 'gemini']
+
+/**
  * One tool's settings.
  * @typedef {object} ToolSettings
  * @property {boolean} enabled - Whether the tool's item shows.
@@ -23,6 +29,7 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
  * @property {boolean} showTimeUntilReset - Whether the tooltip shows a countdown beside each limit's percentage.
  * @property {number} contextIdleHours - How long a session may go unchanged before its context isn't shown, in hours, or 0 to always show it.
  * @property {boolean} highlightWaitingChats - Whether an item whose chat waits on the person takes the waiting color.
+ * @property {('codex' | 'claude' | 'gemini')[]} statusBarOrder - The left-to-right order of the usage items.
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
  * @property {string} codexDirectory - The Codex home folder.
@@ -39,6 +46,10 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
 function readSettings() {
   /** Statumo's settings section. */
   const config = vscode.workspace.getConfiguration('statumo')
+
+  /** The configured order and the entries that name supported items. */
+  const configuredOrder = config.get('statusBarOrder')
+  const listedItems = Array.isArray(configuredOrder) ? configuredOrder.filter(id => defaultStatusBarOrder.includes(id)) : []
 
   /**
    * Read one tool's settings.
@@ -64,6 +75,7 @@ function readSettings() {
     showTimeUntilReset: config.get('showTimeUntilReset', true) === true,
     contextIdleHours: Math.max(0, Number(config.get('contextIdleHours', 4)) || 0),
     highlightWaitingChats: config.get('highlightWaitingChats', false) === true,
+    statusBarOrder: [...new Set([...listedItems, ...defaultStatusBarOrder])],
     claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
     codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),

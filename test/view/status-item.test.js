@@ -18,7 +18,7 @@ const now = new Date(2026, 10, 22, 10, 0)
  * The Claude Code tool, with its logo.
  * @type {object}
  */
-const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', priority: 100, icons: { idle: 'statumo-claude', working: 'statumo-claude-working', waiting: 'statumo-claude-waiting' } }
+const tool = { id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working', waiting: 'statumo-claude-waiting' } }
 
 /**
  * Settings with the Claude Code item on.
@@ -47,7 +47,7 @@ beforeEach(() => reset())
 
 test('assigns nothing when the same view is rendered again', () => {
   /** The item under test, and the fake VS Code item behind it. */
-  const item = createStatusItem(tool)
+  const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
 
   item.render(usageFor('idle'), settings, now)
@@ -68,7 +68,7 @@ test('assigns nothing when the same view is rendered again', () => {
 
 test('animates only while it is shown and its session is working', () => {
   /** The item under test. */
-  const item = createStatusItem(tool)
+  const item = createStatusItem(tool, 0)
 
   assert.equal(item.isAnimating(), false)
 
@@ -88,7 +88,7 @@ test('animates only while it is shown and its session is working', () => {
 
 test('replaces the hover refresh link with a spinner and restores it when fetching finishes', () => {
   /** The item under test, and the fake VS Code item behind it. */
-  const item = createStatusItem(tool)
+  const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
 
   item.render(usageFor('idle'), settings, now)
@@ -114,7 +114,7 @@ test('replaces the hover refresh link with a spinner and restores it when fetchi
 
 test('compacts with an error foreground and expands when the limit clears', () => {
   /** The item under test, and the fake VS Code item behind it. */
-  const item = createStatusItem(tool)
+  const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
 
   item.render(usageFor('working', 95), settings, now)
@@ -143,7 +143,7 @@ test('compacts with an error foreground and expands when the limit clears', () =
 
 test('takes the waiting color while a chat waits with the accent on, keeps the colors of a low limit, and restores the foreground once the wait clears', () => {
   /** The item under test, and the fake VS Code item behind it. */
-  const item = createStatusItem(tool)
+  const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
 
   item.render(usageFor('working'), settings, now)

@@ -124,6 +124,7 @@ After Statumo updates, check that the helper's path points to the installed vers
 
 | Setting | Default | Description |
 | --- | --- | --- |
+| `statumo.statusBarOrder` | `["codex", "claude", "gemini"]` | Left-to-right order of ChatGPT, Claude, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
 | `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |

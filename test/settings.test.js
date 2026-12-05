@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
+import manifest from '../package.json' with { type: 'json' }
 import { readSettings } from '../src/settings.js'
 import { reset, setConfiguration, setExtension } from './support/fake-vscode.js'
 
@@ -27,6 +28,28 @@ beforeEach(() => reset())
 afterEach(() => {
   if (inheritedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
   else process.env.CLAUDE_CONFIG_DIR = inheritedConfigDir
+})
+
+test('uses the advertised alphabetical status bar order by default', () => {
+  /** The setting exposed in VS Code. */
+  const orderSetting = manifest.contributes.configuration.properties['statumo.statusBarOrder']
+
+  assert.deepEqual(readSettings().statusBarOrder, ['codex', 'claude', 'gemini'])
+  assert.deepEqual(orderSetting.default, readSettings().statusBarOrder)
+
+  setConfiguration({ 'statumo.statusBarOrder': 'gemini' })
+
+  assert.deepEqual(readSettings().statusBarOrder, orderSetting.default)
+})
+
+test('respects custom order and appends unlisted items in default order', () => {
+  setConfiguration({ 'statumo.statusBarOrder': ['gemini', null, 'gemini', 'unknown'] })
+
+  assert.deepEqual(readSettings().statusBarOrder, ['gemini', 'codex', 'claude'])
+
+  setConfiguration({ 'statumo.statusBarOrder': ['claude', 'gemini', 'codex'] })
+
+  assert.deepEqual(readSettings().statusBarOrder, ['claude', 'gemini', 'codex'])
 })
 
 test('reads a negative idle cut-off as 0, which always shows the context', () => {
