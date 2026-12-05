@@ -198,6 +198,7 @@ function activate(context) {
        */
       dispose: () => clearInterval(pruneTimer),
     },
+    vscode.commands.registerCommand(commandIds.openSettings, () => vscode.commands.executeCommand('workbench.action.openSettings2', { query: `@ext:${context.extension.id}` })),
     vscode.commands.registerCommand(commandIds.refresh, refreshUsage),
     vscode.commands.registerCommand(commandIds.useCodexReset, () => codexResets.useReset()),
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),

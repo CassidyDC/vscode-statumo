@@ -124,6 +124,8 @@ After Statumo updates, check that the helper's path points to the installed vers
 
 ## Settings
 
+Run **Statumo: Open Settings** from the VS Code Command Palette to open the Settings editor filtered to Statumo.
+
 | Setting | Default | Description |
 | --- | --- | --- |
 | `statumo.statusBarOrder` | `["codex", "claude", "gemini"]` | Left-to-right order of ChatGPT, Claude, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |

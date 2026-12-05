@@ -61,6 +61,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "statumo.openSettings",
+        "title": "Open Settings",
+        "category": "Statumo"
+      },
+      {
         "command": "statumo.refresh",
         "title": "Refresh Usage",
         "category": "Statumo"

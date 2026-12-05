@@ -5,9 +5,10 @@
 
 /**
  * The ids of the commands Statumo contributes.
- * @type {{ refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string }}
+ * @type {{ openSettings: string, refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string }}
  */
 const commandIds = {
+  openSettings: 'statumo.openSettings',
   refresh: 'statumo.refresh',
   useCodexReset: 'statumo.useCodexReset',
   fetchClaudeUsage: 'statumo.fetchClaudeUsage',
