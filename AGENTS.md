@@ -15,6 +15,13 @@
 - Keep the current task visible in interactive terminal output whenever a project script can run for more than one second without producing output. Use `createTerminalProgress` for JavaScript commands, update its message as the work changes, and stop it before final output and on every error or cancellation path. For redirected output, print plain stage messages without animation or terminal control sequences. Apply equivalent visible progress to shell commands and child processes during quiet work.
 - Never use computer use on the user's own machine. That includes taking screenshots, clicking or typing in apps, and opening app windows such as VS Code for manual checks or experiments, including `npm run test:extension`, which opens a VS Code window. Do it in a [Tart](https://tart.run) VM instead, such as one cloned with `tart clone ghcr.io/cirruslabs/macos-tahoe-base:latest statumo-test`, started with `tart run statumo-test`, and reached with `ssh admin@$(tart ip statumo-test)`. Don't use VMs that belong to other projects. Plans and builds that include such a step say it runs in the VM. Command-line work that opens no windows, such as `npm run lint` and `npm test`, still runs locally.
 
+## TODO workflow
+
+- When the user asks to do the next TODO, open [docs/tasks/TODO.md](docs/tasks/TODO.md). Resume the current Codex session's item in `In Progress` if it has one. Otherwise, take the first item under `Next`, where entries use `- Task`.
+- Before starting, move the item to `In Progress` as `- [ ] Task (Codex session: <session ID>)`. Record the active, resumable Codex session ID, available as `CODEX_SESSION_ID` when set. If work is interrupted, keep the item and session ID in `In Progress` so the session can be resumed. If the user asks to resume it in a different Codex session, update the entry with that session's ID before continuing.
+- After verifying and committing the work, move the item to `Completed` as `- [x] Task (commit ID)`. Remove the session ID and use the short commit hash as the label for a working VS Code commit link when available. Otherwise, link to the GitHub commit using the repository remote and full commit hash. Use the plain short hash if there is no commit URL.
+- The user manages `Waiting` and moves those entries to `Next` when ready. Keep the ignored TODO file local.
+
 ## JavaScript documentation
 
 - Apply these requirements to every authored `.js` file, including scripts, configuration, tests, and grammar samples.
