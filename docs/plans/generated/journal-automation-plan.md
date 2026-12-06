@@ -55,9 +55,10 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
    - Antigravity calls the hook before every model call, so a new record starts only at the first call after a Stop.
    - It turns the git hooks on (`core.hooksPath`) if they're off, and removes records older than a week.
    - It prints nothing, with one exception: the TODO triggers in step 3.
-3. **TODO triggers** (inside the prompt hook). They fire only when the whole prompt is one of a few tested phrases, such as "next todo", "do the next task" or "resume todo".
-   - "Next": hand back this session's In Progress item if it has one. Otherwise move the first Next item to In Progress and hand back its text.
-   - "Resume": transfer the oldest In Progress item left by another session to this one.
+3. **TODO triggers** (inside the prompt hook). They fire only when the whole prompt is one of a few tested phrases, such as "next todo", "all next todos" or "resume todo".
+   - "Next todo": hand back this session's In Progress item if it has one. Otherwise move the first Next item to In Progress and hand back its text.
+   - "All next todos": do the same for the first item, and add one instruction: after committing it, run `node scripts/todo.js start` for the next item, and repeat until it returns `empty`. Each item gets its own commit and its own journal entry.
+   - "Resume todo": transfer the oldest In Progress item left by another session to this one.
    - Empty list: hand back "Next is empty".
    - The text is returned in each tool's own format for adding context, so the agent never reads TODO.md.
 4. **Git `pre-commit`** (`.githooks/pre-commit` running `journal.js commit`):
@@ -66,7 +67,7 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
    - An agent commit is recognized by its session variable: `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID` or `CODEX_THREAD_ID`, or `ANTIGRAVITY_CONVERSATION_ID`. Setting `TODO_JOURNAL_HUMAN=1` turns this off.
    - It finds the pending record for that session. If none matches, as with a subagent, it uses the newest unlogged record for that provider in this worktree.
    - It writes the entry, closes the session's In Progress item unless it's a question, and stages `docs/journal/` and TODO.md so they land in the same commit.
-   - Each record is logged once. A prompt that makes several commits gets one entry, in its first commit.
+   - Each record is logged once. A direct prompt that makes several commits gets one entry, in its first commit. A commit that closes a Next item always writes that item's entry, so an "all next todos" run gets one entry per item.
    - If an agent commit has no record at all, it is rejected with one line to run: `node scripts/journal.js log --task "<text>" --model "<model>"`.
 5. **Git `post-commit`**: after `git commit <path>`, it adds the journal and TODO.md again so git's staging area matches the commit.
 6. **Stop hook** (all three tools): `journal.js stop`.
@@ -84,6 +85,7 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 
 - An item ending in `?` is a question. It closes when the prompt ends, with the short answer.
 - Any other item closes at its session's first commit. Until then it stays In Progress across prompts, so an agent that pauses to ask something doesn't close it.
+- In an "all next todos" run, a question item has no commit and the prompt hasn't ended. The agent closes it with `node scripts/todo.js answer "<short answer>"`, which writes its entry and returns the next item. This is the one step an agent does by hand.
 
 ### Shared behavior
 
@@ -151,6 +153,7 @@ Everything runs from the command line, with no windows opened.
   - reading the captured hook calls for all three tools
   - TODO parsing with an empty list, several Next items and continuation lines
   - claiming, resuming in the same session, transferring from another session, and the question rule
+  - an "all next todos" run across several items, including a question item closed with `answer`
   - two sessions claiming at once getting different items
   - a malformed file, an invalid session ID and a concurrent edit each leaving the file intact
   - identical output from `start` and the prompt hook with zero and with thousands of journal entries
