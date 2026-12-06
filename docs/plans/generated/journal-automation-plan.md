@@ -8,29 +8,33 @@ Completed work moves to one journal file per day. TODO.md keeps only open work, 
 
 This plan replaces the earlier TODO script plan and the Completed rules in [AGENTS.md](../../../AGENTS.md).
 
+**Status**: built on Dec 6, 2026. Claude Code and Antigravity were checked with a live prompt each. Codex is still to be checked, once its project hooks are approved.
+
 ## Confirmed on Dec 6, 2026
 
 - **Claude Code**
   - Shell commands get `CLAUDECODE` and `CLAUDE_CODE_SESSION_ID`.
   - The transcript is `~/.claude/projects/<slug>/<session>.jsonl`, and each assistant line has `message.model`.
   - The model can change during a session, so it is read when the entry is written.
-  - Hooks are loaded when a session starts. Hooks added during a session don't run in it.
+  - Hook calls carry `session_id`, `transcript_path`, `prompt` and, on Stop, `last_assistant_message`. They carry no model. A live `claude -p` run confirmed this.
+  - Claude Code picks up hook changes while it runs, but only in folders that had a settings file when the session started. A session that began before `.claude/settings.json` existed needs `/hooks` opened once, or a restart.
 - **Codex 0.174**
   - Shell commands get `CODEX_SESSION_ID` and `CODEX_THREAD_ID`.
   - This project is trusted, and Codex's documentation says trusted projects load `.codex/hooks.json`. Its hooks use the same `UserPromptSubmit` and `Stop` shape as Claude's.
   - A hook with no timeout can run for 600 seconds.
-  - The session log has the model in `thread_settings_applied` and the final reply in `task_complete.last_agent_message`.
+  - Its documentation says hook calls carry `session_id`, `prompt` and `model`, and `last_assistant_message` on Stop.
+  - New or changed project hooks are skipped until the user reviews them under `/hooks`.
 - **Antigravity (`agy` 1.5.25)**
   - Its built-in documentation describes workspace hooks in `.agents/hooks.json`. `PreInvocation` runs before each model call and can inject a message. `Stop` reports a `terminationReason`, which includes `USER_CANCELED`.
   - Every hook call is handed `conversationId`, `modelName`, `lastUserInput`, `transcriptPath` and `cwd`. The documentation's example has `modelName` set to `auto`.
-  - The binary contains the text `ANTIGRAVITY_CONVERSATION_ID`. It doesn't contain `ANTIGRAVITY_AGENT`.
+  - Hook calls carry no final reply. The transcript's last `PLANNER_RESPONSE` row has it, along with the model that answered.
+  - Its shell commands see `ANTIGRAVITY_CONVERSATION_ID`.
+  - Live `agy -p` runs confirmed all of this, and that the workspace hooks load.
 - **Gemini CLI** isn't installed, so it isn't supported.
 - **Packaging**: the `.vsix` only includes the paths listed under `files` in `package.json`, so the new folders stay out of it.
-- **`npm test`** prints 327 lines, about 4,700 tokens, on every run.
-- **Not yet confirmed**:
-  - Which fields the Claude and Codex hook calls carry beyond the prompt, such as the model and the final reply.
-  - Whether Antigravity's shell commands see `ANTIGRAVITY_CONVERSATION_ID`.
-  - The live check at the end settles both.
+- **`npm test`** printed 327 lines, about 4,700 tokens, on every run before this work.
+- **Git** sends what its hooks print to standard error.
+- **Still open**: a live Codex run, to confirm its hook calls match its documentation.
 
 ## Formats
 
@@ -59,7 +63,7 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 
 1. **Prompt hook** (`UserPromptSubmit` for Claude and Codex, `PreInvocation` for Antigravity): `journal.js prompt --provider <name>`.
    - It saves a pending record (session, prompt, time, model if given, transcript path) in the state folder.
-   - It takes the prompt, model and final reply from the hook call wherever they're present, and reads a session log only for what's missing. So far that is Claude's model, read from the last few kilobytes of its transcript.
+   - It takes the prompt, model and final reply from the hook call wherever they're present, and reads the end of a session's transcript only for what's missing: Claude's model, and Antigravity's final reply and the model behind `auto`.
    - A record still pending from an earlier prompt means that prompt was interrupted. It is dropped.
    - Antigravity calls the hook before every model call, so a new record starts only at the first call after a Stop.
    - It notes when each provider's hooks last ran, turns the git hooks on (`core.hooksPath`) if they're off, and removes records older than a week.
@@ -83,10 +87,12 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
    - Each record is logged once. A direct prompt that makes several commits gets one entry, in its first commit. A commit that closes a Next item always writes that item's entry.
    - It is safe to run again. If a commit fails after this step ran, the retry adds no second entry.
    - If an agent commit has no record at all, it is rejected with one line to run: `node scripts/journal.js log --task "<text>" --model "<model>"`. If that provider's hooks have never run in this repository, the message says so and asks the agent to tell the user.
+   - A record made with `log` covers one commit. The next commit asks for another, so a session without hooks can't go unlogged.
 4. **Git `post-commit`** (`journal.js committed`):
    - It marks the record as logged.
    - After `git commit <path>`, it adds the journal and TODO.md again so git's staging area matches the commit.
    - In an "All next todos" run, it moves the next item to In Progress and prints it, or prints "Next is empty". This is the only thing the git hooks print on success.
+   - It is the step that marks a record as logged, so a commit that fails after the pre-commit step is retried cleanly.
 5. **Stop hook** (all three tools): `journal.js stop`.
    - If the prompt is still unlogged for any reason (no commit, `--no-verify`, a skipped git hook), it saves the entry in the state folder. The next commit writes it into the journal.
    - It adds the short answer when the prompt made no commit.
@@ -115,7 +121,7 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 
 ### Shared behavior
 
-- **Reused code**: file writes use `writeJsonAtomically` and the read helpers in [files.js](../../../src/files/files.js) and [tail-scan.js](../../../src/files/tail-scan.js). If a Codex session log is needed, `createLogIndex` in [logs.js](../../../src/providers/codex/logs.js) finds it.
+- **Reused code**: the state file is written with `writeJsonAtomically`, and transcripts are read with `readLines`, both from [files.js](../../../src/files/files.js).
 - **One writer**: only the pre-commit step writes journal files, so the journal changes only inside commits.
 - **Safe writes**: each write takes a lock, checks that the file hasn't changed since it was read, and replaces it from a temporary file in the same folder. On a conflict the file is left alone and a short retry message is returned. Temporary files are removed on success and on errors.
 - **TODO.md edits**: task text is treated as data, including punctuation, inline code and continuation lines. Every unrelated line, blank line and line ending is preserved.
@@ -165,15 +171,16 @@ Replace the TODO workflow section in AGENTS.md with two lines:
 ## Files
 
 - New:
-  - `scripts/journal.js`
-  - `scripts/todo.js`, sharing the TODO parser with `journal.js` through a small module under `scripts/`
-  - `test/scripts/journal.test.js` and `test/scripts/todo.test.js`
-  - `test/files/journal/`: hook calls and shortened session logs
+  - `scripts/journal.js` and `scripts/todo.js`, the two commands
+  - `scripts/journal/`: the modules behind them, for text, entries, the TODO file, state, providers and the workflow
+  - `test/scripts/journal.test.js`, `journal-commit.test.js`, `journal-prompts.test.js`, `journal-triggers.test.js`, `journal-safety.test.js` and `todo.test.js`. The tests that run git are split across files so they run side by side.
+  - `test/support/journal-repo.js`: throwaway repositories for those tests
+  - `test/scripts/fixtures/journal/`: hook calls and shortened transcripts
   - `.githooks/pre-commit` and `.githooks/post-commit`
   - `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json`
   - `.gitattributes` and `.ignore`
   - `docs/journal/2026-12-06.md`
-- Changed: `docs/tasks/TODO.md`, `AGENTS.md` and `package.json`
+- Changed: `docs/tasks/TODO.md`, `AGENTS.md`, `README.md`, `package.json` and `.github/workflows/ci.yml`, which runs `test:verbose` so CI logs keep every test name
 - All `.js` files follow the repository's JSDoc and spacing rules.
 
 ## Verification
@@ -211,17 +218,18 @@ Everything runs from the command line, with no windows opened.
   - An agent commit with no record is rejected with the fallback command, and `TODO_JOURNAL_HUMAN=1` bypasses that.
   - Two branches adding entries to the same day merge without conflicts.
 - `npm run lint` and `npm test`.
-- **Live check**, once, at the end:
-  - Write the hook-reading code from each tool's hooks documentation, reading optional fields only when present.
-  - Send one throwaway prompt per tool from the command line (`claude -p`, `codex exec`, `agy -p`) with `JOURNAL_CAPTURE` set. Each prompt asks the tool to run `node scripts/journal.js env`. This uses a small amount of each account's quota.
-  - Save what was captured as test fixtures, fix any field or variable name it disproves, and remove the test entries.
-  - If a tool can't be driven from the command line, ask the user to send one prompt in it.
-  - A session that started before the hooks existed has no prompt record, so its commit goes through the fallback command. That checks the fallback.
+- **Live check**, in a throwaway copy of the repository with `JOURNAL_CAPTURE` set:
+  - **Claude Code** (`claude -p`): both hooks ran, the entry got its short answer and its model from the transcript, and a later commit wrote it into the journal. The captured calls are the Claude fixtures.
+  - **Antigravity** (`agy -p`): both hooks ran, its command saw `ANTIGRAVITY_CONVERSATION_ID`, and the entry got its model and its short answer. The captured calls are the Antigravity fixtures.
+  - **Codex**: not run, because its project hooks need the user's review first. Its fixtures follow its documentation. After approving the hooks, send it one prompt and run `node scripts/journal.js doctor`.
+  - **Fallback**: the commit that added this work came from a session with no prompt record. It was rejected, then went through after the printed `log` command.
 
 ## Known trade-offs
 
 - An entry for a prompt with no commit appears in the journal at the next commit. Until then it waits in the state folder, which isn't shared or backed up.
 - TODO.md shows as modified between the moment an item is claimed and the commit that closes it.
 - "All next todos" runs every item in one conversation, so later items carry the earlier items' context. For a long list, "Next todo" in a fresh session per item uses fewer tokens.
+- In an "All next todos" run, each commit closes the item in progress. A second commit for the same item closes the next one early.
+- An agent whose hooks don't run has to run the `log` command before each commit.
 - The first line of every prompt is committed. If the repository is public, those lines are public too.
 - VS Code's search skips `docs/journal/` because of `.ignore`, unless the folder is included explicitly.

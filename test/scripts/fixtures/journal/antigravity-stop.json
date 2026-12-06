@@ -1,0 +1,16 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/ec33ebf9-antigravity",
+  "continuationActive": false,
+  "conversationId": "ec33ebf9-antigravity",
+  "cwd": "/repo",
+  "error": "",
+  "executionNum": 0,
+  "fullyIdle": true,
+  "hookEventName": "Stop",
+  "lastUserInput": "Fix the failing unit test",
+  "modelName": "gemini-4-hydrogen-high",
+  "rootConversationId": "ec33ebf9-antigravity",
+  "terminationReason": "NO_TOOL_CALL",
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/ec33ebf9-antigravity/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": ["/repo"]
+}

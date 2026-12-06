@@ -1,0 +1,9 @@
+{
+  "session_id": "0b6f5c1e-claude",
+  "transcript_path": "/home/user/.claude/projects/-repo/0b6f5c1e-claude.jsonl",
+  "cwd": "/repo",
+  "prompt_id": "4a1f1191-prompt",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Rename the status bar item"
+}

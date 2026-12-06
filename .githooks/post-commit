@@ -1,0 +1,5 @@
+#!/bin/sh
+# Journal step: confirm the commit's journal entry, and name the next item in an "All next todos" run.
+command -v node >/dev/null 2>&1 || exit 0
+node "$(dirname "$0")/../scripts/journal.js" committed
+exit 0

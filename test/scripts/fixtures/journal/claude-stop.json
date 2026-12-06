@@ -1,0 +1,13 @@
+{
+  "session_id": "0b6f5c1e-claude",
+  "transcript_path": "/home/user/.claude/projects/-repo/0b6f5c1e-claude.jsonl",
+  "cwd": "/repo",
+  "prompt_id": "4a1f1191-prompt",
+  "permission_mode": "default",
+  "effort": { "level": "medium" },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "The status bar item is renamed. Lint and tests pass.",
+  "background_tasks": [],
+  "session_crons": []
+}

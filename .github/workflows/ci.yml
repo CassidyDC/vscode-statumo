@@ -16,7 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      - run: npm run test:verbose
       - name: Run the extension host smoke test
         run: xvfb-run -a npm run test:extension
       - run: npm run package -- --out statumo.vsix

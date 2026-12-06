@@ -18,13 +18,8 @@
 
 ## TODO workflow
 
-- When the user asks to do the next TODO, open [docs/tasks/TODO.md](docs/tasks/TODO.md). Resume the current Codex session's item in `In Progress` if it has one. Otherwise, take the first item under `Next`, where entries use `- Task`.
-- Before starting, move the item to `In Progress` as `- [ ] Task (Codex session: <session ID>)`. Record the active, resumable Codex session ID, available as `CODEX_SESSION_ID` when set. If work is interrupted, keep the item and session ID in `In Progress` so the session can be resumed. If the user asks to resume it in a different Codex session, update the entry with that session's ID before continuing.
-- For a TODO that only asks a question, answer it in chat and move the item to `Completed` as `- [x] [<timestamp>] Question (Codex session: <session ID>) — <short answer>`. Keep the answer as brief as possible. Use `Yes` or `No` when it fully answers the question. Commit the `TODO.md` update by itself.
-- For a TODO that requires a commit, verify the work, move the item to `Completed` as `- [x] [<timestamp>] Task` without the session ID, and include that `TODO.md` change in the task's commit. Don't add commit IDs or links; find a task's commit with Git blame on its line or `git log -G '\[x\] \[.*\] <task text>' -- docs/tasks/TODO.md`.
-- Group `Completed` entries under a `### Sunday, Dec 6, 2026` heading for each day with completed items, using the full weekday name, a three-letter month name and the full year. Keep days and the entries within each day newest first: add a new entry at the top of today's heading, creating that heading at the top of `Completed` if it doesn't exist yet.
-- Add the completion time in the user's time zone to each `Completed` entry, and use the same time zone to pick its day heading. Put it in square brackets immediately after the checkbox, followed by a single space and the task or question text, with no dash. Make the time bold inside the brackets and give only the time on a 24-hour clock with seconds and a leading zero on single-digit hours, as in `- [x] [**06:15:42**] Task` or `[**18:15:42**]`.
-- The user manages `Waiting` and moves those entries to `Next` when ready. `TODO.md` is tracked; commit its changes along with the work they record.
+- Hooks keep [docs/tasks/TODO.md](docs/tasks/TODO.md) and `docs/journal/` up to date. Don't read, edit or investigate them unless asked.
+- To take the next TODO when no task was handed over, run `node scripts/todo.js start`.
 
 ## JavaScript documentation
 

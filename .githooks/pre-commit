@@ -1,0 +1,7 @@
+#!/bin/sh
+# Journal step: write the commit's journal entry and stage it.
+# Any failure lets the commit through. Only exit code 3, an agent commit with no prompt record, stops it.
+command -v node >/dev/null 2>&1 || exit 0
+node "$(dirname "$0")/../scripts/journal.js" commit
+[ $? -eq 3 ] && exit 1
+exit 0

@@ -1,0 +1,18 @@
+{
+  "journal": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ../scripts/journal.js prompt --provider antigravity",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ../scripts/journal.js stop --provider antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}
