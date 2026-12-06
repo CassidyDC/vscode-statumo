@@ -115,8 +115,8 @@ test('lays out each tooltip section as one table of label and note, heading-size
 
   assert.equal(sections.length, 5)
   assert.equal(sections[0], `<table width="100%"><tr><td><h2><span class="codicon codicon-statumo-codex"></span>\u00a0Codex Usage</h2></td><td align="right"><h2><small><span style="color:var(--vscode-descriptionForeground);">Statumo</span></small></h2></td></tr></table>`)
-  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
-  assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<\/span><\/td><\/tr><tr><td><h2>16% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4h 30m<\/span><\/td><\/tr><tr><td colspan="2"><h6>/)
+  assert.match(sections[1], /^<table width="100%"><tr><td colspan="2" height="8" width="325"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-context-symbol"><\/span>\u00a0Context<\/b><\/td><td align="right">.*48\.3k \/ 400k tokens.*<\/td><\/tr><tr><td colspan="2"><h2>12% .*used.*<\/h2><h6>(<small>){4}<span.*<\/h6><\/td><\/tr><\/table>/)
+  assert.match(sections[2], /^<table width="100%"><tr><td colspan="2" height="8" width="325"><\/td><\/tr><tr><td><b><span class="codicon codicon-statumo-five-hour-symbol"><\/span>\u00a05-hour limit<\/b><\/td><td align="right">.*Resets at 2:30 PM<\/span><\/td><\/tr><tr><td><h2>16% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4h 30m<\/span><\/td><\/tr><tr><td colspan="2"><h6>/)
   assert.match(sections[3], /<b><span class="codicon codicon-statumo-weekly-symbol"><\/span>\u00a0Weekly limit<\/b>.*Resets Nov 27 at 9:00 AM<\/span><\/td><\/tr><tr><td><h2>39% .*used.*<\/h2><\/td><td align="right"><span style="color:var\(--vscode-descriptionForeground\);">4d 23h<\/span><\/td><\/tr>/)
   assert.match(sections[4], /^<table><tr><td colspan="3" height="8"><\/td><\/tr><tr><td><span[^>]*>Chat<.*Folder<.*Plan<.*Chat Activity<.*<\/table>$/)
   assert.doesNotMatch(sections[4], /Provided by Statumo/)
@@ -199,10 +199,14 @@ test('escapes HTML in session titles', () => {
   /** Usage whose title is an HTML tag. */
   const usage = makeUsage()
   usage.session.title = '<img src=x onerror=alert(1)>'
-  assert.doesNotMatch(buildTooltip('Codex', usage, thresholds, now), /(?<!\\)<img/)
+
+  /** The rendered chat title. */
+  const title = footerDetail(buildTooltip('Codex', usage, thresholds, now), 'Chat')
+
+  assert.equal(title, '&lt;img src=x onerror=alert(1)&gt;')
 })
 
-test('draws progress bars from theme colors, coloring low windows', () => {
+test('sizes the fill and track to the row width and uses theme colors for low windows', () => {
   /** Usage whose 5-hour window is nearly used up. */
   const usage = makeUsage({
     limits: {
@@ -214,8 +218,8 @@ test('draws progress bars from theme colors, coloring low windows', () => {
   /** The usage's tooltip. */
   const tooltip = buildTooltip('Codex', usage, thresholds, now)
 
-  assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;">\u00a0{247}<\/span>\u00a0{13}<\/span>/)
-  assert.match(tooltip, /<span style="background-color:var\(--vscode-button-background\);border-radius:2px;">\u00a0{101}<\/span>\u00a0{159}<\/span>/)
+  assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;"><img [^>]*width="95%"[^>]*><\/span><img [^>]*width="5%"[^>]*><\/span>/)
+  assert.match(tooltip, /<span style="background-color:var\(--vscode-button-background\);border-radius:2px;"><img [^>]*width="39%"[^>]*><\/span><img [^>]*width="61%"[^>]*><\/span>/)
 })
 
 test('draws an empty bar as the track alone and a full bar as the fill alone', () => {
@@ -230,8 +234,8 @@ test('draws an empty bar as the track alone and a full bar as the fill alone', (
   /** The usage's tooltip. */
   const tooltip = buildTooltip('Codex', usage, thresholds, now)
 
-  assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;">\u00a0{260}<\/span>/)
-  assert.match(tooltip, /border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;">\u00a0{260}<\/span><\/span>/)
+  assert.match(tooltip, /<span style="background-color:var\(--vscode-editorHoverWidget-border\);border-radius:2px;"><img [^>]*width="100%"[^>]*><\/span>/)
+  assert.match(tooltip, /border-radius:2px;"><span style="background-color:var\(--vscode-editorError-foreground\);border-radius:2px;"><img [^>]*width="100%"[^>]*><\/span><\/span>/)
 })
 
 test('shows active Claude reset credits and links to Claude Usage', () => {

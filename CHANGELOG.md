@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Stretch usage progress bars across the full hover width when longer text widens the hover.
 - Keep Claude's 5-hour limit at 100% until the reset time in its limit message when the usage reading has an expired or missing reset time.
 - Require Claude Code 2.1.326 or later for the Usage mod, in place of 2.1.304: earlier versions give the mod no `$.session.info()`, so it reported nothing. Statumo now reads the Claude Code version before offering or running an install or update, and names the version it needs instead of installing on an older one.
 - Fetch Claude usage resets when the window first gets focus, even with a fresh usage cache.

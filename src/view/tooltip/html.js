@@ -4,10 +4,13 @@
  */
 
 /**
- * How many no-break spaces wide a tooltip progress bar is, about 325px at the bar's text size.
+ * Minimum width in pixels for a tooltip section with a progress bar.
  * @type {number}
  */
-const barSpaces = 260
+const barWidth = 325
+
+/** Transparent 1×1 GIF for sizing the colored spans with HTML image width attributes. */
+const barSpacer = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
 /**
  * How many times a tooltip progress bar's text is made smaller, from the sixth-level heading's
@@ -89,12 +92,10 @@ function dim(text) {
 }
 
 /**
- * Draw a progress bar as HTML the hover sanitizer keeps: a span of no-break spaces with a
- * rounded background in the track's color, holding a shorter one in the fill's color, in text
- * made smaller enough times that the backgrounds are a thin line.
+ * Draw the track and fill as rounded backgrounds on inline spans. The hover sanitizer keeps
+ * image width attributes, so transparent images size the spans relative to the containing row.
  *
- * Each background is one box, so it has none of the seams that a run of block characters shows
- * where cells meet at fractions of a pixel. The bar sits in a sixth-level heading, whose lines are
+ * Nested small text keeps the backgrounds thin. The bar sits in a sixth-level heading, whose lines are
  * only a little taller than its text, where other lines are 19px, and whose top margin merges with
  * the bottom margin of the amount's heading above it, so the bar sits close under the amount.
  * @param {number} percent - How full the bar is, from 0 to 100.
@@ -102,20 +103,29 @@ function dim(text) {
  * @returns {string} The bar's HTML.
  */
 function progressBar(percent, level = null) {
-  /** How many spaces the fill spans. */
-  const filled = Math.round((Math.max(0, Math.min(100, percent)) / 100) * barSpaces)
+  /** The fill's percentage of the row's width. */
+  const filled = Math.max(0, Math.min(100, percent))
 
   /**
-   * Draw a run of spaces on a rounded background.
+   * Draw a rounded background behind its contents.
    * @param {string} color - The background's color.
-   * @param {string} content - The run's spaces and any run inside it.
-   * @returns {string} The run's HTML.
+   * @param {string} content - The span's contents.
+   * @returns {string} The span's HTML.
    */
   const run = (color, content) => `<span style="background-color:${color};border-radius:${barRadius}px;">${content}</span>`
 
-  /** The fill's run, or nothing when it spans no spaces. */
-  const fill = filled ? run(barFills[level ?? 'normal'], '\u00a0'.repeat(filled)) : ''
-  return `<h6>${'<small>'.repeat(barShrinks)}${run(barTrack, fill + '\u00a0'.repeat(barSpaces - filled))}${'</small>'.repeat(barShrinks)}</h6>`
+  /**
+   * Size a segment without adding visible content.
+   * @param {number} width - The segment's percentage of the row's width.
+   * @returns {string} The spacer's HTML.
+   */
+  const spacer = width => `<img src="${barSpacer}" width="${width}%" height="1" alt="">`
+
+  /** The filled and unfilled portions of the track. */
+  const fill = filled ? run(barFills[level ?? 'normal'], spacer(filled)) : ''
+  const rest = filled < 100 ? spacer(100 - filled) : ''
+
+  return `<h6>${'<small>'.repeat(barShrinks)}${run(barTrack, fill + rest)}${'</small>'.repeat(barShrinks)}</h6>`
 }
 
 /**
@@ -134,10 +144,11 @@ function amount(percent, word) {
  * table and spaces it from the rule above.
  * @param {number} columns - How many columns the row spans.
  * @param {number} [height] - How many pixels tall the row is.
+ * @param {number | null} [width] - The cell's preferred width in pixels, if specified.
  * @returns {string} The row's HTML.
  */
-function gapRow(columns, height = headingGap) {
-  return `<tr><td colspan="${columns}" height="${height}"></td></tr>`
+function gapRow(columns, height = headingGap, width = null) {
+  return `<tr><td colspan="${columns}" height="${height}"${width ? ` width="${width}"` : ''}></td></tr>`
 }
 
 /**
@@ -238,7 +249,7 @@ function sectionTable(label, note, content, contentGap, detail = null, bar = nul
   const body = detail ? `<tr><td>${content}</td><td align="right">${detail}</td></tr>` : `<tr><td colspan="${columns}">${content}${bar ?? ''}</td></tr>`
   const barRow = detail && bar ? `<tr><td colspan="${columns}">${bar}</td></tr>` : ''
 
-  return `<table width="100%">${gapRow(columns)}${heading}${spacer}${body}${barRow}</table>`
+  return `<table width="100%">${gapRow(columns, headingGap, bar ? barWidth : null)}${heading}${spacer}${body}${barRow}</table>`
 }
 
 /**
