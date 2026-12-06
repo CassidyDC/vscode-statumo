@@ -10,7 +10,7 @@ import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../..
 import { formatAge, formatDay, formatReset, formatResetCountdown, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
-import { amount, commandLink, countAmount, countSection, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
+import { amount, commandLink, countAmount, countSection, dim, footerEndGap, footerRow, gapRow, progressBar, sectionLabel, statusSection, tooltipSection } from './html.js'
 
 /**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
@@ -68,7 +68,7 @@ function limitSection(key, limit, settings, now, sharedLimitReached = false) {
   if (key === 'sevenDayFable' && limit.percentUsed >= 100) {
     /** Model availability while Fable is at its limit. */
     const availability = sharedLimitReached ? 'A shared limit also blocks other Claude models.' : 'Other Claude models are still available.'
-    return `${section}\n<p>Fable’s weekly limit reached. ${availability}</p>`
+    return `${section}\n<p>${dim(`Fable’s weekly limit reached. ${availability}`)}</p>`
   }
 
   return section
