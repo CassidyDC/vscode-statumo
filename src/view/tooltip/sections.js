@@ -68,7 +68,7 @@ function limitSection(key, limit, settings, now, sharedLimitReached = false) {
   if (key === 'sevenDayFable' && limit.percentUsed >= 100) {
     /** Model availability while Fable is at its limit. */
     const availability = sharedLimitReached ? 'A shared limit also blocks other Claude models.' : 'Other Claude models are still available.'
-    return `${section}\n<p>${dim(`Fable’s weekly limit reached. ${availability}`)}</p>`
+    return `${section}\n<p><em>${dim(`Fable’s weekly limit reached. ${availability}`)}</em></p>`
   }
 
   return section

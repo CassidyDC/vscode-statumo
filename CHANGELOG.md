@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Use the warning background when Claude's weekly Fable limit is low or full, with shared limits taking priority. A dimmed note in the hover says when Fable reaches its limit and whether the other models are still available.
+- Use the warning background when Claude's weekly Fable limit is low or full, with shared limits taking priority. A dimmed, italic note in the hover says when Fable reaches its limit and whether the other models are still available.
 - Use Codex as the provider name throughout Statumo, including the **Codex Usage** hover title.
 - Show the working spinner or waiting arrow after a text-only provider name. Idle chats show just the provider name in the label.
 - Give the compact status bar rings a uniform thickness, with unused portions dimmed and used portions at full opacity.

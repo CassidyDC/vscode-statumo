@@ -140,7 +140,7 @@ test('shows the compact Fable ring only when reported, including at zero and ful
   assert.equal(fake.color.id, 'statusBarItem.warningForeground')
   assert.match(fake.accessibilityInformation.label, /weekly Fable limit 100% used$/)
   assert.match(fake.tooltip.value, /Weekly Fable limit.*Resets today at 12:30 PM/)
-  assert.match(fake.tooltip.value, /<span style="color:var\(--vscode-descriptionForeground\);">Fable’s weekly limit reached\. Other Claude models are still available\.<\/span>/)
+  assert.match(fake.tooltip.value, /<em><span style="color:var\(--vscode-descriptionForeground\);">Fable’s weekly limit reached\. Other Claude models are still available\.<\/span><\/em>/)
 
   usage.limits.fiveHour.percentUsed = 95
   item.render(usage, compactSettings, now)
@@ -150,7 +150,7 @@ test('shows the compact Fable ring only when reported, including at zero and ful
   item.render(usage, compactSettings, now)
   assert.equal(fake.text, '$(statumo-claude) Resets 2:30 PM')
   assert.equal(fake.color.id, 'errorForeground')
-  assert.match(fake.tooltip.value, /<span style="color:var\(--vscode-descriptionForeground\);">Fable’s weekly limit reached\. A shared limit also blocks other Claude models\.<\/span>/)
+  assert.match(fake.tooltip.value, /<em><span style="color:var\(--vscode-descriptionForeground\);">Fable’s weekly limit reached\. A shared limit also blocks other Claude models\.<\/span><\/em>/)
 
   usage.limits.fiveHour.percentUsed = 30
   item.render(usage, compactSettings, usage.limits.sevenDayFable.resetsAt)
