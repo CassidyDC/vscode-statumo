@@ -61,7 +61,7 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   }, thresholds, now)
 
   assert.equal(view.text, 'Claude $(statumo-cx-0) $(statumo-5h-10) 10% $(statumo-7d-20) 20% $(statumo-fb-90) 92%')
-  assert.equal(view.level, 'error')
+  assert.equal(view.level, 'warning')
   assert.equal(view.label, 'Claude Code no context yet, 5-hour limit 10% used, weekly limit 20% used, weekly Fable limit 92% used')
 })
 

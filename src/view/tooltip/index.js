@@ -4,6 +4,7 @@
  */
 
 import { resolveActivity } from '../../usage/activity.js'
+import { collapseTarget } from '../../usage/collapse.js'
 import { geminiIconIds } from '../rings.js'
 import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
@@ -50,7 +51,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefre
     contextSection(usage.session, now, settings),
     limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),
-    usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now),
+    usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now, Boolean(collapseTarget(usage.limits, now))),
     usage.resets && resetSection(usage.resets, now),
     footerSection(usage, now, activity),
   ].filter(Boolean).join('\n\n---\n\n')

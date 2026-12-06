@@ -133,11 +133,29 @@ test('shows the compact Fable ring only when reported, including at zero and ful
   item.render(usage, compactSettings, now)
   assert.equal(fake.text, `${label}\u2002$(statumo-compact-fb-0)`)
 
-  usage.limits.sevenDayFable = { percentUsed: 100, resetsAt: new Date(2026, 10, 22, 14, 30) }
+  usage.limits.sevenDayFable = { percentUsed: 100, resetsAt: new Date(2026, 10, 22, 12, 30) }
   item.render(usage, compactSettings, now)
   assert.equal(fake.text, `${label}\u2002$(statumo-compact-fb-100)`)
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.warningBackground')
+  assert.equal(fake.color.id, 'statusBarItem.warningForeground')
   assert.match(fake.accessibilityInformation.label, /weekly Fable limit 100% used$/)
-  assert.match(fake.tooltip.value, /Weekly Fable Limit/i)
+  assert.match(fake.tooltip.value, /Weekly Fable limit.*Resets today at 12:30 PM/)
+  assert.match(fake.tooltip.value, /Fable’s weekly limit reached\. Other Claude models are still available\./)
+
+  usage.limits.fiveHour.percentUsed = 95
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.backgroundColor.id, 'statusBarItem.errorBackground')
+
+  usage.limits.fiveHour.percentUsed = 100
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, '$(statumo-claude) Resets 2:30 PM')
+  assert.equal(fake.color.id, 'errorForeground')
+  assert.match(fake.tooltip.value, /Fable’s weekly limit reached\. A shared limit also blocks other Claude models\./)
+
+  usage.limits.fiveHour.percentUsed = 30
+  item.render(usage, compactSettings, usage.limits.sevenDayFable.resetsAt)
+  assert.equal(fake.backgroundColor, undefined)
+  assert.doesNotMatch(fake.tooltip.value, /Fable’s weekly limit reached/)
 
   usage.limits.sevenDayFable = null
   item.render(usage, compactSettings, now)

@@ -53,19 +53,20 @@ function getWindowLevel(limit, { warningThreshold, errorThreshold }, now) {
 }
 
 /**
- * Decide a tool's warning level from the lowest of its windows.
+ * Decide a tool's warning level from its shared windows. A low or full Fable window can warn
+ * because it affects one model.
  * @param {import('./model.js').Limits} limits - The tool's windows.
  * @param {object} thresholds - Percent-left thresholds.
  * @param {number} thresholds.warningThreshold - At or below this, warn.
  * @param {number} thresholds.errorThreshold - At or below this, show an error.
  * @param {Date} now - The current time.
- * @returns {'error' | 'warning' | null} The most urgent window's level, or null when none is low.
+ * @returns {'error' | 'warning' | null} The status bar level, or null when no window is low.
  */
 function getToolLevel(limits, thresholds, now) {
-  /** Each window's level. */
-  const levels = [limits.fiveHour, limits.sevenDay, limits.sevenDayFable].map(limit => getWindowLevel(limit ?? null, thresholds, now))
-  if (levels.includes('error')) return 'error'
-  if (levels.includes('warning')) return 'warning'
+  /** The levels of the windows shared by all models. */
+  const sharedLevels = [limits.fiveHour, limits.sevenDay].map(limit => getWindowLevel(limit ?? null, thresholds, now))
+  if (sharedLevels.includes('error')) return 'error'
+  if (sharedLevels.includes('warning') || getWindowLevel(limits.sevenDayFable ?? null, thresholds, now)) return 'warning'
   return null
 }
 

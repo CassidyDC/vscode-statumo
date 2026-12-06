@@ -1403,7 +1403,7 @@
           "default": 10,
           "minimum": 0,
           "maximum": 100,
-          "markdownDescription": "Show an item with the error background when any rate-limit window has this percent or less left."
+          "markdownDescription": "Show an item with the error background when a shared 5-hour or weekly rate-limit window has this percent or less left. The weekly Fable limit uses the warning background."
         },
         "statumo.timeFormat": {
           "type": "string",

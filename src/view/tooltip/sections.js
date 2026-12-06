@@ -42,9 +42,10 @@ function contextSection(session, now = new Date(), settings = {}) {
  * @param {import('../../usage/model.js').LimitReading | null} limit - The window's reading.
  * @param {import('./index.js').TooltipSettings} settings - The thresholds and how to show reset times.
  * @param {Date} now - The current time.
+ * @param {boolean} [sharedLimitReached] - Whether a shared limit also blocks other models.
  * @returns {string} The section's HTML.
  */
-function limitSection(key, limit, settings, now) {
+function limitSection(key, limit, settings, now, sharedLimitReached = false) {
   /** The window's name, capitalized and led by its symbol. */
   const label = sectionLabel(symbolIconId(windowRings[key]), windowNames[key].replace(/^./, letter => letter.toUpperCase()))
 
@@ -60,7 +61,17 @@ function limitSection(key, limit, settings, now) {
   const used = percentUsed(limit)
   const note = limit.resetsAt ? `Resets ${formatReset(limit.resetsAt, now, { timeFormat: settings.timeFormat, showDay: key !== 'fiveHour' })}` : null
   const countdown = limit.resetsAt && settings.showTimeUntilReset !== false ? formatResetCountdown(limit.resetsAt, now) : null
-  return tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)), countdown)
+
+  /** The usage table and its progress bar. */
+  const section = tooltipSection(label, note, amount(used, 'used'), progressBar(used, getWindowLevel(limit, settings, now)), countdown)
+
+  if (key === 'sevenDayFable' && limit.percentUsed >= 100) {
+    /** Model availability while Fable is at its limit. */
+    const availability = sharedLimitReached ? 'A shared limit also blocks other Claude models.' : 'Other Claude models are still available.'
+    return `${section}\n<p>Fable’s weekly limit reached. ${availability}</p>`
+  }
+
+  return section
 }
 
 /**

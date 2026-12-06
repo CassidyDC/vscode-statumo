@@ -62,14 +62,14 @@ function chatStatusIcon(state) {
  * @property {boolean} isWorking - Whether a visible spinner marks a working session.
  * @property {boolean} isWaiting - Whether the session waits on the person.
  * @property {string} tooltip - The tooltip's Markdown, to render with `supportHtml` on.
- * @property {'error' | 'warning' | null} level - The warning level of the lowest window.
+ * @property {'error' | 'warning' | null} level - The item's rate-limit warning level.
  * @property {string} label - The screen reader label.
  */
 
 /**
- * Build what a tool's item shows. The item takes the warning or error color of its lowest window,
- * and its tooltip has the full breakdown. A full 5-hour or weekly limit collapses the item to its provider label
- * and reset time, with an error foreground.
+ * Build what a tool's item shows. Shared windows can warn or show an error, and the Fable window
+ * can warn. A full shared limit collapses the item to its provider label and reset time, with an
+ * error foreground. The tooltip has the full breakdown.
  * @param {{ id?: string, label: string, name: string, icons?: ToolIcons, collapseOnLimit?: boolean }} tool - The tool's names, icons, and limit behavior.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's usage.
  * @param {import('./tooltip/index.js').TooltipSettings & { tools?: Record<string, import('../settings.js').ToolSettings> }} settings - The thresholds, reset times, and status bar display preferences.

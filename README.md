@@ -9,7 +9,7 @@ By default, each tool has a standard status bar item that starts with its logo. 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
 - **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used.
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
-- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account.
+- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account. A low or full Fable limit uses the warning background. The shared limits take priority.
 
 Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
 
@@ -134,7 +134,7 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 | `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a three-ring icon (`compact`). Claude's compact layout adds a separate Fable ring when available. Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.<provider>.statusBarLabel` | `icon` | Show the provider icon (`icon`), provider name (`text`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
-| `statumo.errorThreshold` | `10` | Percent left in any rate-limit window at or below which an item uses the error background. |
+| `statumo.errorThreshold` | `10` | Percent left in a shared 5-hour or weekly rate-limit window at or below which an item uses the error background. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.showTimeUntilReset` | `true` | Show a countdown beside each limit’s percentage in the hover, such as `4h 30m`. |
 | `statumo.contextIdleHours` | `4` | Hours a chat may go without activity before its context stops showing. `0` always shows the last chat's context. |
