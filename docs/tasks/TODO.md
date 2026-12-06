@@ -1,11 +1,13 @@
-# TODOS
+# Agents Todos
 
 ## Next
 
-- Implement the [TODO script plan](docs/plans/generated/todo-script-plan.md), but reverse the order of the Completed items, so that newer items are listed first and older items after.
+- Implement the [journal automation plan](../plans/generated/journal-automation-plan.md).
 - If the text only or icon and text is used for the provider, use a lowercase "resets" text when the limit is reached and make the space between the provider name and resets text a normal text space. Keep the capitalized "Resets" text and current spacing when the provider label is icon-only.
 
 ## Waiting
+
+Manually move waiting items to the Next list when ready:
 
 - Before publishing, check how other users will have Statumo connected to there Claude and Codex subscription readings and what permissions the extension would need from them. (See docs/plans/generated/pre-publish-plan.md)
 
