@@ -89,3 +89,12 @@ test('adds the Fable window last only once it is reported', () => {
   assert.equal(buildSegments(withFable, now).windows.at(-1).key, 'sevenDayFable')
   assert.equal(buildSegments(withoutFable, now).windows.length, 2)
 })
+
+test('leaves out the 5-hour window when the plan has none, unless it was read', () => {
+  /** Usage on a plan without a 5-hour window, and with a 5-hour reading despite the flag. */
+  const noFiveHour = makeUsage({ limits: { fiveHour: null, sevenDay: makeUsage().limits.sevenDay, sevenDayFable: null, noFiveHour: true } })
+  const withReading = makeUsage({ limits: { ...makeUsage().limits, noFiveHour: true } })
+
+  assert.deepEqual(texts(buildSegments(noFiveHour, now)), ['$(statumo-cx-10) 12%', '$(statumo-7d-40) 39%'])
+  assert.deepEqual(buildSegments(withReading, now).windows.map(window => window.key), ['fiveHour', 'sevenDay'])
+})

@@ -116,6 +116,24 @@ test('renders all provider label options in both layouts while keeping the full 
   }
 })
 
+test('moves the weekly ring to the middle and the Fable ring outside in the compact icon when the plan has no 5-hour limit', () => {
+  /** The compact Claude item, its settings, and a reading on a plan without a 5-hour window. */
+  const item = createStatusItem(tool, 0)
+  const [fake] = statusBarItems
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact' } } }
+  const usage = usageFor('idle')
+
+  usage.limits = { fiveHour: null, sevenDay: { percentUsed: 57, resetsAt: null }, sevenDayFable: { percentUsed: 80, resetsAt: null }, noFiveHour: true }
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, '$(statumo-claude)\u2002$(statumo-compact-cx-5)$(statumo-compact-5h-55)$(statumo-compact-7d-80)', 'the middle and outer glyphs draw the weekly and Fable rings')
+  assert.doesNotMatch(fake.text, /compact-fb/)
+  assert.equal(fake.accessibilityInformation.label, 'Claude Code idle, context 1% used, weekly limit 57% used, weekly Fable limit 80% used')
+
+  usage.limits.sevenDayFable = null
+  item.render(usage, compactSettings, now)
+  assert.equal(fake.text, '$(statumo-claude)\u2002$(statumo-compact-cx-5)$(statumo-compact-7d-55)', 'without Fable usage the weekly ring stays outside and the middle stays empty')
+})
+
 test('shows the compact Fable ring only when reported, including at zero and full usage', () => {
   /** The compact Claude item and its settings. */
   const item = createStatusItem(tool, 0)

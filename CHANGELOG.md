@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Leave the 5-hour limit out of Claude's status bar item, hover, and screen reader label when Claude Code reports that the plan has none, as with Ultra, instead of showing it as not reported yet. Claude's compact icon then shows context inside, the weekly limit in the middle, and the Fable limit outside, in place of the separate Fable ring.
 - Show a separate star-marked Fable progress ring next to Claude's compact three-ring icon when a Fable limit is available.
 - Add **Statumo: Open Settings** to the Command Palette to open the Settings editor filtered to Statumo.
 - Add `statumo.statusBarOrder` to reorder the status bar items. The default left-to-right order is Claude, Codex, and Gemini.
@@ -29,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Name Claude's Max 20x plan Ultra in the hover, its new name.
 - Use the warning background when Claude's weekly Fable limit is low or full, with shared limits taking priority. A dimmed, italic note in the hover says when Fable reaches its limit and whether the other models are still available.
 - Use Codex as the provider name throughout Statumo, including the **Codex Usage** hover title.
 - Show the working spinner or waiting arrow after a text-only provider name. Idle chats show just the provider name in the label.

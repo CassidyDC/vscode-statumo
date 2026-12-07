@@ -91,6 +91,31 @@ function compactRingIcon(context, fiveHour, sevenDay) {
 }
 
 /**
+ * Draw the compact icon for a plan without a 5-hour limit and with no Fable usage reported: the
+ * context ring inside and the weekly ring outside, with no middle ring.
+ * @param {number | null} context - Context used, in percent.
+ * @param {number | null} sevenDay - Weekly limit used, in percent.
+ * @returns {string} The status bar icon references.
+ */
+function compactWeeklyRingIcon(context, sevenDay) {
+  return `$(${compactRingIconId('cx', ringStep(context))})$(${compactRingIconId('7d', ringStep(sevenDay))})`
+}
+
+/**
+ * Draw Claude's compact icon for a plan without a 5-hour limit, such as Ultra: the context ring
+ * inside, the weekly ring in the middle, and the Fable ring outside, in place of the separate
+ * star-marked Fable ring. The compact rings carry no symbols, so the middle and outer places reuse
+ * the 5-hour and weekly ring glyphs, which a font couldn't tell apart from new ones anyway.
+ * @param {number | null} context - Context used, in percent.
+ * @param {number | null} sevenDay - Weekly limit used, in percent.
+ * @param {number | null} fable - The Fable limit used, in percent.
+ * @returns {string} The status bar icon references.
+ */
+function compactWeeklyFableRingIcon(context, sevenDay, fable) {
+  return compactRingIcon(context, sevenDay, fable)
+}
+
+/**
  * Draw the separate star-marked ring that follows Claude's compact icon when Fable usage is reported.
  * @param {number | null} percent - The Fable limit used, in percent.
  * @returns {string} The status bar icon reference.
@@ -137,4 +162,4 @@ const spinnerIconId = 'loading'
 
 /** The standalone chat waiting arrow, also painted over the provider logos. */
 const waitingIconId = 'statumo-waiting-arrow'
-export { claudeIconIds, codexIconIds, compactFableRingIcon, compactRingIcon, compactRingIconId, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId, waitingIconId }
+export { claudeIconIds, codexIconIds, compactFableRingIcon, compactRingIcon, compactRingIconId, compactWeeklyFableRingIcon, compactWeeklyRingIcon, geminiIconIds, ringIcon, ringIconId, ringKinds, ringStep, ringSteps, spinnerIconId, symbolIconId, waitingIconId }

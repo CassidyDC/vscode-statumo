@@ -4,6 +4,7 @@
  */
 
 import { isContextStale, isLimitStale, percentUsed } from '../usage/levels.js'
+import { hasFiveHourWindow } from '../usage/model.js'
 import { ringIcon } from './rings.js'
 
 /**
@@ -69,8 +70,9 @@ function buildWindowSegment(key, ring, limit, now) {
 
 /**
  * Build a tool's status bar segments: the percent of context used, then of each window used,
- * each percent led by a ring that fills to match it. The Fable window only appears once it's reported.
- * A session idle for longer than the cut-off shows just an empty context ring.
+ * each percent led by a ring that fills to match it. The Fable window only appears once it's reported,
+ * and the 5-hour window is left out when the plan has none. A session idle for longer than the
+ * cut-off shows just an empty context ring.
  * @param {import('../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
  * @param {{ contextIdleHours?: number }} [settings] - The context idle cut-off, in hours.
@@ -84,7 +86,7 @@ function buildSegments(usage, now, settings = {}) {
   return {
     context: { text: segmentText('cx', used), percent: used },
     windows: [
-      buildWindowSegment('fiveHour', windowRings.fiveHour, usage.limits.fiveHour, now),
+      ...(hasFiveHourWindow(usage.limits) ? [buildWindowSegment('fiveHour', windowRings.fiveHour, usage.limits.fiveHour, now)] : []),
       buildWindowSegment('sevenDay', windowRings.sevenDay, usage.limits.sevenDay, now),
       ...(usage.limits.sevenDayFable ? [buildWindowSegment('sevenDayFable', windowRings.sevenDayFable, usage.limits.sevenDayFable, now)] : []),
     ],

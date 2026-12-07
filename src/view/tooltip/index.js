@@ -5,6 +5,7 @@
 
 import { resolveActivity } from '../../usage/activity.js'
 import { collapseTarget } from '../../usage/collapse.js'
+import { hasFiveHourWindow } from '../../usage/model.js'
 import { geminiIconIds } from '../rings.js'
 import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
@@ -22,7 +23,8 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
 /**
  * Build a tool's hover tooltip as Markdown with HTML: a title with an optional refresh icon, then context and each window
  * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom.
- * The Fable window only has a section once it's reported, and the usage resets only once they're read.
+ * The Fable window only has a section once it's reported, the 5-hour window has none when the plan
+ * has no such window, and the usage resets only have one once they're read.
  *
  * Render it with `supportHtml` on.
  * @param {string} name - The tool's full name.
@@ -49,7 +51,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefre
   return [
     tooltipTitle(`${titleName} Usage`, refresh, icon),
     contextSection(usage.session, now, settings),
-    limitSection('fiveHour', usage.limits.fiveHour, settings, now),
+    hasFiveHourWindow(usage.limits) && limitSection('fiveHour', usage.limits.fiveHour, settings, now),
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),
     usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now, Boolean(collapseTarget(usage.limits, now))),
     usage.resets && resetSection(usage.resets, now),

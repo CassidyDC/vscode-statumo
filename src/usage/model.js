@@ -16,6 +16,7 @@
  * @property {LimitReading | null} fiveHour - The 5-hour window.
  * @property {LimitReading | null} sevenDay - The 7-day window.
  * @property {LimitReading | null} sevenDayFable - The 7-day window for the Fable model, which only Claude Code reports.
+ * @property {boolean} [noFiveHour] - Whether the account's plan has no 5-hour window, such as Claude's Ultra plan, as opposed to one not read yet.
  */
 
 /**
@@ -111,4 +112,14 @@ function hasLimits(limits) {
   return Boolean(limits.fiveHour || limits.sevenDay)
 }
 
-export { dateOrNull, emptyLimits, finiteOrNull, hasLimits, makeLimit }
+/**
+ * Whether the account's plan has a 5-hour window to show. A reading of the window always counts,
+ * even when the plan was last reported without one, since a later reading is the newer word.
+ * @param {Limits} limits - The limits to check.
+ * @returns {boolean} False only when the plan has no 5-hour window and none was read.
+ */
+function hasFiveHourWindow(limits) {
+  return Boolean(limits.fiveHour) || !limits.noFiveHour
+}
+
+export { dateOrNull, emptyLimits, finiteOrNull, hasFiveHourWindow, hasLimits, makeLimit }

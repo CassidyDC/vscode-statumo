@@ -375,10 +375,14 @@ test('Claude: names the plan and access from the signed-in account in the global
 
   assert.equal((await read()).plan, null)
 
+  await writeAccount({ organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_5x' })
+
+  assert.equal((await read()).plan, 'Max 5x')
+  assert.equal((await read()).access, null)
+
   await writeAccount({ organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_20x' })
 
-  assert.equal((await read()).plan, 'Max 20x')
-  assert.equal((await read()).access, null)
+  assert.equal((await read()).plan, 'Ultra', 'Max 20x was renamed Ultra')
 
   await writeAccount({ organizationType: 'claude_max', billingType: 'stripe_subscription' })
 
@@ -530,6 +534,66 @@ test('Claude: reads the cache\'s list of limits, and ignores another account\'s 
 
   assert.deepEqual(broken.limits, { fiveHour: null, sevenDay: null, sevenDayFable: null })
   assert.equal(broken.plan, 'Pro')
+})
+
+test('Claude: tells a plan without a 5-hour limit from a 5-hour limit not read yet', async () => {
+  /** The config folder, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-no-five-hour')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage with no workspace folders.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: [] })
+
+  /** An Ultra plan's cache, which reports the 5-hour window as null beside its weekly limits. */
+  const ultra = {
+    five_hour: null,
+    seven_day: { utilization: 8, resets_at: '2026-11-24T02:00:00.000000+00:00' },
+    limits: [{ kind: 'weekly_all', percent: 8, resets_at: '2026-11-24T02:00:00.000000+00:00' }, fableEntry(4)],
+  }
+
+  await writeSession(configDirectory, 'session', {}, new Date('2026-11-22T09:00:00.000Z'))
+  await writeUsageCache(configDirectory, { fetchedAt: '2026-11-22T09:30:00.000Z', utilization: ultra })
+
+  /** A reading of the cache alone. */
+  const fromCache = await read()
+
+  assert.equal(fromCache.limits.fiveHour, null)
+  assert.equal(fromCache.limits.noFiveHour, true)
+  assert.equal(fromCache.limits.sevenDay.percentUsed, 8)
+
+  await writeLimits(configDirectory, [{ kind: 'seven_day', percentUsed: 9 }], new Date('2026-11-22T09:45:00.000Z'))
+
+  /** A reading whose mod limits, which only list the windows the plan has, are newer than the cache. */
+  const modNewer = await read()
+
+  assert.equal(modNewer.limits.sevenDay.percentUsed, 9)
+  assert.equal(modNewer.limits.noFiveHour, true, 'the cache still says the plan has no 5-hour window')
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 3 }, { kind: 'seven_day', percentUsed: 9 }], new Date('2026-11-22T09:50:00.000Z'))
+
+  /** A reading with a 5-hour window after all. */
+  const withFiveHour = await read()
+
+  assert.equal(withFiveHour.limits.fiveHour.percentUsed, 3)
+  assert.equal(withFiveHour.limits.noFiveHour, undefined, 'a 5-hour reading wins over the plan reported without one')
+
+  await writeUsageCache(configDirectory, {
+    fetchedAt: '2026-11-22T10:00:00.000Z',
+    utilization: { five_hour: { utilization: 0, resets_at: null }, seven_day: ultra.seven_day },
+  })
+
+  /** A plan with an idle 5-hour window, which reports no usage and no reset. */
+  const idle = await read()
+
+  assert.deepEqual(idle.limits.fiveHour, { percentUsed: 0, resetsAt: null })
+  assert.equal(idle.limits.noFiveHour, undefined)
+
+  await writeUsageCache(configDirectory, { fetchedAt: '2026-11-22T10:10:00.000Z', utilization: { five_hour: null, seven_day: null, limits: [fableEntry(4)] } })
+
+  assert.equal((await read()).limits.noFiveHour, undefined, 'a cache without a weekly reading says nothing of the plan')
 })
 
 test('Claude: shows Claude Code\'s cached usage before the mod has written anything', async () => {

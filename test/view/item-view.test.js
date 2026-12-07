@@ -65,6 +65,21 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   assert.equal(view.label, 'Claude Code no context yet, 5-hour limit 10% used, weekly limit 20% used, weekly Fable limit 92% used')
 })
 
+test('leaves the 5-hour limit out of the text and label when the plan has none', () => {
+  /** The item's content on a plan without a 5-hour window. */
+  const view = buildItemView({ label: 'Claude', name: 'Claude Code' }, {
+    session: null,
+    limits: { fiveHour: null, sevenDay: { percentUsed: 20, resetsAt: null }, sevenDayFable: { percentUsed: 8, resetsAt: null }, noFiveHour: true },
+    limitsUpdatedAt: now,
+    fableUpdatedAt: now,
+    plan: 'Ultra',
+    access: 'subscription',
+  }, thresholds, now)
+
+  assert.equal(view.text, 'Claude\u2002$(statumo-cx-0)\u2002$(statumo-7d-20) 20%\u2002$(statumo-fb-10) 8%')
+  assert.equal(view.label, 'Claude Code no context yet, weekly limit 20% used, weekly Fable limit 8% used')
+})
+
 test('starts with the tool logo, inside a spinner while working, and counts a quiet working session as idle', () => {
   /**
    * Build the Claude item for a session with the given activity, last written some minutes ago.

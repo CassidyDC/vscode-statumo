@@ -88,6 +88,16 @@ test('adds a Weekly Fable limit section only once it is reported', () => {
   assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /Fable/)
 })
 
+test('leaves out the 5-hour section when the plan has none', () => {
+  /** Usage on a plan without a 5-hour window, and its tooltip. */
+  const usage = makeUsage({ limits: { fiveHour: null, sevenDay: makeUsage().limits.sevenDay, sevenDayFable: { percentUsed: 3, resetsAt: new Date(2026, 10, 24, 2, 0) }, noFiveHour: true } })
+  const tooltip = buildTooltip('Claude Code', usage, thresholds, now)
+
+  assert.doesNotMatch(tooltip, /5-hour|Not reported yet/)
+  assert.match(tooltip, /Weekly limit.*Weekly Fable limit/s)
+  assert.match(buildTooltip('Codex', makeUsage({ limits: { fiveHour: null, sevenDay: null } }), thresholds, now), /5-hour limit.*Not reported yet/s)
+})
+
 test('shows when the Fable limit was read only when it differs from the other limits', () => {
   /** A Fable reading, and usage with it read with the other limits and on its own. */
   const sevenDayFable = { percentUsed: 3, resetsAt: new Date(2026, 10, 24, 2, 0) }

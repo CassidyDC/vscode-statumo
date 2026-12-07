@@ -7,11 +7,11 @@ Statumo shows how much context and rate limit you've used in Claude Code, Codex,
 By default, each tool has a standard status bar item that starts with its logo. Each percentage has a ring that fills to match it in 5% steps.
 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
-- **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used.
+- **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used. Claude's item and hover leave it out when Claude Code reports that your plan has none, as with Ultra.
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
 - **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account. A low or full Fable limit uses the warning background. The shared limits take priority.
 
-Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
+Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. On a Claude plan without a 5-hour limit, the middle ring shows the weekly limit and the outer ring shows the Fable limit, with no separate ring; without a Fable limit, the middle ring is left out. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
 
 With a text-only label, a working chat shows a spinner after the provider name and a waiting chat shows a left-pointing arrow. An idle chat shows only the name in the label.
 

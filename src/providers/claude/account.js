@@ -19,7 +19,7 @@ import { dateOrNull, makeLimit } from '../../usage/model.js'
  * What Claude Code's global config file says of the signed-in account.
  * @typedef {object} ClaudeAccount
  * @property {string | null} accountUuid - The signed-in account's identifier.
- * @property {string | null} plan - The account's plan, such as `Max 5x`.
+ * @property {string | null} plan - The account's plan, such as `Max 5x` or `Ultra`.
  * @property {'subscription' | 'api' | null} access - Whether the account signs in with a subscription or an API key.
  * @property {CachedUsage | null} usage - The account's cached rate limits, or null when there are none for this account.
  */
@@ -45,7 +45,8 @@ function globalConfigPath(configDirectory, usesConfigDirVariable) {
 
 /**
  * Name the account's plan from the config file's account fields, such as `Max 5x`
- * for the `claude_max` organization type with a `default_claude_max_5x` rate-limit tier.
+ * for the `claude_max` organization type with a `default_claude_max_5x` rate-limit tier,
+ * or `Ultra` for the 20x tier that Claude renamed.
  * @param {any} account - The config file's `oauthAccount` value.
  * @returns {string | null} The plan's name, or null when the account has none.
  */
@@ -66,6 +67,10 @@ function formatClaudePlan(account) {
   /** The rate-limit tier, and the multiplier at its end. */
   const tier = typeof account.organizationRateLimitTier === 'string' ? account.organizationRateLimitTier : ''
   const multiplier = /_(\d+x)$/.exec(tier)?.[1]
+
+  // Claude renamed Max 20x to Ultra, though the account still reports the Max type and 20x tier.
+  if (name === 'Max' && multiplier === '20x') return 'Ultra'
+
   return multiplier ? `${name} ${multiplier}` : name
 }
 
@@ -142,6 +147,10 @@ function readCachedUsage(data) {
   }
 
   if (!limits.fiveHour && !limits.sevenDay && !limits.sevenDayFable) return null
+
+  // A plan without a 5-hour limit, such as Ultra, reports the window as null beside a weekly reading.
+  // An idle 5-hour window on a plan that has one still reports its usage, with no reset time.
+  if (!limits.fiveHour && limits.sevenDay && utilization?.five_hour === null) limits.noFiveHour = true
 
   return { limits, updatedAt }
 }

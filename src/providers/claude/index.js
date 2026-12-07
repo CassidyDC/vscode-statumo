@@ -22,7 +22,8 @@ import { createTranscriptReader } from './transcript.js'
 
 /**
  * Pick the newer of the mod's limits and Claude Code's cached usage for the 5-hour and 7-day windows,
- * taking both from one source so they describe one reading. The Fable window only comes from the cache.
+ * taking both from one source so they describe one reading. The Fable window, and whether the plan has
+ * no 5-hour window, only come from the cache.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
  * @param {import('./account.js').CachedUsage | null} cached - The limits Claude Code cached.
  * @returns {PickedLimits} The limits to show.
@@ -34,11 +35,15 @@ function pickLimits(modLimits, cached) {
   /** The source of the 5-hour and 7-day windows. */
   const source = isCacheNewer ? cached : modLimits
 
-  /** The cache's Fable window. */
+  /** The cache's Fable window, and the 5-hour window from the source. */
   const sevenDayFable = cached?.limits.sevenDayFable ?? null
+  const fiveHour = source?.limits.fiveHour ?? null
+
+  /** Only the cache says whether the plan lacks a 5-hour window, since the mod's file lists only the windows it has. */
+  const noFiveHour = Boolean(cached?.limits.noFiveHour) && !fiveHour
 
   return {
-    limits: { fiveHour: source?.limits.fiveHour ?? null, sevenDay: source?.limits.sevenDay ?? null, sevenDayFable },
+    limits: { fiveHour, sevenDay: source?.limits.sevenDay ?? null, sevenDayFable, ...(noFiveHour && { noFiveHour }) },
     limitsUpdatedAt: source?.updatedAt ?? null,
     fableUpdatedAt: sevenDayFable ? cached.updatedAt : null,
   }
