@@ -2,13 +2,57 @@
 
 ## Outcome
 
-Every prompt an agent handles in this repository leaves a journal entry that names the provider and model that handled it. This covers items taken from **Next** in [TODO.md](../../tasks/TODO.md) and prompts typed directly. Agent hooks and git hooks do all of it with scripts, so the agent spends no tokens on bookkeeping and has no workflow rules to remember.
+Every prompt an agent handles in a repository that uses this tool leaves a journal entry that names the provider and model that handled it. This covers items taken from **Next** in the repository's TODO.md and prompts typed directly. Agent hooks and git hooks do all of it with scripts, so the agent spends no tokens on bookkeeping and has no workflow rules to remember.
 
 Completed work moves to one journal file per day. TODO.md keeps only open work, so it stays small.
 
-This plan replaces the earlier TODO script plan and the Completed rules in [AGENTS.md](../../../AGENTS.md).
+**Status**: built on Dec 6, 2026 inside the repository of Statumo, a VS Code extension, where it runs today. It is not yet a package of its own, and [Moving it into its own package](#moving-it-into-its-own-package) lists that work. Claude Code and Antigravity were checked with a live prompt each. Codex is still to be checked, once its project hooks are approved. On Dec 8, 2026, its hooks had still not run in Statumo.
 
-**Status**: built on Dec 6, 2026. Claude Code and Antigravity were checked with a live prompt each. Codex is still to be checked, once its project hooks are approved.
+## Moving it into its own package
+
+The tool has nothing to do with Statumo's extension, so it moves to its own workspace, and Statumo becomes the first repository to use it. The sections after this one describe the tool as it is built in Statumo. The paths in them, such as `scripts/journal.js`, are Statumo's.
+
+### Decided on Dec 8, 2026
+
+- **Install**: the tool becomes an npm package with a command.
+  - A repository adds it to `devDependencies`, so each repository pins its own version. A repository needs a `package.json` to use it.
+  - The repository's `prepare` script runs the package's setup step, as Statumo's runs `node scripts/journal.js setup` today.
+  - The agent hooks, the git hooks and the AGENTS.md line about taking the next TODO call the installed command. So do the two messages that name a command to run: the rejected commit's `log` line, and the health check's "Run `npm run prepare`".
+- **Existing git hooks**: setup adds its steps to hooks that are already there.
+  - Today the setup step points `core.hooksPath` at `.githooks`, and so does the prompt hook when it finds the git hooks off. In a repository that uses Husky or has hooks of its own, that turns them off.
+  - If the repository already has git hooks, setup adds the journal's steps to the `pre-commit` and `post-commit` there, creates whichever of the two is missing, and leaves everything else alone. Hooks count as already there when `core.hooksPath` names another folder, or when the git folder's `hooks` holds anything but `.sample` files.
+  - If the repository has none, setup uses `.githooks` as it does now.
+  - Running setup again adds nothing twice.
+  - The health check passes when the `pre-commit` and `post-commit` that git runs call the journal's steps, wherever those files are.
+  - Husky is the case to test first. In Husky 9, `core.hooksPath` names `.husky/_`, a folder of generated files, and the hooks people edit are one folder up in `.husky/`.
+- **Paths**: `docs/tasks/TODO.md`, `docs/journal/` and `.githooks/` are the defaults, and a small settings file in the repository can change them.
+  - They are constants in `scripts/journal/workflow.js` today.
+  - The `.gitattributes` and `.ignore` lines name the journal folder, so they follow the setting.
+
+### What else changes
+
+- **Borrowed helpers**: the package gets its own copies of the five helpers the tool imports from Statumo's source. [Shared behavior](#shared-behavior) names them.
+- **State folder**: it is named `statumo-journal` today, in `scripts/journal/workflow.js`. It takes the tool's name.
+- **Checks on a repository's own files**: in Statumo these are tests, listed under [Verification](#verification). A repository that installs the package has no copy of those tests. The health check makes the same checks, but it also reads the state folder, so in a fresh clone it reports that no provider's hooks have run. It needs a mode that reads only committed files.
+- **Tests**: Statumo's `npm test` loads a fake `vscode` module for every test file. The journal's code and tests never use it, so the package's test command leaves it out.
+
+### Statumo's switch
+
+Statumo's journal files and TODO.md stay as they are.
+
+1. Rename each worktree's state folder to its new name, so waiting entries and session records carry over.
+2. Add the package to `devDependencies`.
+3. Point the `prepare` script, the three hook files, the two git hooks and the AGENTS.md line at the installed command.
+4. Delete the code that moved: `scripts/journal.js`, `scripts/todo.js`, `scripts/journal/`, the six journal and TODO test files, `test/support/journal-repo.js` and `test/scripts/fixtures/journal/`.
+5. Update the README paragraph that describes the journal and points at this plan.
+6. Review the changed project hooks in each tool that asks, send each tool one prompt, and run the health check. It should print nothing.
+
+### Still to decide
+
+- **Name**: for the package, its command and the state folder. Until then, this plan says "the tool".
+- **Settings file**: its name and format.
+- **A repository's own files**: the three hook files, the git hooks, the `.gitattributes` and `.ignore` lines and the two AGENTS.md lines. Either the setup step writes them, merging into files that already exist, or the package's README lists them to copy by hand.
+- **Lint rules**: the code follows Statumo's JSDoc and spacing rules, which Statumo's ESLint setup and the two rules of its own in `scripts/lint/` enforce. Either that setup comes along, or the package uses other rules.
 
 ## Confirmed on Dec 6, 2026
 
@@ -20,7 +64,7 @@ This plan replaces the earlier TODO script plan and the Completed rules in [AGEN
   - Claude Code picks up hook changes while it runs, but only in folders that had a settings file when the session started. A session that began before `.claude/settings.json` existed needs `/hooks` opened once, or a restart.
 - **Codex 0.174**
   - Shell commands get `CODEX_SESSION_ID` and `CODEX_THREAD_ID`.
-  - This project is trusted, and Codex's documentation says trusted projects load `.codex/hooks.json`. Its hooks use the same `UserPromptSubmit` and `Stop` shape as Claude's.
+  - The Statumo repository is trusted in Codex, and Codex's documentation says trusted projects load `.codex/hooks.json`. Its hooks use the same `UserPromptSubmit` and `Stop` shape as Claude's.
   - A hook with no timeout can run for 600 seconds.
   - Its documentation says hook calls carry `session_id`, `prompt` and `model`, and `last_assistant_message` on Stop.
   - New or changed project hooks are skipped until the user reviews them under `/hooks`.
@@ -31,8 +75,6 @@ This plan replaces the earlier TODO script plan and the Completed rules in [AGEN
   - Its shell commands see `ANTIGRAVITY_CONVERSATION_ID`.
   - Live `agy -p` runs confirmed all of this, and that the workspace hooks load.
 - **Gemini CLI** isn't installed, so it isn't supported.
-- **Packaging**: the `.vsix` only includes the paths listed under `files` in `package.json`, so the new folders stay out of it.
-- **`npm test`** printed 327 lines, about 4,700 tokens, on every run before this work.
 - **Git** sends what its hooks print to standard error.
 - **Still open**: a live Codex run, to confirm its hook calls match its documentation.
 
@@ -111,6 +153,9 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
    - an In Progress item belongs to a session with no recent activity
    - a journal file is out of order or malformed
    - entries have been waiting in the state folder for more than a day
+8. **Setup**: `node scripts/journal.js setup` points `core.hooksPath` at `.githooks` if the repository has `.githooks/pre-commit`.
+   - The `prepare` script runs it on every `npm install`.
+   - It prints nothing, does nothing outside a git repository, and never fails an install.
 
 ### When a Next item is finished
 
@@ -121,7 +166,7 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 
 ### Shared behavior
 
-- **Reused code**: the state file is written with `writeJsonAtomically`, and transcripts are read with `readLines`, both from [files.js](../../../src/files/files.js).
+- **Borrowed code**: five helpers come from Statumo's `src/files/files.js`, which uses only Node's built-in modules. `writeJsonAtomically` writes the state file and `readLines` reads transcripts. `parseJson`, `statFile` and `listNames` parse JSON, check that a file exists and list a folder.
 - **One writer**: only the pre-commit step writes journal files, so the journal changes only inside commits.
 - **Safe writes**: each write takes a lock, checks that the file hasn't changed since it was read, and replaces it from a temporary file in the same folder. On a conflict the file is left alone and a short retry message is returned. Temporary files are removed on success and on errors.
 - **TODO.md edits**: task text is treated as data, including punctuation, inline code and continuation lines. Every unrelated line, blank line and line ending is preserved.
@@ -129,16 +174,12 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 - **Constant output**: what the hooks and `todo.js` return is the same size however many journal entries exist.
 - **Ordering**: a day's entries are sorted by time again on each write.
 - **Time zone**: times and day headings use the local time zone. Tests set `TZ`.
-- **Capture switch**: with `JOURNAL_CAPTURE=<folder>` set, the hooks also save what they were handed, and `node scripts/journal.js env` saves the names of the session variables it sees. The live check uses this to produce test fixtures.
+- **Capture switch**: with `JOURNAL_CAPTURE=<folder>` set, the hooks also save what they were handed. `node scripts/journal.js env` prints the names of the session variables it sees, and saves them too. The live check uses this to produce test fixtures.
 
 ## Setup files
 
 - `.githooks/pre-commit` and `.githooks/post-commit`.
-- `package.json`:
-  - A `prepare` script that sets `core.hooksPath` to `.githooks` and does nothing outside a git repository.
-  - `test` prints only failures and a summary. Check that Node's built-in `dot` reporter shows failure details; if it doesn't, add a small reporter under `test/support/`.
-  - `test:verbose` prints every test name, as `test` does today.
-  - Keep the script order rule: single-word scripts first, then the rest, each group sorted.
+- `package.json`: a `prepare` script that runs the setup step.
 - `.claude/settings.json`: `UserPromptSubmit` and `Stop` hooks.
 - `.codex/hooks.json`: the same two hooks. Hooks in `~/.codex/hooks.json` are left untouched.
 - `.agents/hooks.json`: `PreInvocation` and `Stop` hooks for Antigravity.
@@ -152,36 +193,30 @@ Everything is in `scripts/journal.js`. The agent hooks and git hooks call its su
 - Start a new session in each tool, because hooks load when a session starts.
 - Run `node scripts/journal.js doctor` after one prompt in each tool. It should print nothing.
 
-## Migration
-
-- Move the 8 Completed entries into `docs/journal/2026-12-06.md` with their times, and remove `## Completed` from TODO.md.
-- Attribute them without reading session logs:
-  - The newest entry, "Update the timestamp format…", was Claude Opus 5.5.
-  - The seven earlier entries were Codex. Show the provider alone.
-- Don't add entries for earlier commits.
-- Remove "Implement the journal automation plan" from Next and add it to the journal as this work's entry.
-
 ## Docs
 
-Replace the TODO workflow section in AGENTS.md with two lines:
+A repository that uses the tool has two lines in its AGENTS.md:
 
 - Hooks keep `docs/journal/` and `docs/tasks/TODO.md` up to date. Don't read, edit or investigate them unless asked.
 - To take the next TODO when no task was handed over, run `node scripts/todo.js start`.
 
 ## Files
 
-- New:
+As they sit in Statumo:
+
+- The tool, which moves to the package:
   - `scripts/journal.js` and `scripts/todo.js`, the two commands
   - `scripts/journal/`: the modules behind them, for text, entries, the TODO file, state, providers and the workflow
   - `test/scripts/journal.test.js`, `journal-commit.test.js`, `journal-prompts.test.js`, `journal-triggers.test.js`, `journal-safety.test.js` and `todo.test.js`. The tests that run git are split across files so they run side by side.
   - `test/support/journal-repo.js`: throwaway repositories for those tests
   - `test/scripts/fixtures/journal/`: hook calls and shortened transcripts
+- The repository's own files, which stay:
   - `.githooks/pre-commit` and `.githooks/post-commit`
   - `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json`
   - `.gitattributes` and `.ignore`
-  - `docs/journal/2026-12-06.md`
-- Changed: `docs/tasks/TODO.md`, `AGENTS.md`, `README.md`, `package.json` and `.github/workflows/ci.yml`, which runs `test:verbose` so CI logs keep every test name
-- All `.js` files follow the repository's JSDoc and spacing rules.
+  - `docs/tasks/TODO.md` and `docs/journal/`
+  - the `prepare` script in `package.json`, the two lines in `AGENTS.md` and a paragraph in `README.md`
+- All `.js` files follow Statumo's JSDoc and spacing rules.
 
 ## Verification
 
@@ -218,11 +253,11 @@ Everything runs from the command line, with no windows opened.
   - An agent commit with no record is rejected with the fallback command, and `TODO_JOURNAL_HUMAN=1` bypasses that.
   - Two branches adding entries to the same day merge without conflicts.
 - `npm run lint` and `npm test`.
-- **Live check**, in a throwaway copy of the repository with `JOURNAL_CAPTURE` set:
+- **Live check**, in a throwaway copy of the Statumo repository with `JOURNAL_CAPTURE` set:
   - **Claude Code** (`claude -p`): both hooks ran, the entry got its short answer and its model from the transcript, and a later commit wrote it into the journal. The captured calls are the Claude fixtures.
   - **Antigravity** (`agy -p`): both hooks ran, its command saw `ANTIGRAVITY_CONVERSATION_ID`, and the entry got its model and its short answer. The captured calls are the Antigravity fixtures.
   - **Codex**: not run, because its project hooks need the user's review first. Its fixtures follow its documentation. After approving the hooks, send it one prompt and run `node scripts/journal.js doctor`.
-  - **Fallback**: the commit that added this work came from a session with no prompt record. It was rejected, then went through after the printed `log` command.
+  - **Fallback**: the commit that added the tool to Statumo came from a session with no prompt record. It was rejected, then went through after the printed `log` command.
 
 ## Known trade-offs
 
