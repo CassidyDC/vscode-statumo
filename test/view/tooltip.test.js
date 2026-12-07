@@ -320,16 +320,16 @@ test('shows the usage resets with a link that uses the next one, and no link whe
   assert.match(titled('Weekly reset'), />Next: Weekly reset</)
 })
 
-test('right-aligns the Statumo label with a smaller refresh control or spinner', () => {
+test('right-aligns the Statumo label with the refresh control or spinner in its own cell, centered on the row', () => {
   /** Tooltips with a refresh icon, a spinner, and no refresh control. */
   const withRefresh = buildTooltip('Claude Code', makeUsage(), thresholds, now, 'statumo.fetchClaudeUsage')
   const refreshing = buildTooltip('Gemini', makeUsage(), thresholds, now, 'statumo.fetchGeminiUsage', true)
   const without = buildTooltip('Codex', makeUsage(), thresholds, now)
 
-  /** The right-aligned label one step below heading size. */
-  const label = '<td align="right"><h2><small><span style="color:var(--vscode-descriptionForeground);">Statumo</span>'
+  /** The label one step below heading size. */
+  const label = '<h2><small><span style="color:var(--vscode-descriptionForeground);">Statumo</span></small></h2>'
 
-  assert.ok(withRefresh.includes(`Claude Usage</h2></td>${label}\u00a0<small><a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"></span></a></small></small></h2></td></tr></table>`))
-  assert.ok(refreshing.includes(`Gemini Usage</h2></td>${label}\u00a0<small><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span></small></small></h2></td></tr></table>`))
-  assert.ok(without.includes(`Codex Usage</h2></td>${label}</small></h2></td></tr></table>`))
+  assert.ok(withRefresh.includes(`Claude Usage</h2></td><td align="right" width="1">${label}</td><td width="1"><a href="command:statumo.fetchClaudeUsage" title="Fetch Claude Code usage now"><span class="codicon codicon-refresh"></span></a></td></tr></table>`))
+  assert.ok(refreshing.includes(`Gemini Usage</h2></td><td align="right" width="1">${label}</td><td width="1"><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span></td></tr></table>`))
+  assert.ok(without.includes(`Codex Usage</h2></td><td align="right">${label}</td></tr></table>`))
 })
