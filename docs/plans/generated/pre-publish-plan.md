@@ -92,7 +92,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 ### 4. Quiet failure when the Codex app server changes
 
-**Status:** Not started.
+**Status:** Not started. Step 4 of the [anti-fragility plan](anti-fragile-plan.md) runs this check and also limits how long the last reading is kept. Do it there, and record the outcome here.
 
 **Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
 
