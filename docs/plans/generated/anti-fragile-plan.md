@@ -20,6 +20,7 @@ Statumo reads files and runs programs that belong to Claude Code, Codex, and Ant
 | Any read that throws, for any provider | The last drawing, as it stood at the last success | The last usage, redrawn against the current clock while the profile and folders are unchanged | 1 |
 | One file that can't be read or has an unexpected shape, such as a title index, a transcript, or a sign-in file | Fails the provider's whole read | Only that input falls back to its last good value | 2 |
 | A provider renames a field Statumo reads | A blank reading, as for an account with nothing to report, and no failure recorded | The input counts as failed where Statumo can tell the two apart, and keeps its last value | 2, 3, 4 |
+| Codex reports a second limit bucket, such as `premium` | Its windows would show as Codex's 5-hour or weekly limit | Only the `codex` bucket is read | 2, 4 |
 | `agy usage` gives no answer | Quota cleared and the Gemini item hidden | Quota kept until its windows reset | 3 |
 | `agy usage` answers with an error | Quota cleared | Cleared only when the error says the account is signed out | 3 |
 | Claude's reset request gets no answer, or a 429 or 5xx | **Usage Resets** hidden until the next fetch | The last grants kept for the same account | 3 |
@@ -30,6 +31,7 @@ Statumo reads files and runs programs that belong to Claude Code, Codex, and Ant
 | Codex waiting wrapper | The rollout's working or idle status, once a wait goes 15 seconds unconfirmed | None | |
 | `claude -p /usage` | The last cache, or the mod's limits when they're newer | None, apart from the note in step 9 | |
 | Claude Code too old for the Usage mod | Cached limits and no context, with a warning only at install | The hover and the report say why | 7 |
+| Claude Code newer than the Usage mod was checked with, and the mod reports nothing | Cached limits and no context, with no reason | The report shows the installed version beside the newest one checked | 7, 10 |
 | A sign-in change | The previous account's readings, from any source that carries no account | Readings from before the change are ignored where Statumo can see the change | 8 |
 
 **Behavior to keep.** These already work. Where one has no test, add a regression test in the step that touches its code:
@@ -137,8 +139,17 @@ So a `session_index.jsonl` or a transcript that goes wrong rejects the whole rea
 - Apply the changed-shapes rule to the two files where a changed record can be told from an empty one:
   - **Codex's session logs.** A `token_count` event whose `rate_limits` is an object with neither `primary` nor `secondary`, or with a window that has no `used_percent` ([scan.js:45-57](../../../src/providers/codex/scan.js#L45-L57)). The scan already keeps its earlier limits ([scan.js:184-189](../../../src/providers/codex/scan.js#L184-L189)), so only the code is new.
   - **Claude's usage cache.** A dated cache whose `utilization` is an object with none of `five_hour`, `seven_day`, and `limits` ([account.js:140-149](../../../src/providers/claude/account.js#L140-L149)). Keep the last cache reading for the same account.
+- Read only the `codex` bucket from the logs. Each `rate_limits` record names its bucket in `limit_id`, which Statumo never reads, so the scan takes the newest event that has windows, whatever its bucket ([scan.js:182-189](../../../src/providers/codex/scan.js#L182-L189)). Take an event's limits only when `limit_id` is `codex` or missing. An event for another bucket still gives context and activity.
 
 This covers Claude's session files, status files, `limits.json`, `.claude.json`, and transcripts, and Codex's day folders, session logs, `session_index.jsonl`, and `auth.json`. After this step a read rejects only on an error nobody planned for, which step 1 handles.
+
+**Finding.** A survey of the newest 60 local Codex logs and the local usage cache, by key name and type only:
+
+- 2,306 `token_count` events belong to the `codex` bucket. Each has both windows, and every window has `used_percent` and `window_minutes`.
+- 4 events belong to a second bucket, `premium`. Each has `primary` and `secondary` present and null.
+- The usage cache's `utilization` has all three of `five_hour`, `seven_day`, and `limits`.
+
+So the two changed-shape cases give no false positive on real files, and a second bucket already appears in the logs, so far without windows.
 
 **Test.** Fail one input at a time, once with a permission error and once with a shape that makes its converter or fold throw. Check that:
 
@@ -146,6 +157,7 @@ This covers Claude's session files, status files, `limits.json`, `.claude.json`,
 - removing the file clears it;
 - the Codex item stays on the same chat;
 - one line that throws doesn't cost the readings in the lines around it;
+- an event for another bucket leaves the limits as they were;
 - each changed shape reports `invalidResponse` and keeps the last value, while a null or absent record still reads as empty.
 
 **Changelog.** `Fixed`: a session title or sign-in file that can't be read, or has an unexpected shape, no longer hides a provider's limits.
@@ -163,7 +175,7 @@ This covers Claude's session files, status files, `limits.json`, `.claude.json`,
 
 - Have both fetches return one of three outcomes, still with no raw output or error text:
   - `answered`, with the reading, or none when the account reports nothing. The environment overrides that skip Claude's request ([resets.js:119-120](../../../src/providers/claude/resets.js#L119-L120)) stay `answered` with none.
-  - `signedOut`, when the answer says this account can't be read: a 401 or 403 from Claude's request, no access token to send ([resets.js:126](../../../src/providers/claude/resets.js#L126)), or an `agy` answer that says the account is signed out.
+  - `signedOut`, when the answer says this account can't be read: a 401 or 403 from Claude's request, no stored credentials to send, or an `agy` answer that says the account is signed out. A Keychain read that times out or is denied also yields no token today ([resets.js:37-41](../../../src/providers/claude/resets.js#L37-L41)). That is `failed` with `unreadable`, not `signedOut`.
   - `failed`, for everything else, with its reason code:
     - `timeout`;
     - `notFound` for a program that didn't start, which includes a Claude Code version that couldn't be read ([resets.js:131](../../../src/providers/claude/resets.js#L131));
@@ -187,7 +199,7 @@ If the two can't be told apart, treat both as `failed`. A signed-out account's q
 **Test.**
 
 - Add a fake `agy` to `test/support/fake-programs.js` that answers, hangs past the deadline, answers with an error, answers as the check found a signed-out account does, then recovers. Pass the deadline in so the test doesn't wait 20 seconds. Check that the quota is kept with its original time after `failed`, is cleared after `signedOut`, and shows empty rings for windows that expire during the outage.
-- In `test/host/claude-usage.test.js`, a reset request that fails, or comes back with a 429 or a 500, keeps the grants. One that comes back with a 401 clears them.
+- In `test/host/claude-usage.test.js`, a reset request that fails, or comes back with a 429 or a 500, keeps the grants. One that comes back with a 401 clears them, and a Keychain read that fails keeps them.
 
 **Changelog.** `Fixed`: Gemini's quota stays visible when one `agy usage` run fails. `Fixed`: Claude's **Usage Resets** stays visible when one reset request fails.
 
@@ -213,6 +225,7 @@ Record what the renamed field and the missing `rateLimits` did to a good kept st
 - Count a read as failed, with `invalidResponse`, when the answer lacks a field the protocol schema requires: an answer without `rateLimits`, a window without `usedPercent`, or a resets summary without `availableCount`.
 - The schema lets a window come without `windowDurationMins`. Keep skipping such a window, as today. It isn't a failed read.
 - The schema lets `rateLimitResetCredits` be null, and lets `rateLimits` come with no windows. Each is an empty reading, and still replaces the kept status.
+- Take `rateLimits` only when its `limitId` is `codex` or missing. The app server fills it from the bucket named `codex`, or from the first bucket when there is none, so another bucket's windows can arrive under it. Any other `limitId` is an empty reading.
 - Ignore a kept status older than 7 days, the cut-off the logs' limits already use, including one read from the shared file.
 - Leave out a reset whose expiry has passed, and lower the count to match.
 - Show when the resets were read once that reading is more than 10 minutes old, which is two polls.
@@ -227,13 +240,13 @@ Record what the renamed field and the missing `rateLimits` did to a good kept st
 
 **Changelog.** `Fixed`: Codex's **Usage Resets** no longer shows expired resets, and says when an older reading was taken.
 
-### 5. Make an unanswered Codex reset safe to retry
+### 5. Make a Codex reset with an unknown outcome safe to retry
 
 **Status:** Not started.
 
-**Problem.** Using a reset has the same 30-second deadline as any other request. If the server applied the reset but its answer never arrived, Statumo shows **Couldn't reset Codex usage** and reads the resets again ([codex-resets.js:223-227](../../../src/host/codex-resets.js#L223-L227)). Running the command again offers the reset that now expires soonest, often under the same title, and sends it with a new idempotency key ([live.js:124](../../../src/providers/codex/live.js#L124)). That can spend a second reset by mistake, and a used reset can't be given back.
+**Problem.** The app server is a local program that forwards a reset to OpenAI. It gives up after 10 seconds and answers with an error, and by then OpenAI may have applied the reset. Statumo shows **Couldn't reset Codex usage**, followed by the server's raw message, and reads the resets again ([codex-resets.js:223-227](../../../src/host/codex-resets.js#L223-L227)). Running the command again offers the reset that now expires soonest, often under the same title, and sends it with a new idempotency key ([live.js:124](../../../src/providers/codex/live.js#L124)). That can spend a second reset by mistake, and a used reset can't be given back.
 
-An error answer can hide the same thing. The app server is a local program that forwards the request to OpenAI, so it can answer with an error after the reset was applied. The client keeps only the error's message ([app-server.js:150](../../../src/providers/codex/app-server.js#L150)).
+The same follows when the app server stops, or hangs past Statumo's own 30-second deadline, which is rarer. The client can't tell either case from a refusal that reached nobody, because it keeps only the error's message ([app-server.js:150](../../../src/providers/codex/app-server.js#L150)).
 
 **Finding.** The protocol schema covers this case:
 
@@ -241,7 +254,11 @@ An error answer can hide the same thing. The app server is a local program that 
 - The `alreadyRedeemed` outcome means the same key already completed a reset.
 - The list of resets can be capped, so a reset missing from it proves nothing.
 
-On the build that ships with the Codex extension, a method the server doesn't know is answered with code `-32600`, **Invalid request**, and the server forwards nothing. That was checked with a made-up method and an empty Codex home.
+The app server's public source shows which errors are conclusive (`codex-rs/app-server/src/request_processors/account_processor/rate_limit_resets.rs` in the `openai/codex` repository):
+
+- It answers with code `-32600`, **Invalid request**, only from checks made before it forwards anything: an empty key or reset ID, no sign-in, or a sign-in that isn't ChatGPT's. The build that ships with the Codex extension answers a made-up method the same way, checked with an empty Codex home.
+- It gives OpenAI 10 seconds, then answers with an internal error. A request to OpenAI that fails gets the same kind of error.
+- An error's text can run to several kilobytes. The one for an unknown method lists every method the server knows.
 
 **Fix.**
 
@@ -249,9 +266,10 @@ On the build that ships with the Codex extension, a method the server doesn't kn
   - not sent, when the program didn't start or the handshake failed. The request goes out only after the handshake is answered ([app-server.js:136-143](../../../src/providers/codex/app-server.js#L136-L143)).
   - unanswered, when the request went out and no answer came back;
   - refused, when the server answered with an error.
-- Two failures are conclusive, because nothing reached OpenAI: a request that was not sent, and a refusal with code `-32600`. They keep today's message, and nothing is sent again or remembered.
-- Every other failure leaves the outcome unknown: an unanswered request, or a refusal with any other code. Send the request again once, with the same reset ID and the same key. `reset` means it went through now. `alreadyRedeemed` means the first attempt had gone through. Report both as a reset that worked.
+- Two failures are conclusive, because nothing reached OpenAI: a request that was not sent, and a refusal with code `-32600`. They say the reset wasn't used, and nothing is sent again or remembered.
+- Every other failure leaves the outcome unknown: a refusal with any other code, or an unanswered request. Send the request again once, with the same reset ID and the same key. `reset` means it went through now. `alreadyRedeemed` means the first attempt had gone through. Report both as a reset that worked.
 - Reword the `alreadyRedeemed` message ([live.js:48](../../../src/providers/codex/live.js#L48)), which says the reset was already used.
+- Word every failure message by its reason code, and keep the server's raw text for the debug log. Today the pop-up shows that text in full ([codex-resets.js:224](../../../src/host/codex-resets.js#L224)).
 - If the second request also leaves the outcome unknown, say so. Remember the reset's ID and key for this Codex home, in the profile storage the shared status uses, so other windows and a restart see it too.
 - The next time the command runs, do the usual fresh read, then offer the remembered reset with its key, not the reset that expires soonest. When the fresh read no longer lists that reset, the dialog says an earlier attempt got no answer and asks whether to check it.
 - Any outcome the server gives settles a remembered reset. Forget it then, or once its expiry passes.
@@ -259,14 +277,15 @@ On the build that ships with the Codex extension, a method the server doesn't kn
 
 **Test.** In `test/host/codex-resets.test.js`, with the fake Codex:
 
-- a request that is never sent, or is refused with code `-32600`, shows today's failure message, and nothing is sent again or remembered;
-- after an unanswered request, or a refusal with another code, the second request carries the same ID and key, and `alreadyRedeemed` shows the message for a reset that worked;
+- after a refusal with a code other than `-32600`, or an unanswered request, the second request carries the same ID and key, and `alreadyRedeemed` shows the message for a reset that worked;
+- a request that is never sent, or is refused with code `-32600`, says the reset wasn't used, and nothing is sent again or remembered;
+- no message holds the server's raw text;
 - two requests with no clear outcome show the unknown message, and the next run offers the same reset with the same key;
 - no other reset is submitted while one is remembered.
 
 Use only the fake program. Never test this step with a real reset, in the VM or anywhere else.
 
-**Changelog.** `Fixed`: a Codex reset that gets no answer, or an unclear error, is sent again safely, and can no longer lead to a second reset being used by mistake.
+**Changelog.** `Fixed`: a Codex reset that gets no answer, or an unclear error, is sent again safely, and can no longer lead to a second reset being used by mistake. Say in the README's Privacy section that profile storage can hold a reset's ID and key until its outcome is known.
 
 ### 6. Keep the opt-in launchers working after an update
 
@@ -344,6 +363,9 @@ These tests skip Windows.
 - Report the Usage mod's inputs as `unsupportedVersion` while Claude Code is older than the mod's minimum ([mod/plan.js:97-107](../../../src/mod/plan.js#L97-L107)). Such a version loads the mod, but the mod reports nothing. Statumo already reads the version on each usage fetch and when it checks the mod ([resets.js:129](../../../src/providers/claude/resets.js#L129), [prompt.js:81](../../../src/mod/prompt.js#L81)), and keeps neither result.
   - That version belongs to the command line Statumo uses, which isn't always the one running the chat ([README.md:60](../../../README.md#L60)). Word the reason as the version Statumo found.
   - Don't report it when the mod has written a file since the version was read. The mod is working then, whatever the version says.
+- Keep, beside each provider's minimum version, the newest version Statumo was checked with: Claude Code for the Usage mod, the Codex CLI, and `agy`. Update it in the commit that checks a newer version.
+  - The mod swallows every error. A newer Claude Code that changes what it hands the mod leaves cached limits and no context, and nothing fails.
+  - Statumo has no sure sign of that. Its own usage fetch rewrites `.claude.json`, and it finds transcripts only through the mod's files ([claude/index.js:181](../../../src/providers/claude/index.js#L181)). The checked version gives the report in step 10 something to show.
 - Keep attempts out of `ToolUsage`. The usage says what was observed, and `sources()` says what was tried.
 
 **Test.** For each provider, tests say which source won for older, newer, tied, and out-of-order readings, mark each inferred reading, and show that a failed attempt never changes `observedAt`. Also check that:
@@ -364,30 +386,32 @@ These tests skip Windows.
 | --- | --- |
 | Claude's usage cache | The account ID. A cache for another account is already ignored. |
 | The Usage mod's `limits.json` and session files | None. The limits are dated by the file's modified time ([limits.js:60](../../../src/providers/claude/limits.js#L60)). |
-| Codex's live status | An `accountId`, when the backend supplies one. Statumo doesn't read it ([live.js:105-114](../../../src/providers/codex/live.js#L105-L114)), and the shared file is named for the Codex home alone. |
+| Codex's sign-in file | The account ID, in `tokens.account_id`. Statumo opens the file on every pass and keeps only `auth_mode` ([codex/account.js:41](../../../src/providers/codex/account.js#L41)). |
+| Codex's live status | An `accountId`, when the backend supplies one, which Codex compares with the sign-in file's. Statumo doesn't read it ([live.js:105-114](../../../src/providers/codex/live.js#L105-L114)), and the shared file is named for the Codex home alone. |
 | Codex's logs | None. |
 | Gemini's terminal feed | A fingerprint of the account's email. |
 | `agy usage` | None. |
 
-**Check, in the VM.** Record here whether the answer to `account/rateLimits/read` has an `accountId`. The check needs a Codex account signed in inside the VM, which only the user can do. Ask the user to sign in there, or to run the read and report the result. Until it's recorded, leave the Codex part of the fix out, and Codex behaves as today.
+**Finding.** Codex's sign-in file gives the account without a request. A local `auth.json` holds `tokens.account_id`, checked by key name only. The app server's public source compares the backend's account ID with that value before it trusts account-bound content. An API-key sign-in has no tokens, so it has no account to compare.
 
 **Decision (the user's).** Ask before implementing:
 
-- **Codex.** Keeping a fingerprint of `accountId` adds to what the shared file stores, so the README's Privacy section changes. The alternative is to leave Codex as it is and document the limit.
+- **Codex.** Keeping a fingerprint of the sign-in file's account ID adds to what Statumo keeps from that file and to what the shared file stores, so the README's Privacy section changes. The alternative is to leave Codex as it is and document the limit.
 - **Claude.** Act on a change Statumo sees while it runs, which is recommended, or have the mod write the account ID into its files, which needs a new mod version.
 
 **Fix, as recommended.**
 
 - **Claude.** When the reader sees the account ID change between reads, including to signed out, ignore `limits.json` until the mod rewrites it.
 - **Codex.**
-  - Keep a fingerprint of `accountId`, never the ID itself, with the kept status and in the shared file.
-  - When a read reports a different account than the kept one, record that read's time. Ignore live readings and log limits from before it.
+  - Keep a fingerprint of the sign-in file's `tokens.account_id`, never the ID itself, with the kept status and in the shared file.
+  - When the fingerprint changes, including to none, record the time. Ignore live readings and log limits from before it.
   - Keep that time in the shared file, so other windows and a restart apply it too. Don't delete the shared file, which another window may have just written.
-  - With no `accountId`, behave as today.
+  - Drop a live answer whose `accountId` is present and has a different fingerprint. The sign-in changed while the read was in flight.
+  - With no account ID in the sign-in file, behave as today.
 - **Gemini.** The CLI's quota relies on `signedOut` from step 3.
 - Say in the README that a Claude sign-in change made while VS Code is closed can show the previous account's limits until the next reading.
 
-**Test.** For Claude and Codex, a sign-in change clears what was kept for the previous account. A second window that starts after a Codex change ignores the older log limits. A read with no `accountId` changes nothing.
+**Test.** For Claude and Codex, a sign-in change clears what was kept for the previous account. A second window that starts after a Codex change ignores the older log limits. A sign-in file with no account ID changes nothing, and a live answer for another account is dropped.
 
 **Changelog.** `Fixed`: after a sign-in change, Statumo no longer shows the previous account's limits where it can tell the accounts apart.
 
@@ -428,7 +452,7 @@ These tests skip Windows.
   - the source chosen for each reading;
   - the last attempt, the last success, the last time the input gave a reading, and the reason code;
   - a recovery step where there is one, such as updating Claude Code or setting the CLI path.
-- Add Statumo's version, the VS Code version, the platform, and each program's version. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
+- Add Statumo's version, the VS Code version, the platform, and each program's version beside the newest version Statumo was checked with. Say so when the installed one is newer. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
 - Build the report from an allowlist of fields. It never includes raw responses, transcripts, chat titles, paths, account or reset IDs, email addresses, or credentials.
 - Hold the log to the same rule at its default level. Log a reason code and the input's name there, and stop logging the reset's ID. Log raw file errors and program messages only at the debug level, which the user turns on.
 
@@ -450,20 +474,21 @@ These tests skip Windows.
 
 - **Fixtures.** When an upstream change breaks a reading, save the smallest input that shows it under `test/providers/fixtures/<provider>/`, named for the provider's version and the case, with the expected reading beside it. Replay it through the reader the extension uses, and check what the item shows. Cover added fields, missing fields, and a truncated write where each behaves differently, and check that the next valid input restores the reading.
 - **Guard.** Fixtures need working folders and IDs, so they use named placeholders: working folders under `/workspace/`, a home folder of `/home/user`, email addresses at `example.com`, and IDs from a short list kept beside the guard. Add a test that fails when a file under `test/providers/fixtures/` holds any other absolute path, email address, or ID.
-- **Scheduled check.** Add a workflow that runs weekly, and can be started by hand after a Codex release. It installs the Codex CLI from npm (`@openai/codex`) at a pinned known-good version and at the latest one, and runs `codex app-server generate-json-schema`. It needs no sign-in.
+- **Scheduled check.** Add a workflow that runs weekly, and can be started by hand after a Codex release. It reads the app server's schema files from the public `openai/codex` repository, under `codex-rs/app-server-protocol/schema/json/`, at the latest release tag and at `main`. That needs no install and no sign-in, and `main` warns before a release ships.
   - Check that every property and enum value in the sample answers the tests use is defined in the schema: `rateLimitsAnswer` in [fake-programs.js](../../../test/support/fake-programs.js), and the thread messages in [codex-waiting.test.js](../../../test/providers/codex-waiting.test.js). Extend the samples to carry every field the readers use.
+  - Check what Statumo sends too: the two account methods and their parameter names, the thread methods, and the four reset outcomes. Keep those names in one list that the client and the check both read.
   - Don't validate the samples against the schema. It requires few fields and allows extra ones, so a renamed field would still validate.
   - The readers' tests use the same samples, so the check can't drift from the code without a test failing.
-  - Write both versions and any missing names to the job summary, and fail the run. Fail with a different message when the CLI couldn't be installed, since that isn't an upstream change.
-  - The first run confirms that the npm build has `generate-json-schema`. Record the result under the finding below.
+  - Write both refs and any missing names to the job summary, and fail the run. Fail with a different message when the files couldn't be fetched, since that isn't an upstream change.
+  - Before relying on it, confirm that the repository's files match what `codex app-server generate-json-schema` writes on the extension's build. Record the result under the finding below.
   - GitHub turns off a scheduled workflow in a public repository after 60 days without activity. Say so in the workflow's header comment, and check that it's still on before each release.
   - A scheduled workflow runs only from the default branch, so the check starts once this reaches `main`.
 - **What the check doesn't cover.** It reads Codex's app server protocol only. Claude Code and Antigravity publish nothing comparable that needs no sign-in. Their changes are caught by the changed-shapes rule, by the last-reading times from step 7, and by fixtures.
 - **Wider checks.** Add them only when a failure calls for one. The wrapper on macOS arm64, and anything that opens a VS Code window, runs in the `statumo-test` VM. When changing extension-host behavior, check VS Code 1.100, the minimum, and a current version.
 
-**Finding.** On codex-cli 0.174.0-alpha.17, the build that ships with the Codex extension, the generated schema names every account method, thread method, field, status flag, and outcome that [live.js](../../../src/providers/codex/live.js) and [waiting-protocol.js](../../../src/providers/codex/waiting-protocol.js) read. It generates the same schema with an empty Codex home, so it needs no sign-in. The extension's build can differ from the npm version, so a failure in the scheduled check is a warning to test with the extension's build, not proof that it broke.
+**Finding.** On codex-cli 0.174.0-alpha.17, the build that ships with the Codex extension, the generated schema names every account method, thread method, field, status flag, and outcome that [live.js](../../../src/providers/codex/live.js) and [waiting-protocol.js](../../../src/providers/codex/waiting-protocol.js) read. It generates the same schema with an empty Codex home, so it needs no sign-in. The extension's build can differ from the repository's, so a failure in the scheduled check is a warning to test with the extension's build, not proof that it broke.
 
-The npm package installs one binary for each platform. The macOS arm64 binary of 0.174.0 holds the name `generate-json-schema`, but the command hasn't been run from the npm build.
+The public repository carries the same kind of schema files, such as `codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json`. They haven't been compared with the generated ones. Installing the CLI from npm (`@openai/codex`) is the fallback. Its macOS arm64 binary of 0.174.0 holds the name `generate-json-schema`, but the command hasn't been run from that build.
 
 **Test.** The guard test, and unit tests for the schema check against a small sample schema with a name present and a name missing.
 
@@ -483,5 +508,6 @@ The npm package installs one binary for each platform. The macOS arm64 binary of
 - After each commit: `npm run lint` and `npm test`.
 - Each fix first reproduces its failure in a test, through the real wiring: a fake program, the real reader, or the refresh loop. Don't inject a failure the extension can't produce.
 - In the VM, check what users see for steps 1, 3, 4, 5, 6, 9 and 10. Use the fake Codex program for steps 4 and 5.
-- Two checks need an account signed in inside the VM, which the user provides: the second `agy usage` run in step 3, and the `accountId` check in step 8.
-- Steps 1 to 6 are independent. Step 7 comes before steps 9 and 10. Steps 8 and 11 can be done at any time.
+- One check needs an account signed in inside the VM, which the user provides: the second `agy usage` run in step 3.
+- Steps 1 to 6 can be done in any order. The first one done adds the reason codes and the changed-shapes rule as shared code for the rest. Step 3's Gemini test waits for its VM check.
+- Step 7 comes before steps 9 and 10. Step 8's Gemini part needs step 3. Step 11 can be done at any time.

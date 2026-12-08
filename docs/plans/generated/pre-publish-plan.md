@@ -4,7 +4,7 @@
 
 Before Statumo is published publicly, we checked how other users get their Claude and Codex subscription readings, and what they have to allow.
 
-**How users get readings.** Nobody links an account. Statumo reuses the Claude Code and Codex sign-ins already on the user's machine, and makes no network requests of its own:
+**How users get readings.** Nobody links an account. Statumo reuses the Claude Code and Codex sign-ins already on the user's machine. Its one network request of its own asks Anthropic which Claude usage resets are available:
 
 | | What the user needs | Where readings come from |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** The Marketplace page shows the README. The Privacy section is complete but near the end, so most users won't see what Statumo runs and reads.
 
-**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes no network requests of its own, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod. Link to **Privacy** for the details.
+**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod. Link to **Privacy** for the details.
 
 ### 7. Check the providers' terms
 
