@@ -168,3 +168,4 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window.
 - Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.
+- Before publishing: steps 5 and 6 of the [anti-fragility plan](anti-fragile-plan.md) are done. A Codex reset can't be undone, and a launcher left pointing at a deleted folder stops Codex from starting.
