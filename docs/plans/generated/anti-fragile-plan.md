@@ -22,9 +22,10 @@ Statumo reads files and runs programs that belong to Claude Code, Codex, and Ant
 | `agy usage` answers with an error | Quota cleared | None | |
 | Gemini terminal feed, account ambiguous | Workspace context without quota | None | |
 | Codex app server | The logs' limits, and the last live reading with no age limit | The reading is dated, expired resets are dropped, and it's ignored after 7 days | 4 |
+| A Codex reset that gets no answer | **Couldn't reset**, and a retry can spend a second reset | Sent again with the same key, which can't spend a second reset | 5 |
 | Codex waiting wrapper | The rollout's working or idle status, once a wait goes 15 seconds unconfirmed | None | |
-| `claude -p /usage` | The last cache, or the mod's limits when they're newer | None, apart from the note in step 6 | |
-| A Codex reset that gets no answer | **Couldn't reset**, and a retry can spend a second reset | Reports whether the reset was used | 7 |
+| `claude -p /usage` | The last cache, or the mod's limits when they're newer | None, apart from the note in step 8 | |
+| A sign-in change | The previous account's readings, from any source that carries no account | Readings from before the change are ignored where Statumo can see the change | 7 |
 
 **Behavior to keep.** These already work. Where one has no test, add a regression test in the step that touches its code:
 
@@ -46,6 +47,8 @@ Steps that open VS Code windows run in the `statumo-test` Tart VM, never on the 
 
 Each step has a status line. Update it as the work moves, and record what a check finds under its step.
 
+**Reason codes.** A failure is kept as one of these codes, never as raw text: `timeout`, `notFound`, `refused`, `invalidResponse`, `unreadable`, or `unsupportedVersion`. Steps 2 to 5 keep the code where the failure is caught. Step 6 gives the hover and the diagnostics report one place to read them.
+
 ---
 
 ## Phase 1: Contain failures
@@ -59,12 +62,21 @@ Each step has a status line. Update it as the work moves, and record what a chec
 **Fix.**
 
 - Each tool gives a scope key built from what its read depends on: the workspace folders, plus the Claude profile, the Codex home, or Gemini's feed folder and CLI path.
-- The loop keeps each tool's last usage with its key. When a read fails and the key still matches, it redraws that usage with the current settings and clock. The view's existing rules then expire limits, waits, working chats, and idle context.
+- The loop keeps each tool's last usage with its key. When a read fails and the key still matches, it redraws that usage with the current settings and clock. The view's existing rules then expire limits, Claude's waits, working chats, and idle context.
+- Two expiry rules are applied by the readers when they read, so the view can't apply them to a kept usage. Each tool gives an `age` function beside its scope key, and the loop runs the kept usage through it before each redraw:
+  - Codex's drops a wrapper status that is more than 15 seconds old ([waiting.js:85](../../../src/providers/codex/waiting.js#L85)), along with `isActivityLive`. Without that, a kept session marked live never goes idle ([activity.js:69](../../../src/usage/activity.js#L69)).
+  - Gemini's empties a window that is past its reset ([gemini/index.js:42](../../../src/providers/gemini/index.js#L42)). Without that, the view would show it as 0%.
+  - Claude's changes nothing.
 - When the key differs, or nothing is kept, the loop hides the item.
 - A read that resolves `null` still hides the item at once. `null` says there's nothing to show; a rejection says the read failed.
 - A kept limit with no reset time has nothing to expire by. Drop it from the kept usage one window length after it was observed. This applies only to usage kept after a failed read, never to what a successful read returns. Claude's idle 5-hour window reports usage with no reset time ([account.js:152-153](../../../src/providers/claude/account.js#L152-L153)) and must keep showing.
 
-**Test.** In `test/refresh.test.js`, with a controlled clock, a tool whose read succeeds, rejects across a reset time and a wait's expiry, then recovers. Check that each failed pass redraws with the new time, that a scope change hides the item, that a failure on the first pass draws nothing, and that the other tools keep refreshing.
+**Test.** In `test/refresh.test.js`, with a controlled clock, a tool whose read succeeds, rejects across a reset time and a wait's expiry, then recovers. Check that:
+
+- each failed pass redraws with the new time;
+- a kept Codex session marked live goes idle, and a kept Gemini window past its reset shows an empty ring;
+- a scope change hides the item, and a failure on the first pass draws nothing;
+- the other tools keep refreshing.
 
 **Changelog.** `Fixed`: an item no longer keeps an expired waiting arrow or reset time while its usage can't be read.
 
@@ -76,13 +88,14 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Fix.**
 
-- Give `createCachedJson` and `createTailScanner` the rule the JSON reader already has for a file caught mid-write. On a read error, return the file's last good value from this session, or its empty value when there is none, and record the error's code for step 5.
+- Give `createCachedJson` and `createTailScanner` the rule the JSON reader already has for a file caught mid-write. On a read error, return the file's last good value from this session, or its empty value when there is none, and keep the `unreadable` code beside it.
+- A folder that can't be listed gives its last listing. That covers Claude's sessions folder and status folders ([sessions.js:91](../../../src/providers/claude/sessions.js#L91), [sessions.js:154](../../../src/providers/claude/sessions.js#L154)) and Codex's day folders.
 - A missing file still clears its value at once, since that says the file was removed.
-- In the Codex reader, skip a session log or day folder that can't be read, and carry on with the rest.
+- In the Codex reader, a session log that can't be read keeps its last reading. Skip a log only when it has no earlier reading. Skipping the log of the workspace's chat would switch the item to an older chat for that pass ([codex/index.js:94-106](../../../src/providers/codex/index.js#L94-L106)).
 
 This covers Claude's session files, status files, `limits.json`, `.claude.json`, and transcripts, and Codex's day folders, session logs, `session_index.jsonl`, and `auth.json`. After this step a read rejects only on an error nobody planned for, which step 1 handles.
 
-**Test.** Fail one input at a time with a permission error. Check that the rest of the usage still comes back, that the failed input keeps its last value, and that removing the file clears it.
+**Test.** Fail one input at a time with a permission error. Check that the rest of the usage still comes back, that the failed input keeps its last value, that removing the file clears it, and that the Codex item stays on the same chat.
 
 **Changelog.** `Fixed`: a session title or sign-in file that can't be read no longer hides a provider's limits.
 
@@ -90,18 +103,18 @@ This covers Claude's session files, status files, `limits.json`, `.claude.json`,
 
 **Status:** Not started.
 
-**Problem.** `fetchGeminiLimits` returns `null` alike for a timeout, a missing program, an error answer, and an account with no Gemini quota ([gemini/cli.js:54-56](../../../src/providers/gemini/cli.js#L54-L56)), and the controller stores that `null` ([gemini-usage.js:59-66](../../../src/host/gemini-usage.js#L59-L66)). One failed `agy usage` run clears a valid quota and hides the item until the next fetch succeeds. With `statumo.gemini.autoFetch` off, that waits for the user. In terminal mode, a folder read that fails clears the snapshots the same way ([snapshots.js:224-226](../../../src/providers/gemini/snapshots.js#L224-L226)).
+**Problem.** `fetchGeminiLimits` returns `null` alike for a timeout, a missing program, an error answer, and an account with no Gemini quota ([gemini/cli.js:54-56](../../../src/providers/gemini/cli.js#L54-L56)), and the controller stores that `null` ([gemini-usage.js:59-66](../../../src/host/gemini-usage.js#L59-L66)). One failed `agy usage` run clears a valid quota and hides the item until the next fetch succeeds. In terminal mode, a folder read that fails clears the snapshots the same way ([snapshots.js:224-226](../../../src/providers/gemini/snapshots.js#L224-L226)).
 
 **Fix.**
 
 - Have `fetchGeminiLimits` return one of three outcomes, still with no raw output or error text:
   - `answered`, with the limits, or none when the account reports no Gemini windows;
   - `refused`, when the CLI printed a response that parses but isn't a success;
-  - `noAnswer`, for a timeout, a program that didn't start, or output that isn't JSON.
+  - `noAnswer`, with the reason code: `timeout`, `notFound` for a program that didn't start, or `invalidResponse` for output that isn't JSON.
 - `answered` and `refused` replace the stored quota, as today. `noAnswer` keeps the stored quota for the same CLI path, with its original read time.
 - Expired windows already clear when drawn ([gemini/index.js:42](../../../src/providers/gemini/index.js#L42)). A kept window with no reset time clears one window length after it was read.
 - In terminal mode, tell a missing or non-private folder, which has no snapshots, from a read that failed, which keeps the last snapshots.
-- Record each outcome and its time for step 5.
+- When a manual fetch gets no answer while a kept quota is showing, say the refresh failed and the quota shown is older. Today's message says the quota is unavailable ([extension.js:183](../../../src/extension.js#L183)).
 
 **Check, in the VM.** Run `agy usage --output-format json` while signed out and record here what it prints. Sign-out should land in `refused`, so it clears the quota. If it prints nothing that parses, a signed-out account's quota stays until its windows reset, and the README's Gemini section should say so.
 
@@ -118,64 +131,123 @@ This covers Claude's session files, status files, `limits.json`, `.claude.json`,
 - No test runs the real client against a server that answers wrongly.
 - The kept status has no age limit, in memory or in the shared file. **Usage Resets** can show a count, a next expiry, and **Use reset** from a reading of any age, with no date ([codex/index.js:144](../../../src/providers/codex/index.js#L144)).
 
-**Check.** With the fake Codex program, answer `account/rateLimits/read` with an unknown-method error, then a changed shape, then nothing until the deadline. Each time, check that:
+**Check.** With the fake Codex program, answer `account/rateLimits/read` with an unknown-method error, then with a field renamed inside a window, then with nothing until the deadline. Each time, check that:
 
 - the Codex item still shows the logs' limits;
 - there are no error pop-ups, and at most one line in the output channel for each distinct failure;
 - the hover hides **Usage Resets** when no read has succeeded for this Codex home.
 
-Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` replaces a good kept status. Today it does ([live.js:178-192](../../../src/providers/codex/live.js#L178-L192)).
+Record what the renamed field did to a good kept status. Today an answer that can't be read replaces it with nothing ([live.js:178-192](../../../src/providers/codex/live.js#L178-L192)).
 
 **Fix.**
 
-- Count an answer that has neither field as a failed read, and leave the kept status alone. An answer that has them empty still replaces it.
+- Count a read as failed, with `invalidResponse`, when a value is present and not null but can't be read, such as a window without `windowDurationMins`. A value that is null or absent is an empty reading, and still replaces the kept status.
 - Ignore a kept status older than 7 days, the cut-off the logs' limits already use, including one read from the shared file.
 - Leave out a reset whose expiry has passed, and lower the count to match.
 - Show when the resets were read once that reading is more than 10 minutes old, which is two polls.
 - Whatever else the check turns up.
 
-**Test.** Keep the check's three server cases as tests, and add one for each rule above.
+**Watch.** The protocol schema describes `rateLimits` as a backward-compatible view beside `rateLimitsByLimitId`. Statumo reads only `rateLimits`, so its removal is the change to expect. Step 10's scheduled check reports it.
+
+**Test.** Keep the check's three server cases as tests, and add one for each rule above. The fake Codex always answers ([fake-programs.js:36-52](../../../test/support/fake-programs.js#L36-L52)), so give it a way to log a request and leave it unanswered. Pass the deadline in so the test doesn't wait 30 seconds.
 
 **Changelog.** `Fixed`: Codex's **Usage Resets** no longer shows expired resets, and says when an older reading was taken.
+
+### 5. Make an unanswered Codex reset safe to retry
+
+**Status:** Not started.
+
+**Problem.** Using a reset has the same 30-second deadline as any other request. If the server applied the reset but its answer never arrived, Statumo shows **Couldn't reset Codex usage** and reads the resets again ([codex-resets.js:223-227](../../../src/host/codex-resets.js#L223-L227)). Running the command again offers the reset that now expires soonest, often under the same title, and sends it with a new idempotency key ([live.js:124](../../../src/providers/codex/live.js#L124)). That can spend a second reset by mistake, and a used reset can't be given back.
+
+**Finding.** The protocol schema covers this case:
+
+- The idempotency key identifies one logical reset attempt, and the same value is to be reused when retrying that attempt.
+- The `alreadyRedeemed` outcome means the same key already completed a reset.
+- The list of resets can be capped, so a reset missing from it proves nothing.
+
+**Fix.**
+
+- Have the app server client say whether a failure came with an answer from the server. A failure without one is unanswered.
+- After an unanswered request, send it again once, with the same reset ID and the same key. `reset` means it went through now. `alreadyRedeemed` means the first attempt had gone through. Report both as a reset that worked.
+- Reword the `alreadyRedeemed` message ([live.js:48](../../../src/providers/codex/live.js#L48)), which says the reset was already used.
+- If the second request is also unanswered, say the outcome is unknown. Remember the reset's ID and key for this Codex home, in the profile storage the shared status uses, so other windows and a restart see it too.
+- The next time the command runs, do the usual fresh read, then offer the remembered reset with its key, not the reset that expires soonest. When the fresh read no longer lists that reset, the dialog says an earlier attempt got no answer and asks whether to check it.
+- Any answer from the server settles a remembered reset. Forget it then, or once its expiry passes.
+- A new attempt still gets a new key. An error answer from the server is conclusive and keeps today's message.
+
+**Test.** In `test/host/codex-resets.test.js`, with the fake Codex leaving the request unanswered:
+
+- the second request carries the same ID and key, and `alreadyRedeemed` shows the message for a reset that worked;
+- two unanswered requests show the unknown message, and the next run offers the same reset with the same key;
+- no other reset is submitted while one is remembered.
+
+Use only the fake program. Never test this step with a real reset, in the VM or anywhere else.
+
+**Changelog.** `Fixed`: a Codex reset that gets no answer is sent again safely, and can no longer lead to a second reset being used by mistake.
 
 ---
 
 ## Phase 2: Explain what's shown
 
-### 5. Record where each reading came from
+### 6. Record where each reading came from
 
 **Status:** Not started.
 
-**Problem.** `ToolUsage` dates its readings with two fields beside the limits, `limitsUpdatedAt` and `fableUpdatedAt` ([model.js:56-57](../../../src/usage/model.js#L56-L57)). It has no place to say which source a reading came from, or that a reading was inferred. Claude's limit stop and Codex's usage-limit error each write an inferred 100% over a reported reading ([claude/index.js:107-108](../../../src/providers/claude/index.js#L107-L108), [scan.js:192-195](../../../src/providers/codex/scan.js#L192-L195)). Each fetcher keeps its last error and attempt time to itself, so the view can't tell a current reading from one a failing source would have replaced.
+**Problem.** `ToolUsage` dates its readings with two fields beside the limits, `limitsUpdatedAt` and `fableUpdatedAt` ([model.js:56-57](../../../src/usage/model.js#L56-L57)). It has no place to say which source a reading came from, or that a reading was inferred. Claude's limit stop and Codex's usage-limit error each write an inferred 100% over a reported reading ([claude/index.js:107-108](../../../src/providers/claude/index.js#L107-L108), [scan.js:192-195](../../../src/providers/codex/scan.js#L192-L195)). Each fetcher keeps its last failure and attempt time to itself, so the view can't tell a current reading from one a failing source would have replaced.
 
 **Fix.**
 
-- Put three fields on each `LimitReading` and `ContextReading`:
+- Put three fields on each `LimitReading`:
   - `source`: `mod`, `cache`, or `transcript` for Claude; `log` or `appServer` for Codex; `cli` or `terminal` for Gemini;
   - `observedAt`: when that source observed it;
-  - `isInferred`: true for Claude's limit stop, Codex's usage-limit error, and Gemini's token count, which is worked out from a percentage ([readings.js:99](../../../src/providers/gemini/readings.js#L99)).
-- Work out the hover's **Limits Read** and **Fable Read** rows from the readings, and remove the two `ToolUsage` fields.
-- Give each tool a `sources()` function beside `read`. For each input it returns the last attempt's time, the last success's time, and a reason code for the last failure: `timeout`, `notFound`, `refused`, `invalidResponse`, `unreadable`, or `unsupportedVersion`. It holds no error text. The fetchers, and the readers from steps 2 to 4, fill it in.
+  - `isInferred`: true for Claude's limit stop and Codex's usage-limit error.
+- Put `source` and `observedAt` on each `ContextReading`, with `isTokenCountEstimated` for Gemini. Its percentage is reported, and only its token count is worked out ([readings.js:99](../../../src/providers/gemini/readings.js#L99)).
+- Work out the hover's **Limits Read** and **Fable Read** rows from the readings, and remove the two `ToolUsage` fields. **Limits Read** shows the newer of the 5-hour and weekly readings' times, as today ([claude/index.js:108](../../../src/providers/claude/index.js#L108)).
+- Give each tool a `sources()` function beside `read`. For each input it returns the last attempt's time, the last success's time, and the reason code of the last failure. The fetchers, and the readers from steps 2 to 5, fill it in.
 - Keep attempts out of `ToolUsage`. The usage says what was observed, and `sources()` says what was tried.
 
-**Decision (the user's).** Ask before implementing what to do where a source carries no account identity:
+**Test.** For each provider, tests say which source won for older, newer, tied, and out-of-order readings, mark each inferred reading, and show that a failed attempt never changes `observedAt`.
+
+**Changelog.** None. Users see nothing new until step 8.
+
+### 7. Keep one account's readings from showing under another
+
+**Status:** Not started.
+
+**Problem.** After a sign-in change, a source that carries no account keeps showing the previous account's readings until something newer arrives:
 
 | Source | Identity it carries |
 | --- | --- |
 | Claude's usage cache | The account ID. A cache for another account is already ignored. |
 | The Usage mod's `limits.json` and session files | None. The limits are dated by the file's modified time ([limits.js:60](../../../src/providers/claude/limits.js#L60)). |
-| Codex's logs, live status, and shared file | None beyond the Codex home folder. `auth.json` is read only for `auth_mode`. |
+| Codex's live status | An `accountId`, when the backend supplies one. Statumo doesn't read it ([live.js:105-114](../../../src/providers/codex/live.js#L105-L114)), and the shared file is named for the Codex home alone. |
+| Codex's logs | None. |
 | Gemini's terminal feed | A fingerprint of the account's email. |
 | `agy usage` | None. |
 
-- **Act on what Statumo can observe, and document the rest (recommended).** When the Claude reader sees the account ID change between reads, ignore `limits.json` until the mod rewrites it. When Codex's `auth.json` goes missing or changes its `auth_mode`, drop the kept live status and its shared file. Gemini's CLI quota relies on `refused` from step 3. Say in the README that a sign-in change made while VS Code is closed can show the previous account's limits until the next reading.
-- **Stamp the account on each source.** Have the mod write the account ID into its files, which needs a new mod version, and keep a fingerprint of the Codex account from `auth.json`. This changes the README's statement that Statumo keeps only `auth_mode` from that file.
+**Check, in the VM.** With a signed-in Codex account, record here whether the answer to `account/rateLimits/read` has an `accountId`. The rest of the Codex fix depends on it.
 
-**Test.** For each provider, tests say which source won for older, newer, tied, and out-of-order readings, mark each inferred reading, and show that a failed attempt never changes `observedAt`. Under the chosen identity rule, a sign-in change clears the account data that was kept.
+**Decision (the user's).** Ask before implementing:
 
-**Changelog.** None. Users see nothing new until step 6.
+- **Codex.** Keeping a fingerprint of `accountId` adds to what the shared file stores, so the README's Privacy section changes. The alternative is to leave Codex as it is and document the limit.
+- **Claude.** Act on a change Statumo sees while it runs, which is recommended, or have the mod write the account ID into its files, which needs a new mod version.
 
-### 6. Explain a degraded reading in the hover and the screen reader label
+**Fix, as recommended.**
+
+- **Claude.** When the reader sees the account ID change between reads, including to signed out, ignore `limits.json` until the mod rewrites it.
+- **Codex.**
+  - Keep a fingerprint of `accountId`, never the ID itself, with the kept status and in the shared file.
+  - When a read reports a different account than the kept one, record that read's time. Ignore live readings and log limits from before it.
+  - Keep that time in the shared file, so other windows and a restart apply it too. Don't delete the shared file, which another window may have just written.
+  - With no `accountId`, behave as today.
+- **Gemini.** The CLI's quota relies on `refused` from step 3.
+- Say in the README that a Claude sign-in change made while VS Code is closed can show the previous account's limits until the next reading.
+
+**Test.** A sign-in change clears what was kept for the previous account, for each provider. A second window that starts after a Codex change ignores the older log limits. A read with no `accountId` changes nothing.
+
+**Changelog.** `Fixed`: after a sign-in change, Statumo no longer shows the previous account's limits where it can tell the accounts apart.
+
+### 8. Explain a degraded reading in the hover and the screen reader label
 
 **Status:** Not started.
 
@@ -188,35 +260,17 @@ Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` r
 - Say the same in the screen reader label.
 - Give each of a window's five states its own wording in the hover and the label:
   - reported, including a reported 0%;
-  - inferred, such as 100% taken from a stopped turn, or Gemini's estimated token count;
+  - inferred, such as 100% taken from a stopped turn;
   - not reported yet;
   - unknown, because a kept reading ran out in step 1 or 3, with when it was last read;
   - not part of the plan, as with `noFiveHour`, which already leaves the window out.
+- Mark Gemini's token count as an estimate.
 
 **Test.** In `test/view/tooltip.test.js` and `test/view/item-view.test.js`, each state has distinct text and a distinct label, and the note appears only under the rule above, with the reading's original time.
 
 **Changelog.** `Added`: the hover and the screen reader label say when a reading is older because its source failed.
 
-### 7. Report what an unanswered Codex reset did
-
-**Status:** Not started.
-
-**Problem.** Using a reset has the same 30-second deadline as any other request. If the server applied the reset but its answer never arrived, Statumo shows **Couldn't reset Codex usage** and reads the resets again ([codex-resets.js:223-227](../../../src/host/codex-resets.js#L223-L227)). The used reset is gone from that reading. Running the command again offers the next reset, often under the same title, and sends it with a new idempotency key ([live.js:124](../../../src/providers/codex/live.js#L124)). That can spend a second reset by mistake.
-
-**Fix.**
-
-- After a request to use a reset that fails with no answer from the server, read the resets again and look for the submitted reset's ID:
-  - gone: say the reset was used;
-  - still listed: say it wasn't used and can be tried again, and reuse the first attempt's idempotency key for that retry;
-  - the read fails, or comes without the details: say the outcome is unknown, and remember the reset.
-- The next time the command runs, settle a remembered reset against the fresh read before offering any reset.
-- An error answer from the server is conclusive and keeps today's message.
-
-**Test.** In `test/host/codex-resets.test.js`, with the fake Codex giving no answer to the request, cover each of the three outcomes. Count the requests in the fake's log to show that no second reset is submitted.
-
-**Changelog.** `Fixed`: a Codex reset that gets no answer now reports whether it was used.
-
-### 8. Add an integration diagnostics report
+### 9. Add an integration diagnostics report
 
 **Status:** Not started.
 
@@ -230,11 +284,11 @@ Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` r
   - the source chosen for each reading;
   - the last success, the last attempt, and the reason code;
   - a recovery step where there is one, such as updating Claude Code or setting the CLI path.
-- Add Statumo's version, the VS Code version, the platform, and each program's version when known.
+- Add Statumo's version, the VS Code version, the platform, and each program's version. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
 - Build the report from an allowlist of fields. It never includes raw responses, transcripts, chat titles, paths, account or reset IDs, email addresses, or credentials.
-- Hold the log to the same rule. Log a reason code and the input's name in place of a raw file error, replace the home folder with `~` in the program messages that are kept, and stop logging the reset's ID.
+- Hold the log to the same rule at its default level. Log a reason code and the input's name there, and stop logging the reset's ID. Log raw file errors and program messages only at the debug level, which the user turns on.
 
-**Test.** Put a recognizable string in every input: a path, an email address, an ID, a token, and a chat title. Check that neither the report nor the log contains any of them, and that the report lists a provider that has no usage.
+**Test.** Put a recognizable string in every input: a path, an email address, an ID, a token, and a chat title. Check that neither the report nor the log at its default level contains any of them, and that the report lists a provider that has no usage.
 
 **Changelog.** `Added`: the command. Add it to the README's Commands and Privacy sections.
 
@@ -242,7 +296,7 @@ Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` r
 
 ## Phase 3: Notice upstream changes
 
-### 9. Catch upstream changes with compatibility tests
+### 10. Catch upstream changes with compatibility tests
 
 **Status:** Not started.
 
@@ -251,15 +305,16 @@ Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` r
 **Fix.**
 
 - **Fixtures.** When an upstream change breaks a reading, save the smallest input that shows it under `test/providers/fixtures/<provider>/`, named for the provider's version and the case, with the expected reading beside it. Replay it through the reader the extension uses, and check what the item shows. Cover added fields, missing fields, and a truncated write where each behaves differently, and check that the next valid input restores the reading.
-- **Guard.** Add a test that fails when a file under `test/providers/fixtures/` holds a home folder path, an email address, or an ID other than the placeholders the tests use.
-- **Scheduled check.** Add a weekly workflow that installs the Codex CLI from npm (`@openai/codex`) at a pinned known-good version and at the latest one, and runs `codex app-server generate-json-schema`. It needs no sign-in. Check that the schema still names every method and field Statumo reads:
-  - the account methods and their fields in [live.js](../../../src/providers/codex/live.js);
-  - the thread methods and status flags in [waiting-protocol.js](../../../src/providers/codex/waiting-protocol.js).
-
-  Export those names from the two files, so the check and the code share one list. Write both versions and any missing names to the job summary, and fail the run. Fail with a different message when the CLI couldn't be installed, since that isn't an upstream change.
+- **Guard.** Fixtures need working folders and IDs, so they use named placeholders: working folders under `/workspace/`, a home folder of `/home/user`, email addresses at `example.com`, and IDs from a short list kept beside the guard. Add a test that fails when a file under `test/providers/fixtures/` holds any other absolute path, email address, or ID.
+- **Scheduled check.** Add a weekly workflow that installs the Codex CLI from npm (`@openai/codex`) at a pinned known-good version and at the latest one, and runs `codex app-server generate-json-schema`. It needs no sign-in.
+  - Check that every property and enum value in the sample answers the tests use is defined in the schema: `rateLimitsAnswer` in [fake-programs.js](../../../test/support/fake-programs.js), and the thread messages in [codex-waiting.test.js](../../../test/providers/codex-waiting.test.js). Extend the samples to carry every field the readers use.
+  - Don't validate the samples against the schema. It requires few fields and allows extra ones, so a renamed field would still validate.
+  - The readers' tests use the same samples, so the check can't drift from the code without a test failing.
+  - Write both versions and any missing names to the job summary, and fail the run. Fail with a different message when the CLI couldn't be installed, since that isn't an upstream change.
+  - A scheduled workflow runs only from the default branch, so the check starts once this reaches `main`.
 - **Wider checks.** Add them only when a failure calls for one. The wrapper on macOS arm64, and anything that opens a VS Code window, runs in the `statumo-test` VM. When changing extension-host behavior, check VS Code 1.100, the minimum, and a current version.
 
-**Finding.** On codex-cli 0.174.0-alpha.17, the build that ships with the Codex extension, the generated schema names every method and field in both files. The extension's build can differ from the npm version, so a failure in the scheduled check is a warning to test with the extension's build, not proof that it broke.
+**Finding.** On codex-cli 0.174.0-alpha.17, the build that ships with the Codex extension, the generated schema names every account method, thread method, field, status flag, and outcome that [live.js](../../../src/providers/codex/live.js) and [waiting-protocol.js](../../../src/providers/codex/waiting-protocol.js) read. The extension's build can differ from the npm version, so a failure in the scheduled check is a warning to test with the extension's build, not proof that it broke.
 
 **Test.** The guard test, and unit tests for the schema check against a small sample schema with a name present and a name missing.
 
@@ -271,11 +326,12 @@ Record whether an answer with neither `rateLimits` nor `rateLimitResetCredits` r
 
 - **Catching a rejection from `getCodexLive` in the adapter.** `getCodexLive` reads a cached file and an in-memory value ([codex-resets.js:112-122](../../../src/host/codex-resets.js#L112-L122)), so it doesn't reject when the app server fails. Step 1 covers a rejection from any source.
 - **Stopping a reset when the Codex home changes after the confirmation.** The reset is used in the home it was read from, and the dialog names that reset. A test covers this, and it stays.
+- **Working out from the list of resets whether one was used.** The list can be capped. Step 5 asks the server with the same key.
 - **Further checks on the Usage mod installer.** It already checks the Claude Code version, the profile, and the opt-out.
 
 ## Verification
 
 - After each commit: `npm run lint` and `npm test`.
 - Each fix first reproduces its failure in a test, through the real wiring: a fake program, the real reader, or the refresh loop. Don't inject a failure the extension can't produce.
-- In the VM, check what users see for steps 1, 3, 4, 6, 7 and 8.
-- Steps 1 to 4 are independent. Step 5 comes before steps 6 and 8. Steps 7 and 9 can be done at any time.
+- In the VM, check what users see for steps 1, 3, 4, 5, 8 and 9. Use the fake Codex program for steps 4 and 5.
+- Steps 1 to 5 are independent. Step 6 comes before steps 8 and 9. Steps 7 and 10 can be done at any time.
