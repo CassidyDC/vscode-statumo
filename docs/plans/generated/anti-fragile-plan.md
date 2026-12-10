@@ -1,4 +1,4 @@
-# Make Statumo resilient to provider changes
+# Make Statumo resilient to provider changes and its own failures
 
 ## Context
 
@@ -9,11 +9,11 @@ Statumo's own parts can fail too. The mod and the helpers run inside the provide
 **What already holds.** Keep these, and don't rebuild them:
 
 - The Codex and Claude fetches run off the refresh loop, and a failed one keeps the last reading ([live.js:229-232](../../../src/providers/codex/live.js#L229-L232), [usage-fetch.js:83-89](../../../src/providers/claude/usage-fetch.js#L83-L89)).
-- Every program and request has a deadline: 30 seconds for `codex app-server`, 60 for `claude -p /usage`, 20 for `agy usage`, and 10 for the Claude reset request.
+- Every program and request has a deadline: 30 seconds for `codex app-server`, 60 for `claude -p /usage`, 120 for the `claude plugin` commands, 20 for `agy usage`, 10 for the Claude reset request, and 5 for the Keychain read and `claude --version`.
 - A JSON file caught mid-write keeps its last good reading ([cached-json.js](../../../src/files/cached-json.js)).
 - Age is worked out when an item is drawn, so a limit past its reset, a working chat gone quiet, a wait gone unconfirmed, and context idle past the cut-off all expire without a new read ([levels.js](../../../src/usage/levels.js), [activity.js](../../../src/usage/activity.js)).
 - A fetch that finishes after the profile changed is dropped ([live.js:178-179](../../../src/providers/codex/live.js#L178-L179), [gemini-usage.js:46](../../../src/host/gemini-usage.js#L46)).
-- The helpers that run inside a provider's tool don't break it. The Codex wrapper relays every byte unchanged ([codex-waiting.test.js:96](../../../test/providers/codex-waiting.test.js#L96)). The status-line helper and the Usage mod swallow their own errors ([statusline.js:46-48](../../../src/providers/gemini/statusline.js#L46-L48), [register.js](../../../claude-mod/hooks/register.js)).
+- The helpers that run inside a provider's tool don't make it fail. They swallow their own errors, though the Usage mod can still hold Claude Code up (step 12). The Codex wrapper relays every byte unchanged ([codex-waiting.test.js:96](../../../test/providers/codex-waiting.test.js#L96)). The status-line helper and the Usage mod swallow their own errors ([statusline.js:46-48](../../../src/providers/gemini/statusline.js#L46-L48), [register.js](../../../claude-mod/hooks/register.js)).
 
 **What fails today.** Each row is a failure the extension produces as it is wired now:
 
@@ -84,7 +84,7 @@ Steps 1 to 5, 14, 17 and 18 keep the code where the failure is caught. Step 7 gi
 - When the record a reader looks for is there but holds none of the keys the reader knows, the input counts as failed, with `invalidResponse`, and keeps its last value.
 - A record that is absent, null, or empty is still an empty reading. Some accounts report nothing.
 
-Steps 2, 3 and 4 name the cases for their inputs. Three inputs can't be told apart this way, so step 7 reports when each last gave a reading:
+Steps 2, 3, 4 and 18 name the cases for their inputs. Three inputs can't be told apart this way, so step 7 reports when each last gave a reading:
 
 - `limits.json`, where a list of kinds Statumo doesn't know is what a gateway account writes ([limits.js:36](../../../src/providers/claude/limits.js#L36));
 - Gemini's quota, where missing buckets are what an account without Gemini quota gets ([readings.js:57](../../../src/providers/gemini/readings.js#L57));
@@ -369,7 +369,7 @@ These tests skip Windows.
   - `isInferred`: true for Claude's limit stop and Codex's usage-limit error.
 - Put `source` and `observedAt` on each `ContextReading`, with `isTokenCountEstimated` for Gemini. Its percentage is reported, and only its token count is worked out ([readings.js:99](../../../src/providers/gemini/readings.js#L99)).
 - Work out the hover's **Limits Read** and **Fable Read** rows from the readings, and remove the two `ToolUsage` fields. **Limits Read** shows the newer of the 5-hour and weekly readings' times, as today ([claude/index.js:108](../../../src/providers/claude/index.js#L108)).
-- Give each tool a `sources()` function beside `read`. For each input it returns five things: the last attempt's time, the last success's time, the time it last gave a reading, the reason code of the last failure, and how long the last read took. The fetchers, and the readers from steps 1 to 5, fill it in. Step 16 adds the durations.
+- Give each tool a `sources()` function beside `read`, filled in by the fetchers and the readers from steps 1 to 5. For each input it returns the last attempt's time, the last success's time, the time it last gave a reading, and the reason code of the last failure. Later steps add three fields: how long the last read took (step 16), when the next attempt is due while the source waits after failures (step 15), and whether a setting has switched the source off (step 19).
   - A read can succeed and give nothing. When the last success is recent and the last reading is old, a provider may have renamed something the changed-shapes rule can't catch.
   - The list includes the tool's read as a whole, which carries `unexpected` after a rejection in step 1.
 - Report the Usage mod's inputs as `unsupportedVersion` while Claude Code is older than the mod's minimum ([mod/plan.js:97-107](../../../src/mod/plan.js#L97-L107)). Such a version loads the mod, but the mod reports nothing. Statumo already reads the version on each usage fetch and when it checks the mod ([resets.js:129](../../../src/providers/claude/resets.js#L129), [prompt.js:81](../../../src/mod/prompt.js#L81)), and keeps neither result.
@@ -464,6 +464,8 @@ These tests skip Windows.
   - each input and whether it's available;
   - the source chosen for each reading;
   - the last attempt, the last success, the last time the input gave a reading, and the reason code;
+  - how long the last read took, and when the next attempt is due while a source waits after failures;
+  - a source switched off in step 19, shown as off, not as failing;
   - a recovery step where there is one, such as updating Claude Code or setting the CLI path.
 - Add Statumo's version, the VS Code version, the platform, and each program's version beside the newest version Statumo was checked with. Say so when the installed one is newer. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
 - Build the report from an allowlist of fields. It never includes raw responses, transcripts, chat titles, paths, account or reset IDs, email addresses, or credentials.
@@ -556,7 +558,7 @@ This assumes Claude Code waits for a handler to pass its event on before it goes
   - `execFile`'s `timeout` and `signal` options stop only the program itself, so use Statumo's own timers in their place. Keep the output limits that `execFile`'s `maxBuffer` gives today.
   - Keep Gemini's cancel when the settings change ([gemini/cli.js:46](../../../src/providers/gemini/cli.js#L46)). An abort stops the group the same way a deadline does.
 - On Windows, keep today's stop. Say so in a comment.
-- When the extension stops, stop every program still running the same way.
+- Every stop, not only a deadline, stops the whole group: the app server after each answer ([app-server.js:106](../../../src/providers/codex/app-server.js#L106)), and every program still running when the extension stops.
 - Keep the deadlines as they are.
 
 **Test.** Add to `test/support/fake-programs.js` a program that starts a child, ignores `SIGTERM`, and writes both process IDs to a file. Run it through each launcher with a short deadline, and check that neither process is running afterward. These tests skip Windows.
@@ -631,12 +633,12 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
   - only a folder that `isPrivateDirectory` accepts, as `readSnapshots` requires ([snapshots.js:211](../../../src/providers/gemini/snapshots.js#L211)), so a `statusLineDirectory` set to a shared folder loses nothing;
   - only files named as the helper names them;
   - never through a link, checked with `lstat`.
-- Read a Gemini reading again only when it has changed. Keep `readSnapshot`'s checks, which `createCachedJson` doesn't make: it refuses to follow a link, requires a file the user owns that others can't read, and caps the size ([snapshots.js:61-70](../../../src/providers/gemini/snapshots.js#L61-L70)). Check the file's modified time, size and inode with `lstat` first, and skip the open when all three match the last read.
+- Read a Gemini reading again only when it has changed. Keep `readSnapshot`'s checks, which `createCachedJson` doesn't make: it refuses to follow a link, requires a file the user owns that others can't read, and caps the size ([snapshots.js:61-70](../../../src/providers/gemini/snapshots.js#L61-L70)). Check the file's status-change time (`ctime`), size and inode with `lstat` first, and skip the open when all three match the last read. Use `ctime`, not the modified time, since a change of owner or permissions moves `ctime` and leaves the modified time alone.
 - Time each pass and each tool's read. Give step 7's `sources()` how long each input's last read took, for step 10's report.
 - Time the JSON parse of each file read whole, such as `.claude.json`, on its own. Waiting on the disk doesn't hold up other extensions, but parsing does, since it runs on the extension host's thread. Log once when a parse takes more than 50 milliseconds, naming the input.
 - Don't limit file sizes until the timings show a need.
 
-**Test.** The prune deletes an old reading and leaves a recent one, a file with another name, a link, and everything in a folder others can read. An unchanged reading isn't opened again, and a reading replaced by a link is still refused. A slow parse is logged once.
+**Test.** The prune deletes an old reading and leaves a recent one, a file with another name, a link, and everything in a folder others can read. An unchanged reading isn't opened again. A reading replaced by a link, or one whose permissions change to let others read it, is read again and refused. A slow parse is logged once.
 
 **Changelog.** `Fixed`: Statumo deletes Gemini status-line readings that haven't changed in 30 days. Say so in the README's Gemini and Privacy sections.
 
@@ -683,15 +685,17 @@ Two kinds of file name their format, and their readers accept only that one: the
 
 **Fix.**
 
-- Repoint the marketplace on every start when the mod is installed, before the offer's checks, whatever the user chose about updates. **Don't Ask Again** stops only the install and update offers, not this repair of Statumo's own marketplace entry. Say so in the README's Claude Code section.
+- Repoint the marketplace at the first start after Statumo's folder changes, when the mod is installed, before the offer's checks, whatever the user chose about updates. **Don't Ask Again** stops only the install and update offers, not this repair of Statumo's own marketplace entry. Say so in the README's Claude Code section.
 - Repoint it only when the folder it names is gone, or holds an older mod than the bundled one.
 - Check only when Statumo's own folder has changed since the last check, as it does after an update. Keep that folder in `globalState`. Otherwise every window would run `claude` three times at every start, including for users who chose **Don't Ask Again**, who run it never today.
+  - Keep the folder only after a check that finished. When `claude` isn't found or a list is `invalidResponse`, the next start checks again.
+  - `globalState` is separate for each VS Code build, so two builds no longer repoint the marketplace back and forth.
 - Apply the changed-shapes rule to both lists. JSON that isn't a list, or a list whose entries hold none of the keys Statumo reads, is `invalidResponse`. Then Statumo makes no offer and doesn't repoint, and logs it once.
 
 **Test.** In `test/mod/plan.test.js` and `test/mod/prompt.test.js`:
 
 - a declined update, and **Don't Ask Again**, still repoint a stale marketplace;
-- a second start from the same folder runs no `claude` command for the repair;
+- a second start from the same folder runs no `claude` command for the repair, and a start after a failed check checks again;
 - a marketplace that names an existing folder with a newer mod is left alone;
 - unreadable output for either list makes no offer and no change.
 
@@ -751,7 +755,7 @@ Two kinds of file name their format, and their readers accept only that one: the
 
 - Now: run the smoke test on Ubuntu on VS Code 1.100.0 and on `stable`, with a `STATUMO_VSCODE_VERSION` variable that `run.js` passes to `runTests`.
 - Once the repository is public: run the unit tests and the smoke test on `macos-latest` as well. The macOS job needs no `xvfb-run`.
-- Name each action by its commit SHA, with the tag in a comment.
+- Name each action by its commit SHA, with the tag in a comment, in every workflow, step 11's scheduled check included.
 - Add `.github/dependabot.yml` for `github-actions` and `npm`, weekly, with the npm updates in one group.
 
 **Test.** CI passes on both VS Code versions, and on both systems once the macOS jobs run.
@@ -775,4 +779,5 @@ Two kinds of file name their format, and their readers accept only that one: the
 - Two checks need an account signed in inside the VM, which the user provides: the second `agy usage` run in step 3, and the delayed turn in step 12.
 - Steps 1 to 6 can be done in any order. Whichever step that records a reason code is done first, step 17 included, adds the codes and the changed-shapes rule as shared code for the rest. Step 3's Gemini test waits for its VM check.
 - Step 7 comes before steps 9 and 10. Step 8's Gemini part needs step 3. Step 11 can be done at any time.
+- Steps 15, 16 and 19 fill fields of step 7's `sources()`. One done before step 7 keeps its data where step 7 can collect it.
 - Step 14 goes with step 1 or after it, since both change the loop. Step 15's handling of `signedOut` and of the kept grants needs step 3. Steps 12 and 17 both bump the mod's version, once if they ship together. Step 20 follows 0.1.0. Steps 13, 16, 18, 19 and 21 can be done at any time.
