@@ -12,7 +12,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createGeminiUsage } from '../../src/host/gemini-usage.js'
 import { createTools } from '../../src/providers/index.js'
-import { geminiUsage, selectSnapshotUsage } from '../../src/providers/gemini/index.js'
+import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../../src/providers/gemini/index.js'
 import { readUsageResult } from '../../src/providers/gemini/readings.js'
 import { readSnapshots, writeReading } from '../../src/providers/gemini/snapshots.js'
 import { buildItemView } from '../../src/view/item-view.js'
@@ -116,6 +116,32 @@ test('uses the workspace chat and the same account’s newest quota without stor
   }
 })
 
+test('keeps a known plan through readings that leave it out and shows only one account’s newest plan', { skip: process.platform === 'win32' }, async t => {
+  /** An isolated snapshot folder. */
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-plan-'))
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+
+  await writeReading(directory, statusPayload(first, { plan_tier: 'Antigravity Starter Quota' }), now.getTime() - 400)
+  await writeReading(directory, statusPayload(first, { plan_tier: undefined, conversation_title: 'Renamed chat' }), now.getTime() - 300)
+
+  assert.equal(soleAccountPlan(await readSnapshots(directory, now)), 'Antigravity Starter Quota')
+  assert.equal(selectSnapshotUsage(await readSnapshots(directory, now), [first], now).plan, 'Antigravity Starter Quota')
+
+  await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat', plan_tier: 'Pro' }), now.getTime() - 200)
+
+  /** Readings from two chats of the same account, the newer with an upgraded plan. */
+  const upgraded = await readSnapshots(directory, now)
+
+  assert.equal(soleAccountPlan(upgraded), 'Pro')
+  assert.equal(selectSnapshotUsage(upgraded, [first], now).plan, 'Pro')
+
+  await writeReading(directory, statusPayload(second, { email: 'other@example.test', plan_tier: 'Ultra' }), now.getTime() - 100)
+
+  assert.equal(soleAccountPlan(await readSnapshots(directory, now)), null)
+  assert.equal(soleAccountPlan([]), null)
+})
+
 test('the packaged helper forwards a custom formatter’s input and supports context-only readings', { skip: process.platform === 'win32' }, async t => {
   /** The isolated destination, helper executable, and raw stdin fixture. */
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-helper-'))
@@ -194,4 +220,50 @@ test('a delayed quota command cannot populate a reconfigured or disabled Gemini 
   assert.equal(usage.latest(secondSettings, [], now), null)
   usage.dispose()
   assert.equal(await usage.fetchNow(), false)
+})
+
+test('shows the status-line helper’s plan beside quota from agy usage', async () => {
+  /** The folders the controller was asked to read. */
+  const reads = []
+
+  /** A controller whose CLI and helper readings are fixtures. */
+  const usage = createGeminiUsage({
+    /** Keep polling inactive so the test controls each read. */
+    isFocused: () => false,
+
+    /** The test observes readings directly. */
+    onChange: () => {},
+
+    /** The test does not open a hover. */
+    onFetchingChange: () => {},
+
+    /**
+     * Return the helper's readings for one account.
+     * @param {string} directory - The folder being read.
+     * @returns {Promise<object[]>} The snapshot fixtures.
+     */
+    read: async directory => {
+      reads.push(directory)
+      return [{ account: 'a'.repeat(64), plan: 'Antigravity Starter Quota', limitsUpdatedAt: now.getTime(), session: null }]
+    },
+
+    /** Report a weekly quota with a quarter used. */
+    fetch: async () => ({ fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } }),
+    planDirectory: '/helper/readings',
+  })
+
+  /** CLI settings without the terminal feed. */
+  const settings = { tools: { gemini: { enabled: true } }, geminiCliPath: null, geminiStatusLineDirectory: null }
+
+  usage.configure(settings)
+  assert.equal(await usage.fetchNow(), true)
+
+  /** The reading and the hover it draws. */
+  const reading = usage.latest(settings, [], now)
+  const tool = createTools().find(entry => entry.id === 'gemini')
+
+  assert.deepEqual(reads, ['/helper/readings'])
+  assert.equal(reading.plan, 'Antigravity Starter Quota')
+  assert.match(buildItemView(tool, reading, viewSettings, now).tooltip, /Plan.*Antigravity Starter Quota/su)
+  usage.dispose()
 })

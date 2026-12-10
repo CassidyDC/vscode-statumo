@@ -44,6 +44,43 @@ function geminiUsage({ session = null, limits: rawLimits, limitsUpdatedAt, plan 
 }
 
 /**
+ * Find the newest plan the status-line helper saw for one account.
+ * @param {object[]} snapshots - The available status-line observations.
+ * @param {string | null} account - The account's fingerprint.
+ * @returns {string | null} The plan as Antigravity reported it, or null when none was reported.
+ */
+function accountPlan(snapshots, account) {
+  /** The newest plan so far and when its snapshot was observed. */
+  let plan = null
+  let planAt = -Infinity
+
+  for (const entry of snapshots) {
+    if (!account || entry.account !== account || !entry.plan) continue
+
+    /** The snapshot's newest observation. */
+    const observedAt = Math.max(entry.session?.updatedAt.getTime() ?? 0, entry.limitsUpdatedAt ?? 0)
+
+    if (observedAt > planAt) {
+      plan = entry.plan
+      planAt = observedAt
+    }
+  }
+
+  return plan
+}
+
+/**
+ * Find the plan for quota that names no account, which the snapshots can supply only when they all describe one account.
+ * @param {object[]} snapshots - The available status-line observations.
+ * @returns {string | null} That account's newest plan, or null when there is none or the account is unclear.
+ */
+function soleAccountPlan(snapshots) {
+  /** The accounts the snapshots identify. */
+  const accounts = new Set(snapshots.map(entry => entry.account).filter(Boolean))
+  return accounts.size === 1 ? accountPlan(snapshots, accounts.values().next().value) : null
+}
+
+/**
  * Read the most recent conversation for this workspace and the newest quota for its account.
  * @param {object[]} snapshots - The available status-line observations.
  * @param {readonly string[]} folders - The workspace folders.
@@ -66,8 +103,8 @@ function selectSnapshotUsage(snapshots, folders, now) {
     .sort((left, right) => right.limitsUpdatedAt - left.limitsUpdatedAt)[0]
 
   /** Usage from the local status feed, where the terminal itself refreshes quota. */
-  const usage = geminiUsage({ ...quota, session: current?.session, plan: quota?.plan ?? current?.plan }, now)
-  return usage ? { ...usage, canFetch: false, plan: isTied ? null : usage.plan } : null
+  const usage = geminiUsage({ ...quota, session: current?.session, plan: accountPlan(snapshots, account) }, now)
+  return usage ? { ...usage, canFetch: false } : null
 }
 
-export { geminiUsage, selectSnapshotUsage }
+export { geminiUsage, selectSnapshotUsage, soleAccountPlan }

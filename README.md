@@ -101,6 +101,8 @@ The bundled app server can report a subagent's approval under the subagent's thr
 
 Install [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) 1.5.22 or later and sign in there. Statumo displays the signed-in CLI account's Gemini five-hour and weekly quota when Antigravity reports those windows. It runs `agy usage --output-format json` on focus and every five minutes while focused. The hover's refresh icon and **Statumo: Fetch Gemini Usage Now** run the same read-only command on demand. The default click opens the [Google Antigravity VS Code panel](https://antigravity.google/docs/ide/extensions/vscode/) when installed.
 
+The hover's **Plan** row shows the plan exactly as Antigravity names it, such as `Antigravity Starter Quota`. `agy usage` doesn't report a plan, so the row needs the status-line helper below. Statumo reads the plan from the helper's readings even when `agy usage` supplies the quota. It hides the row when those readings come from more than one account.
+
 #### Enable Gemini terminal context
 
 The optional status-line helper follows the latest Antigravity CLI conversation in the workspace and reads quota for that conversation's account. Editor chat context is outside this integration. The helper uses Antigravity's [custom status line](https://antigravity.google/docs/cli/statusline/) and requires Node 22.15 or later and a POSIX filesystem. It was exercised on macOS arm64.
@@ -121,6 +123,8 @@ The optional status-line helper follows the latest Antigravity CLI conversation 
    If you already use a custom command, keep its other settings and pipe the helper into the existing command. Set `command` to `'/path/to/node' '/path/to/statumo/src/providers/gemini/statusline.js' --passthrough | (your-existing-command)`. The helper forwards the original input bytes to your formatter.
 
 3. Restart the Antigravity terminal session in the workspace. Run `/usage` there for a fresh account reading. Statumo picks up the feed on its next scan and shows an estimated context token count based on the percentage and window size.
+
+To keep the quota from `agy usage` and add only the plan, skip step 1. The helper then needs to write to its default `~/.gemini/antigravity-cli/statumo-v1` folder. Statumo reads the plan there each time it runs `agy usage`. After you switch Antigravity accounts, delete the old account's readings from that folder, or the **Plan** row stays hidden.
 
 After Statumo updates, check that the helper's path points to the installed version. To remove the integration, restore the previous `statusLine` value or remove the added entry, clear `statumo.gemini.statusLineDirectory`, and restart the terminal session. You can then delete the helper's `statumo-v1` readings directory.
 
@@ -171,7 +175,7 @@ What runs without asking:
 - **`claude -p /usage`.** Statumo refreshes a known subscription when the window first gets focus to load its usage resets. After that, it refreshes every 15 minutes while the window has focus if Claude Code has been used since the last fetch. `statumo.claude.usageRefreshMinutes` sets how often, and `0` turns automatic refreshes off. It's skipped for an API key.
 - **Claude reset inventory.** After a Claude usage refresh, Statumo reads the selected subscription's access token from the macOS Keychain or its `.credentials.json` file and sends it to `api.anthropic.com` to check the available resets. The grants are held in memory for the signed-in profile. The access token is used only for that request.
 - **`codex app-server`.** Every 5 minutes while a window has focus, and on opening or focusing a window if there's no reading from the last minute, Statumo asks the Codex app server for your limits and usage resets. Turning off the Codex item with `statumo.codex.enabled` stops it. Statumo saves the latest limits and reset details locally in the extension's profile storage so other windows can display them.
-- **`agy usage`.** Antigravity checks account quota using its existing sign-in. Statumo keeps only Gemini's reported quota and reset times in memory, and the command starts no model turn.
+- **`agy usage`.** Antigravity checks account quota using its existing sign-in. Statumo keeps only Gemini's reported quota and reset times in memory, and the command starts no model turn. When the Gemini status-line helper has saved readings, Statumo also reads the plan from them.
 - **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days, and the status files in each session's `.status` folder beside them that haven't changed in a day, with any folder left empty.
 - **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.
 

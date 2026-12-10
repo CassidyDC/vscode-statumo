@@ -103,7 +103,7 @@ async function writeReading(directory, payload, now = Date.now()) {
   const account = email ? fingerprint(email.toLowerCase()) : null
   const context = readContext(payload.context_window)
   const limits = account ? readQuota(payload.quota) : null
-  const plan = account ? readingText(payload.plan_tier, 80) : null
+  const reportedPlan = account ? readingText(payload.plan_tier, 80) : null
 
   if ((!conversation || !cwd || !path.isAbsolute(cwd)) && !limits) return
 
@@ -121,6 +121,9 @@ async function writeReading(directory, payload, now = Date.now()) {
   const key = fingerprint(JSON.stringify([account, conversation, sessionDetails?.cwd ?? null]))
   const file = path.join(directory, key + '.json')
   const previous = await readSnapshot(file)
+
+  /** The plan, kept from the last reading for this account when Antigravity leaves it out, as it does while a session starts. */
+  const plan = reportedPlan ?? (account && previous?.account === account ? readingText(previous.plan, 80) : null)
 
   /** Preserve the chat and limit timestamps independently when the reported values repeat. */
   const session = sessionDetails && {

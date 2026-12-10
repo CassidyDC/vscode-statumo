@@ -3,9 +3,11 @@
  * @file Keep Antigravity reads off the shared refresh loop and discard superseded results.
  */
 
+import os from 'node:os'
+import path from 'node:path'
 import { fetchGeminiLimits } from '../providers/gemini/cli.js'
-import { geminiUsage, selectSnapshotUsage } from '../providers/gemini/index.js'
-import { readSnapshots } from '../providers/gemini/snapshots.js'
+import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../providers/gemini/index.js'
+import { readSnapshots, snapshotFolder } from '../providers/gemini/snapshots.js'
 import { refreshIntervalMs } from '../refresh.js'
 
 /** How often a focused window can refresh the CLI account's quota. */
@@ -17,14 +19,27 @@ const quotaIntervalMs = 5 * 60_000
  * @param {() => boolean} options.isFocused - Whether the window is focused.
  * @param {() => void} options.onChange - Redraw the items after a source changes.
  * @param {(fetching: boolean) => void} options.onFetchingChange - Update the hover spinner.
- * @param {typeof readSnapshots} [options.read] - Read the configured terminal snapshots.
+ * @param {typeof readSnapshots} [options.read] - Read the terminal snapshots in a folder.
  * @param {typeof fetchGeminiLimits} [options.fetch] - Query the Antigravity CLI account.
+ * @param {string} [options.planDirectory] - The status-line helper's default folder, read for the plan when the CLI supplies the quota.
  * @returns {object} The controller and its lifecycle operations.
  */
-function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readSnapshots, fetch = fetchGeminiLimits }) {
+function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readSnapshots, fetch = fetchGeminiLimits, planDirectory = path.join(os.homedir(), snapshotFolder) }) {
   /** The current settings generation and its periodic refresh. */
   let profile = null
   let timer = null
+
+  /**
+   * Read the plan the status-line helper last saw, since `agy usage` doesn't report one.
+   * @returns {Promise<string | null>} The plan, or null without the helper or when its readings name more than one account.
+   */
+  async function readPlan() {
+    try {
+      return soleAccountPlan(await read(planDirectory, new Date()))
+    } catch {
+      return null
+    }
+  }
 
   /**
    * Read the active source once, sharing the work with overlapping callers.
@@ -51,11 +66,12 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
         onFetchingChange(true)
 
-        /** Account quota from the selected CLI executable. */
-        const limits = await fetch(selected.cli, selected.abort.signal)
+        /** Account quota from the selected CLI executable, and the plan from the helper's readings. */
+        const [limits, plan] = await Promise.all([fetch(selected.cli, selected.abort.signal), readPlan()])
 
         if (selected !== profile) return false
 
+        selected.plan = plan
         selected.quota = limits ? { limits, limitsUpdatedAt: Date.now() } : null
 
         return Boolean(limits?.fiveHour || limits?.sevenDay)
@@ -112,7 +128,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
     onFetchingChange(false)
 
-    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null }
+    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null, plan: null }
     timer = setInterval(() => void refreshIfDue(), refreshIntervalMs)
     timer.unref()
     void refreshIfDue()
@@ -144,7 +160,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
   function latest(settings, folders, now) {
     if (!profile || profile.directory !== settings.geminiStatusLineDirectory) return null
     if (profile.directory) return selectSnapshotUsage(profile.snapshots, folders, now)
-    return profile.cli === settings.geminiCliPath && profile.quota ? geminiUsage(profile.quota, now) : null
+    return profile.cli === settings.geminiCliPath && profile.quota ? geminiUsage({ ...profile.quota, plan: profile.plan }, now) : null
   }
 
   /** Cancel the current source and release its timer. */
