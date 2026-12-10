@@ -8,13 +8,22 @@ import fs from 'node:fs/promises'
 import * as vscode from 'vscode'
 
 /**
- * Read the requests the fake Codex app server logged.
- * @returns {Promise<Array<{ method: string, params: any, home: string }>>} The requests.
+ * Read the JSON lines a fake program logged.
+ * @param {string} logPath - The log file.
+ * @returns {Promise<any[]>} Each logged line, parsed, or none before the first.
  */
-async function readCodexRequests() {
-  /** The log's text, or nothing before the first request. */
-  const text = await fs.readFile(process.env.STATUMO_SMOKE_CODEX_LOG, 'utf8').catch(() => '')
+async function readLog(logPath) {
+  /** The log's text, or nothing before the first line. */
+  const text = await fs.readFile(logPath, 'utf8').catch(() => '')
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
+}
+
+/**
+ * Read the requests the fake Codex app server logged.
+ * @returns {Promise<Array<{ method: string, params: any, home: string, cwd: string }>>} The requests.
+ */
+function readCodexRequests() {
+  return readLog(process.env.STATUMO_SMOKE_CODEX_LOG)
 }
 
 /**
@@ -41,10 +50,10 @@ async function run() {
 
   await vscode.commands.executeCommand('statumo.fetchGeminiUsage')
 
-  /** The arguments used to fetch quota from the fake Antigravity CLI. */
-  const geminiRuns = await fs.readFile(process.env.STATUMO_SMOKE_GEMINI_LOG, 'utf8')
+  /** The runs of the fake Antigravity CLI. */
+  const geminiRuns = await readLog(process.env.STATUMO_SMOKE_GEMINI_LOG)
 
-  assert.equal(geminiRuns, 'usage --output-format json\n')
+  assert.deepEqual(geminiRuns.map(run => run.args), [['usage', '--output-format', 'json']])
   console.log('✔ fetches Gemini usage without a model prompt')
 
   /** The warning dialog, replaced while the reset runs so it answers Cancel, and the dialogs it was asked to show. */
@@ -79,11 +88,18 @@ async function run() {
   await vscode.commands.executeCommand('statumo.installClaudeMod')
 
   /** What the fake Claude Code was asked to run. */
-  const claudeRuns = (await fs.readFile(process.env.STATUMO_SMOKE_CLAUDE_LOG, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line))
+  const claudeRuns = await readLog(process.env.STATUMO_SMOKE_CLAUDE_LOG)
 
   assert.ok(claudeRuns.some(run => run.args.join(' ') === 'plugin list --json'), 'checking the Usage mod ran the fake Claude Code')
   assert.ok(claudeRuns.every(run => run.configDir === process.env.CLAUDE_CONFIG_DIR), 'every Claude Code run used the test profile')
   console.log('✔ checks the Usage mod with the bundled Claude Code and the test profile')
+
+  /** Every run of a fake program. */
+  const runs = [...geminiRuns, ...requests, ...claudeRuns]
+
+  assert.ok(runs.every(run => run.cwd === process.env.STATUMO_SMOKE_PROGRAM_FOLDER), 'every program ran in the private folder')
+  assert.equal((await fs.stat(process.env.STATUMO_SMOKE_PROGRAM_FOLDER)).mode & 0o777, 0o700)
+  console.log('✔ runs every program in the private folder')
 }
 
 export { run }

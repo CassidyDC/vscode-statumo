@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { installClaudeMod, offerClaudeMod } from '../../src/mod/prompt.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { readFakeLog, writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
 import { answerWith, callsTo, fakeContext, reset, setConfiguration, setExtension } from '../support/fake-vscode.js'
 
@@ -17,6 +18,8 @@ import { answerWith, callsTo, fakeContext, reset, setConfiguration, setExtension
  * @type {string}
  */
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-mod-prompt-'))
+
+setProgramFolder(path.join(root, 'run'))
 
 /**
  * Statumo's folder, which holds its copy of the mod at version 2.0.0.

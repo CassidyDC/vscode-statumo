@@ -3,6 +3,7 @@
  * @file Show Claude Code, Codex, and Gemini usage in the status bar and keep it current.
  */
 
+import path from 'node:path'
 import * as vscode from 'vscode'
 import { createClaudeUsage } from './host/claude-usage.js'
 import { createCodexResets } from './host/codex-resets.js'
@@ -13,6 +14,7 @@ import { pruneClaudeSessions } from './providers/claude/index.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
+import { setProgramFolder, stopPrograms } from './programs.js'
 import { readSettings } from './settings.js'
 import { createStatusItem } from './view/status-item.js'
 
@@ -29,11 +31,19 @@ const sessionFileMaxAgeMs = 30 * 86_400_000
 const pruneIntervalMs = 86_400_000
 
 /**
+ * The private folder in the extension's global storage that every program Statumo starts runs in.
+ * @type {string}
+ */
+const programFolderName = 'run'
+
+/**
  * Activate the extension: create the items, then refresh them on a timer and on changes.
  * @param {vscode.ExtensionContext} context - The extension's context.
  * @returns {void}
  */
 function activate(context) {
+  setProgramFolder(path.join(context.globalStorageUri.fsPath, programFolderName))
+
   /** The Statumo output channel. */
   const log = vscode.window.createOutputChannel('Statumo', { log: true })
 
@@ -232,9 +242,12 @@ function activate(context) {
 }
 
 /**
- * Deactivate the extension. The context's subscriptions dispose the items and timers.
- * @returns {void}
+ * Deactivate the extension. The context's subscriptions dispose the items and timers, and every
+ * program still running is stopped with everything it started. VS Code waits up to 5 seconds.
+ * @returns {Promise<void>} Resolves once each program has exited or been sent `SIGKILL`.
  */
-function deactivate() {}
+function deactivate() {
+  return stopPrograms()
+}
 
 export { activate, deactivate }

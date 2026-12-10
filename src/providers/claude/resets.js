@@ -3,24 +3,24 @@
  * @file Read the signed-in subscription's reset inventory and summarize its active grants.
  */
 
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { promisify } from 'node:util'
+import { runProgram } from '../../programs.js'
 import { dateOrNull } from '../../usage/model.js'
 import { readClaudeVersion } from './cli.js'
 
-/** Run the macOS Keychain command with its output captured. */
-const execFileAsync = promisify(execFile)
-
 /**
- * Read the OAuth token from the selected profile's secure storage.
+ * Read the OAuth token from the selected profile's secure storage: the macOS Keychain, through
+ * `security` in Statumo's private folder, or `.credentials.json`.
  * @param {import('./profile.js').ClaudeProfile} profile - The selected Claude Code profile.
  * @param {NodeJS.ProcessEnv} env - The environment of the Claude Code client.
+ * @param {object} [keychain] - Where the Keychain is read, which tests replace.
+ * @param {NodeJS.Platform} [keychain.platform] - The platform, where only `darwin` has a Keychain to read.
+ * @param {string} [keychain.securityPath] - The `security` program.
  * @returns {Promise<string | null>} The current access token, when available.
  */
-async function readAccessToken(profile, env) {
+async function readAccessToken(profile, env, { platform = process.platform, securityPath = '/usr/bin/security' } = {}) {
   /** The credential storage override used by Claude Code. */
   const storageDirectory = env.CLAUDE_SECURESTORAGE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR
 
@@ -30,12 +30,12 @@ async function readAccessToken(profile, env) {
   /** The credential JSON, held only while reading the access token. */
   let credentials
 
-  if (process.platform === 'darwin') {
+  if (platform === 'darwin') {
     /** The Keychain service for this profile. */
     const suffix = storageDirectory ? `-${createHash('sha256').update(storageDirectory).digest('hex').slice(0, 8)}` : ''
 
     try {
-      credentials = (await execFileAsync('/usr/bin/security', ['find-generic-password', '-s', `Claude Code-credentials${suffix}`, '-w'], { timeout: 5000 })).stdout
+      credentials = (await runProgram(securityPath, ['find-generic-password', '-s', `Claude Code-credentials${suffix}`, '-w'], { timeoutMs: 5000 })).stdout
     } catch {
       // Claude Code can also store its credentials in a file.
     }
@@ -142,4 +142,4 @@ async function fetchClaudeResetGrants(profile, { cli, env }) {
   }
 }
 
-export { fetchClaudeResetGrants, parseResetGrants, summarizeResetGrants }
+export { fetchClaudeResetGrants, parseResetGrants, readAccessToken, summarizeResetGrants }

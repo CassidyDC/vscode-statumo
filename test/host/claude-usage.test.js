@@ -10,6 +10,7 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { after, beforeEach, test } from 'node:test'
 import { createClaudeUsage } from '../../src/host/claude-usage.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { readFakeLog, writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
 import { callsTo, reset, setConfiguration, setExtension, window } from '../support/fake-vscode.js'
 import { withEmptyPath } from '../support/temp-path.js'
@@ -19,6 +20,8 @@ import { withEmptyPath } from '../support/temp-path.js'
  * @type {string}
  */
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-claude-usage-'))
+
+setProgramFolder(path.join(root, 'run'))
 
 /**
  * Where the fake Claude Code logs its runs.

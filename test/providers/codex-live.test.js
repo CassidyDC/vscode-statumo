@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test'
 import { findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { consumeReset, createLivePoller, readLiveStatus } from '../../src/providers/codex/live.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { writeFakeCodex } from '../support/fake-programs.js'
 
 /**
@@ -21,6 +22,7 @@ let root
 
 before(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-codex-live-'))
+  setProgramFolder(path.join(root, 'run'))
 })
 
 after(async () => {

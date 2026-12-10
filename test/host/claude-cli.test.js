@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { locateClaudeCli } from '../../src/host/claude-cli.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { writeFakeClaude, writeFakeExtension } from '../support/fake-programs.js'
 import { reset, setExtension } from '../support/fake-vscode.js'
 import { withEmptyPath } from '../support/temp-path.js'
@@ -18,6 +19,8 @@ import { withEmptyPath } from '../support/temp-path.js'
  * @type {string}
  */
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-claude-cli-'))
+
+setProgramFolder(path.join(root, 'run'))
 
 /**
  * Settings with a Claude profile in the temporary folder, which Claude Code finds through `CLAUDE_CONFIG_DIR`.

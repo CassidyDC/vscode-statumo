@@ -10,7 +10,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { runTests } from '@vscode/test-electron'
-import { codexPlatform, rateLimitsAnswer, writeFakeClaude, writeFakeCodex, writeFakeExtension } from '../test/support/fake-programs.js'
+import { codexPlatform, rateLimitsAnswer, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension } from '../test/support/fake-programs.js'
 
 /**
  * The repository's root folder.
@@ -35,7 +35,7 @@ async function main() {
   const codexLog = path.join(sandbox, 'codex-requests.jsonl')
   const claudeLog = path.join(sandbox, 'claude-runs.jsonl')
   const agy = path.join(sandbox, 'agy')
-  const geminiLog = path.join(sandbox, 'gemini-runs.log')
+  const geminiLog = path.join(sandbox, 'gemini-runs.jsonl')
 
   try {
     console.log('Writing the fake Claude Code, Codex, and Antigravity programs')
@@ -49,11 +49,7 @@ async function main() {
 
     await writeFakeExtension(extensions, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath: claudeLog }))
 
-    await fs.writeFile(agy, `#!/usr/bin/env node
-const fs = require('node:fs')
-fs.appendFileSync(${JSON.stringify(geminiLog)}, process.argv.slice(2).join(' ') + '\\n')
-console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.75 }] }] } } }))
-`, { mode: 0o700 })
+    await writeFakeAgy(agy, { logPath: geminiLog })
 
     // The settings name the test profiles too, in case the login shell sets CLAUDE_CONFIG_DIR or CODEX_HOME.
     await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
@@ -78,6 +74,7 @@ console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: 
         STATUMO_SMOKE_CODEX_LOG: codexLog,
         STATUMO_SMOKE_CLAUDE_LOG: claudeLog,
         STATUMO_SMOKE_GEMINI_LOG: geminiLog,
+        STATUMO_SMOKE_PROGRAM_FOLDER: path.join(await fs.realpath(userData), 'User', 'globalStorage', 'jacobcassidy.statumo', 'run'),
       },
     })
   } finally {

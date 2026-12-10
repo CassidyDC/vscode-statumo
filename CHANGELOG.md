@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Work in Restricted Mode windows, where a workspace can't set the command a click on an item runs or turn on an item you switched off. Statumo now runs every program in a private folder in its own storage, so no project's Claude Code or Codex settings load into them.
 - Name Claude's Max 20x plan Ultra in the hover, its new name.
 - Use the warning background when Claude's weekly Fable limit is low or full, with shared limits taking priority. A dimmed, italic note in the hover says when Fable reaches its limit and whether the other models are still available.
 - Use Codex as the provider name throughout Statumo, including the **Codex Usage** hover title.
@@ -52,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Stop every program still running when Statumo stops. On macOS and Linux, a program that doesn't stop at its deadline is forced to, with any programs it started.
 - Center the refresh icon and loading spinner vertically on the **Statumo** label in each hover's title.
 - Stretch usage progress bars across the full hover width when longer text widens the hover.
 - Keep Claude's 5-hour limit at 100% until the reset time in its limit message when the usage reading has an expired or missing reset time.

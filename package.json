@@ -43,6 +43,21 @@
   "activationEvents": [
     "onStartupFinished"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode, a click on an item runs only the command set in your user settings, and the Claude Code, Codex and Gemini items follow your user settings only.",
+      "restrictedConfigurations": [
+        "statumo.claude.clickCommand",
+        "statumo.codex.clickCommand",
+        "statumo.gemini.clickCommand",
+        "statumo.claude.enabled",
+        "statumo.codex.enabled",
+        "statumo.gemini.enabled"
+      ]
+    },
+    "virtualWorkspaces": false
+  },
   "type": "module",
   "main": "./src/extension.js",
   "files": [

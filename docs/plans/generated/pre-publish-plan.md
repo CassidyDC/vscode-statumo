@@ -50,13 +50,13 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 ### 1. Support untrusted workspaces
 
-**Status:** Not started.
+**Status:** Done. The Restricted Mode window check waits for the batch of VM checks in the Verification below.
 
 **Problem.** `package.json` doesn't declare `capabilities.untrustedWorkspaces`, so VS Code turns Statumo off in every Restricted Mode window.
 
-**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:158](../../../src/providers/claude/cli.js#L158), [src/providers/gemini/cli.js:46](../../../src/providers/gemini/cli.js#L46)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
+**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:152](../../../src/providers/claude/cli.js#L152), [src/providers/gemini/cli.js:41](../../../src/providers/gemini/cli.js#L41)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
-- `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/claude/cli.js:169](../../../src/providers/claude/cli.js#L169));
+- `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:109](../../../src/providers/claude/cli.js#L109), [src/providers/claude/cli.js:163](../../../src/providers/claude/cli.js#L163));
 - the Keychain read with `security` ([src/providers/claude/resets.js:38](../../../src/providers/claude/resets.js#L38));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
@@ -70,11 +70,13 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper. When it's this step, it adds the whole helper as step 13 describes it, the group stop and `deactivate`'s registry included.
 
-**Test.** Pass the platform and the `security` path into the Keychain read, which today is fixed to `/usr/bin/security` and runs only on `darwin` ([resets.js:33-38](../../../src/providers/claude/resets.js#L33-L38)), so its test runs on CI's Ubuntu. Steps 3 and 13 of the anti-fragility plan need the same, and whichever step is done first adds it. Add a minimal fake `agy` and a fake `security` to `test/support/fake-programs.js`, which step 3 of the anti-fragility plan extends, and have every fake program log its working folder beside its arguments. Unit tests that each program, `claude -p /usage`, `agy usage` and the Keychain read included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
+**Test.** Pass the platform and the `security` path into the Keychain read, which was fixed to `/usr/bin/security` and ran only on `darwin`, so its test runs on CI's Ubuntu ([resets.js:23](../../../src/providers/claude/resets.js#L23)). Steps 3 and 13 of the anti-fragility plan need the same, and whichever step is done first adds it. Add a minimal fake `agy` and a fake `security` to `test/support/fake-programs.js`, which step 3 of the anti-fragility plan extends, and have every fake program log its working folder beside its arguments. Unit tests that each program, `claude -p /usage`, `agy usage` and the Keychain read included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
 **Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict the click commands and the three `enabled` settings. `true` would let an untrusted project set the command a click runs, or turn a provider back on.
 
 **Changelog.** `Changed`: Statumo now works in Restricted Mode, where a workspace can't set the command a click runs or turn a provider on.
+
+**Outcome.** The helper is `src/programs.js`, and the folder is `run` in the extension's global storage, which each run creates when missing and sets to `0700`. Every program runs there through the helper: `claude --version` in the search on the PATH and in `readClaudeVersion`, `claude -p /usage`, the `claude plugin` commands, `security`, `codex app-server` and `agy usage`. With no folder named, the helper runs nothing. `test/programs.test.js` runs each through the fakes, which now log their working folder, and the smoke test checks the same inside VS Code. The README's Settings and Privacy sections say what Restricted Mode ignores and where programs run.
 
 ### 2. Check remote windows
 
@@ -96,7 +98,7 @@ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in 
 
 **Status:** Not started.
 
-**Problem.** When neither tool's extension is installed, Statumo falls back to `claude` or `codex` on `PATH`, with no shell ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Node already finds `claude.exe` and `codex.exe` on `PATH`, so the native installers work. npm installs the tools as `claude.cmd` and `codex.cmd` shims instead, which Node can't run without a shell. Running them through `cmd.exe` would risk mis-quoting the JSON that `fetchClaudeUsage` passes to `--settings`.
+**Problem.** When neither tool's extension is installed, Statumo falls back to `claude` or `codex` on `PATH`, with no shell ([src/providers/claude/cli.js:109](../../../src/providers/claude/cli.js#L109), [src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Node already finds `claude.exe` and `codex.exe` on `PATH`, so the native installers work. npm installs the tools as `claude.cmd` and `codex.cmd` shims instead, which Node can't run without a shell. Running them through `cmd.exe` would risk mis-quoting the JSON that `fetchClaudeUsage` passes to `--settings`.
 
 **Fix.** On `win32`, when no `.exe` is found, look for the `.cmd` shim on `PATH` and run the target the shim names directly, with the shim's own arguments: an `.exe` as it is, and a Node script with the `node.exe` the shim would use, the one beside the shim or else `node` on `PATH`. Never use `process.execPath`, which is VS Code itself and would start the editor. Use a shell only as a fallback, with quoting that the tests cover. Never pass user input to a shell.
 

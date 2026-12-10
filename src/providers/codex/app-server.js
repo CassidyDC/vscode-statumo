@@ -3,9 +3,9 @@
  * @file Find the Codex program and send one request to its app server over standard input and output.
  */
 
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { startProgram } from '../../programs.js'
 
 /**
  * How long a request may take before it's given up on, in milliseconds.
@@ -69,7 +69,8 @@ function findCodexProgram(extensionPath, { platform = process.platform, arch = p
 }
 
 /**
- * Start the Codex app server, send it one request after the handshake, and stop it once it answers.
+ * Start the Codex app server in Statumo's private folder, send it one request after the handshake,
+ * and stop it, with everything it started, once it answers.
  * @param {object} options - What to run and send.
  * @param {string} options.program - The Codex program.
  * @param {string} options.codexHome - The Codex home folder, passed as `CODEX_HOME`.
@@ -79,15 +80,14 @@ function findCodexProgram(extensionPath, { platform = process.platform, arch = p
  * @returns {Promise<any>} The request's result.
  * @throws {Error} When the program can't start, the server answers with an error, or the request times out.
  */
-function requestAppServer({ program, codexHome, method, params, timeoutMs = requestTimeoutMs }) {
-  return new Promise((resolve, reject) => {
-    /** The app server. */
-    const child = spawn(program, ['app-server'], {
-      env: { ...process.env, CODEX_HOME: codexHome },
-      stdio: ['pipe', 'pipe', 'ignore'],
-      windowsHide: true,
-    })
+async function requestAppServer({ program, codexHome, method, params, timeoutMs = requestTimeoutMs }) {
+  /** The app server, and what stops it. */
+  const { child, stop } = await startProgram(program, ['app-server'], {
+    env: { ...process.env, CODEX_HOME: codexHome },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
 
+  return new Promise((resolve, reject) => {
     /** Output not yet split into lines, and whether the request has settled. */
     let pending = ''
     let isSettled = false
@@ -103,7 +103,7 @@ function requestAppServer({ program, codexHome, method, params, timeoutMs = requ
 
       isSettled = true
       clearTimeout(timer)
-      child.kill()
+      stop()
 
       if (error) reject(error)
       else resolve(result)

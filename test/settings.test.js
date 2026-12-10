@@ -1,6 +1,6 @@
 /**
  * Settings tests.
- * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, and the Claude profile, with a fake VS Code API.
+ * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, and the Claude profile, with a fake VS Code API, and which settings Restricted Mode ignores.
  */
 
 import assert from 'node:assert/strict'
@@ -138,4 +138,23 @@ test('resolves the Claude profile from the setting and the inherited CLAUDE_CONF
   assert.deepEqual(profileFor('', '~/.claude'), { configDirectory: defaultClaudeFolder, usesConfigDirVariable: true })
   assert.deepEqual(profileFor('~/.claude', '/profiles/work'), { configDirectory: defaultClaudeFolder, usesConfigDirVariable: false })
   assert.deepEqual(profileFor('/profiles/personal', '/profiles/work'), { configDirectory: '/profiles/personal', usesConfigDirVariable: true })
+})
+
+test('restricts the click commands and the enabled settings in Restricted Mode, and declares no virtual workspace support', () => {
+  /** The workspace capabilities VS Code reads. */
+  const { untrustedWorkspaces, virtualWorkspaces } = manifest.capabilities
+
+  assert.equal(untrustedWorkspaces.supported, 'limited')
+  assert.ok(untrustedWorkspaces.description)
+  assert.deepEqual([...untrustedWorkspaces.restrictedConfigurations].sort(), [
+    'statumo.claude.clickCommand',
+    'statumo.claude.enabled',
+    'statumo.codex.clickCommand',
+    'statumo.codex.enabled',
+    'statumo.gemini.clickCommand',
+    'statumo.gemini.enabled',
+  ])
+
+  assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => manifest.contributes.configuration.properties[key]))
+  assert.equal(virtualWorkspaces, false)
 })

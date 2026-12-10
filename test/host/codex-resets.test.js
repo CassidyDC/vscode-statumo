@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { createCodexResets } from '../../src/host/codex-resets.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { codexPlatform, readFakeLog, writeFakeCodex, writeFakeExtension } from '../support/fake-programs.js'
 import { answerWith, callsTo, reset, setExtension } from '../support/fake-vscode.js'
 
@@ -17,6 +18,8 @@ import { answerWith, callsTo, reset, setExtension } from '../support/fake-vscode
  * @type {string}
  */
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-codex-resets-'))
+
+setProgramFolder(path.join(root, 'run'))
 
 /**
  * The method that reads the live status, and the one that uses a reset.

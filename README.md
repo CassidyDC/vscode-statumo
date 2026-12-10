@@ -156,6 +156,8 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 | `statumo.gemini.statusLineDirectory` | `""` | Optional terminal snapshot directory. Empty selects account quota from the standalone CLI command. |
 | `statumo.gemini.clickCommand` | `antigravity.panel.focus` | The command a click on the Gemini item runs. |
 
+Statumo works in Restricted Mode windows. There it ignores a workspace's value for the three `clickCommand` settings and the three `enabled` settings, so an untrusted project can't pick the command a click runs, or turn on an item you switched off, which would start its programs. A trusted workspace can still set them, to hide an item in one project, for example.
+
 ## Commands
 
 - **Statumo: Refresh Usage** re-reads local usage right away. Statumo also refreshes every 3 seconds in every window and whenever a window regains focus. Most refreshes check only the Codex logs likely to have changed. Every recent Codex log is checked every 2 minutes, when the window regains focus, and when you run this command.
@@ -178,6 +180,8 @@ What runs without asking:
 - **`agy usage`.** Antigravity checks account quota using its existing sign-in. Statumo keeps only Gemini's reported quota and reset times in memory, and the command starts no model turn. When the Gemini status-line helper has saved readings, Statumo also reads the plan from them.
 - **Pruning.** Once a day, Statumo deletes the Usage mod's session files, `*.json` in `statumo/sessions/` in the Claude config folder, that haven't changed in 30 days, and the status files in each session's `.status` folder beside them that haven't changed in a day, with any folder left empty.
 - **Pointing the mod's marketplace.** After Statumo updates, it runs Claude Code's command line to point the `statumo` marketplace at the new copy of the Usage mod.
+
+Statumo runs every program in a private folder that it creates in its own storage, readable only by you, so no project's or other user's Claude Code or Codex settings load into them.
 
 What waits for you:
 

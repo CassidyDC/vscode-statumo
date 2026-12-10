@@ -1,6 +1,6 @@
 /**
- * Fake Claude Code and Codex programs.
- * @file Write fake Claude Code and Codex programs, and fake extensions that hold them, so tests never run the real ones.
+ * Fake programs.
+ * @file Write fake Claude Code, Codex, Antigravity and Keychain programs, and fake extensions that hold them, so tests never run the real ones. Each logs its arguments and working folder.
  */
 
 import fs from 'node:fs/promises'
@@ -26,7 +26,8 @@ const codexPlatform = `${{ darwin: 'macos', linux: 'linux', win32: 'windows' }[p
 /**
  * Write a fake Codex program. Its `app-server` answers `initialize`, ignores notifications, and
  * answers each other request with the reply for its method, or the `*` reply, echoing the request
- * and `CODEX_HOME` back. With a log file, it appends each request it answers there as a JSON line.
+ * and `CODEX_HOME` back. With a log file, it appends each request it answers there as a JSON line,
+ * with its arguments and working folder.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - How the program answers.
  * @param {Record<string, object>} options.answers - The reply for each method, such as `{ result }` or `{ error }`, with `*` for any other.
@@ -45,7 +46,7 @@ lines.on('line', line => {
   if (message.method === 'initialize') return console.log(JSON.stringify({ id: message.id, result: {} }))
   if (message.id === undefined) return
   const echo = { method: message.method, params: message.params, home: process.env.CODEX_HOME }
-  if (logPath) fs.appendFileSync(logPath, JSON.stringify(echo) + '\\n')
+  if (logPath) fs.appendFileSync(logPath, JSON.stringify({ ...echo, args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
   console.log(JSON.stringify({ id: message.id, ...(answers[message.method] ?? answers['*'] ?? { result: null }), echo }))
 })
 `)
@@ -60,7 +61,7 @@ lines.on('line', line => {
  * given, and answers every other command with nothing.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - What the program logs and lists.
- * @param {string} options.logPath - The file the program logs its arguments and `CLAUDE_CONFIG_DIR` to.
+ * @param {string} options.logPath - The file the program logs its arguments, working folder and `CLAUDE_CONFIG_DIR` to.
  * @param {object[]} [options.plugins] - What `claude plugin list` prints, by default the Usage mod, installed and newer than any copy.
  * @param {object[]} [options.marketplaces] - What `claude plugin marketplace list` prints, by default none.
  * @param {string} [options.version] - The version `claude --version` prints.
@@ -70,11 +71,66 @@ async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@stat
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
 const args = process.argv.slice(2)
-fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args, cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
 if (args[0] === '--version') console.log(${JSON.stringify(`${version} (Claude Code)`)})
 else if (args[0] === 'plugin' && args[1] === 'list') console.log(${JSON.stringify(JSON.stringify(plugins))})
 else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'list') console.log(${JSON.stringify(JSON.stringify(marketplaces))})
 else if (args[0] === 'plugin') console.log('[]')
+`)
+
+  await fs.chmod(filePath, 0o755)
+
+  return filePath
+}
+
+/**
+ * What a fake Antigravity CLI answers `agy usage` with: a weekly Gemini limit a quarter used.
+ * @type {object}
+ */
+const geminiUsageAnswer = {
+  status: 'SUCCESS',
+  command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.75, reset_time: '2099-01-01T00:00:00Z' }] }] } },
+}
+
+/**
+ * Write a minimal fake Antigravity CLI that logs each run and answers every command with the same JSON.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - What the program logs and answers.
+ * @param {string} options.logPath - The file the program logs its arguments and working folder to.
+ * @param {object} [options.answer] - What it prints, by default a successful `agy usage` answer.
+ * @returns {Promise<string>} The program's path.
+ */
+async function writeFakeAgy(filePath, { logPath, answer = geminiUsageAnswer }) {
+  await fs.writeFile(filePath, `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
+console.log(${JSON.stringify(JSON.stringify(answer))})
+`)
+
+  await fs.chmod(filePath, 0o755)
+
+  return filePath
+}
+
+/**
+ * Write a fake macOS `security` program that logs each run and prints the password it's given, or
+ * exits with 44, as `security` does for an item it can't find.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - What the program logs and prints.
+ * @param {string} options.logPath - The file the program logs its arguments and working folder to.
+ * @param {string | null} [options.password] - What `find-generic-password -w` prints, or null for no item.
+ * @returns {Promise<string>} The program's path.
+ */
+async function writeFakeSecurity(filePath, { logPath, password = null }) {
+  await fs.writeFile(filePath, `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
+const password = ${JSON.stringify(password)}
+if (password === null) {
+  console.error('security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.')
+  process.exit(44)
+}
+console.log(password)
 `)
 
   await fs.chmod(filePath, 0o755)
@@ -114,4 +170,4 @@ async function readFakeLog(logPath) {
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export { codexPlatform, rateLimitsAnswer, readFakeLog, writeFakeClaude, writeFakeCodex, writeFakeExtension }
+export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeSecurity }

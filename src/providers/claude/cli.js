@@ -3,10 +3,9 @@
  * @file Find Claude Code's command line and run its plugin commands, reading their JSON results.
  */
 
-import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
+import { runProgram } from '../../programs.js'
 
 /**
  * How long a Claude Code command may run before it's stopped, in milliseconds.
@@ -28,27 +27,22 @@ const usageTimeoutMs = 60_000
  */
 
 /**
- * Run a program and collect its output.
+ * Run a program in Statumo's private folder and collect its output.
  * @param {string} file - The program.
  * @param {string[]} args - Its arguments.
  * @param {NodeJS.ProcessEnv} env - Its environment.
  * @param {object} [options] - How to run it.
- * @param {string} [options.cwd] - The folder to run it in.
  * @param {number} [options.timeoutMs] - How long it may run.
  * @returns {Promise<CliResult>} Its output.
- * @throws {Error} When it can't start, times out, or exits with an error, with the reason Claude Code gave when it gave one.
+ * @throws {Error} When it can't start, times out, or exits with an error, as a `ProgramError` that says which, with the reason Claude Code gave when it gave one.
  */
-function runFile(file, args, env, { cwd, timeoutMs = commandTimeoutMs } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { env, cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) {
-        reject(new Error(describeFailure(String(stdout), String(stderr)) ?? error.message))
-        return
-      }
-
-      resolve({ stdout: String(stdout), stderr: String(stderr) })
-    })
-  })
+async function runFile(file, args, env, { timeoutMs = commandTimeoutMs } = {}) {
+  try {
+    return await runProgram(file, args, { env, timeoutMs, maxOutputBytes: 4 * 1024 * 1024 })
+  } catch (error) {
+    error.message = describeFailure(error.stdout ?? '', error.stderr ?? '') ?? error.message
+    throw error
+  }
 }
 
 /**
@@ -155,7 +149,7 @@ async function fetchClaudeUsage(cli, env) {
   /** The command's arguments. */
   const args = ['-p', '--no-session-persistence', '--settings', JSON.stringify({ disableAllHooks: true }), '/usage']
 
-  await runFile(cli, args, env, { cwd: os.tmpdir(), timeoutMs: usageTimeoutMs })
+  await runFile(cli, args, env, { timeoutMs: usageTimeoutMs })
 }
 
 /**

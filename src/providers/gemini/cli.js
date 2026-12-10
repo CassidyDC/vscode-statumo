@@ -3,16 +3,12 @@
  * @file Run the standalone, read-only quota command without starting a model turn.
  */
 
-import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { promisify } from 'node:util'
 import { parseJson } from '../../files/files.js'
+import { runProgram } from '../../programs.js'
 import { readUsageResult } from './readings.js'
-
-/** Run a program and collect its output without a shell. */
-const runFile = promisify(execFile)
 
 /**
  * Find Antigravity CLI the same way an installed command can be found by a graphical VS Code process.
@@ -41,15 +37,9 @@ async function executable(configured) {
  */
 async function fetchGeminiLimits(configured, signal) {
   try {
-    /** The non-interactive quota command. */
-    const pending = runFile(await executable(configured), ['usage', '--output-format', 'json'], {
-      cwd: os.tmpdir(), timeout: 20_000, maxBuffer: 512 * 1024, windowsHide: true, signal,
-    })
+    /** The quota command's structured response, from Statumo's private folder with no input. */
+    const { stdout } = await runProgram(await executable(configured), ['usage', '--output-format', 'json'], { timeoutMs: 20_000, maxOutputBytes: 512 * 1024, signal })
 
-    pending.child.stdin?.end()
-
-    /** The quota command's structured response. */
-    const { stdout } = await pending
     return readUsageResult(parseJson(stdout))
   } catch {
     return null
