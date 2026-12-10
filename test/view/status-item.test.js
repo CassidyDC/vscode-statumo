@@ -37,7 +37,6 @@ function usageFor(activity, fiveHourUsed = 30, waiting = null) {
   return {
     session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 200_000, percent: 1 }, activity, statuses: [{ waiting, statusAt: now }], updatedAt: now },
     limits: { fiveHour: { percentUsed: fiveHourUsed, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null },
-    limitsUpdatedAt: now,
     plan: null,
     access: null,
   }

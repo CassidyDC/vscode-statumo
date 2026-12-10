@@ -18,6 +18,19 @@ import { readUsageResult } from './readings.js'
 const usageTimeoutMs = 20_000
 
 /**
+ * The oldest Antigravity CLI whose `agy usage` command Statumo reads.
+ * @type {string}
+ */
+const minimumAgyVersion = '1.5.22'
+
+/**
+ * The newest Antigravity CLI Statumo was checked with. The diagnostics report shows the installed
+ * version beside this one. Update it in the commit that checks a newer version.
+ * @type {string}
+ */
+const newestCheckedAgyVersion = '1.5.25'
+
+/**
  * Find Antigravity CLI the same way an installed command can be found by a graphical VS Code process:
  * the standalone install under `~/.local/bin`, then the copy an Antigravity editor extension installs
  * under `~/.gemini/bin`, then `agy` on the PATH.
@@ -97,4 +110,4 @@ async function fetchGeminiLimits(configured, signal, { timeoutMs = usageTimeoutM
   return judgeUsageAnswer(parseJson(stdout))
 }
 
-export { fetchGeminiLimits }
+export { fetchGeminiLimits, minimumAgyVersion, newestCheckedAgyVersion }

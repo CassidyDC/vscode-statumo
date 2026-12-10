@@ -24,7 +24,6 @@ test('starts the text with the tool name and reads each part aloud', () => {
   const view = buildItemView({ label: 'Claude', name: 'Claude Code' }, {
     session: { title: null, cwd: '/work/project', context: { tokens: 48_300, window: 400_000, percent: 12 }, updatedAt: now },
     limits: { fiveHour: { percentUsed: 80, resetsAt: null }, sevenDay: null },
-    limitsUpdatedAt: now,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -40,7 +39,6 @@ test('reads a workspace with no session as no context yet', () => {
   const view = buildItemView({ label: 'Codex', name: 'Codex' }, {
     session: null,
     limits: { fiveHour: null, sevenDay: null },
-    limitsUpdatedAt: null,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -54,8 +52,6 @@ test('adds the Fable limit to the text and label, and warns when it runs low', (
   const view = buildItemView({ label: 'Claude', name: 'Claude Code' }, {
     session: null,
     limits: { fiveHour: { percentUsed: 10, resetsAt: null }, sevenDay: { percentUsed: 20, resetsAt: null }, sevenDayFable: { percentUsed: 92, resetsAt: null } },
-    limitsUpdatedAt: now,
-    fableUpdatedAt: now,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -70,8 +66,6 @@ test('leaves the 5-hour limit out of the text and label when the plan has none',
   const view = buildItemView({ label: 'Claude', name: 'Claude Code' }, {
     session: null,
     limits: { fiveHour: null, sevenDay: { percentUsed: 20, resetsAt: null }, sevenDayFable: { percentUsed: 8, resetsAt: null }, noFiveHour: true },
-    limitsUpdatedAt: now,
-    fableUpdatedAt: now,
     plan: 'Ultra',
     access: 'subscription',
   }, thresholds, now)
@@ -90,7 +84,6 @@ test('starts with the tool logo, inside a spinner while working, and counts a qu
   const viewFor = (activity, minutesAgo) => buildItemView({ label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
     session: { title: null, cwd: '/work/project', context: null, activity, updatedAt: new Date(now.getTime() - minutesAgo * 60_000) },
     limits: { fiveHour: null, sevenDay: null },
-    limitsUpdatedAt: null,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -107,7 +100,6 @@ test('starts with the tool logo, inside a spinner while working, and counts a qu
   const patient = buildItemView({ label: 'Codex', name: 'Codex' }, {
     session: { title: null, cwd: '/work/project', context: null, activity: 'working', workingStaleMs: 10 * 60_000, updatedAt: new Date(now.getTime() - 4 * 60_000) },
     limits: { fiveHour: null, sevenDay: null },
-    limitsUpdatedAt: null,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -127,7 +119,6 @@ test('compacts full limits to an idle logo and a reset label using the configure
   const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code', icons: { idle: 'statumo-claude', working: 'statumo-claude-working' } }, {
     session: { title: null, cwd: '/work/project', context: null, activity: 'working', updatedAt: now },
     limits: { fiveHour: { percentUsed: 100, resetsAt }, sevenDay: null },
-    limitsUpdatedAt: now,
     plan: null,
     access: null,
   }, thresholds, now)
@@ -136,7 +127,6 @@ test('compacts full limits to an idle logo and a reset label using the configure
   const weekly = buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, {
     session: null,
     limits: { fiveHour: { percentUsed: 40, resetsAt }, sevenDay: { percentUsed: 100, resetsAt: weeklyResetsAt } },
-    limitsUpdatedAt: now,
     plan: null,
     access: null,
   }, { ...thresholds, timeFormat: '24h' }, now)
@@ -160,7 +150,6 @@ test('shows an empty context ring once the chat has gone longer than the idle cu
   const viewFor = (hoursAgo, contextIdleHours) => buildItemView({ label: 'Claude', name: 'Claude Code' }, {
     session: { title: 'Old chat', cwd: '/work/project', context: { tokens: 131_237, window: 258_400, percent: 50.8 }, updatedAt: new Date(now.getTime() - hoursAgo * 3_600_000) },
     limits: { fiveHour: null, sevenDay: null },
-    limitsUpdatedAt: null,
     plan: null,
     access: null,
   }, { ...thresholds, contextIdleHours }, now)
@@ -189,7 +178,6 @@ test('crosses the logo with the waiting arrow, reads the wait aloud, and names i
   const viewFor = (waiting, fields = {}) => buildItemView(tool, {
     session: { title: 'Chat', cwd: '/work/project', context: { tokens: 1000, window: 10_000, percent: 10 }, activity: 'working', statuses: [{ waiting, statusAt: now }], updatedAt: new Date(now.getTime() - 5 * 3_600_000) },
     limits: { fiveHour: { percentUsed: 30, resetsAt: new Date(2026, 10, 22, 14, 30) }, sevenDay: null },
-    limitsUpdatedAt: now,
     plan: null,
     access: null,
     ...fields,

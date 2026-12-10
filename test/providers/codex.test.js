@@ -15,6 +15,7 @@ import { emptyScan, foldTokenCounts } from '../../src/providers/codex/scan.js'
 import { foldTitles } from '../../src/providers/codex/titles.js'
 import { resolveActivity } from '../../src/usage/activity.js'
 import { isContextStale, shownLimit } from '../../src/usage/levels.js'
+import { limitsObservedAt } from '../../src/usage/model.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -211,7 +212,7 @@ test('Codex: reads workspace context, the latest limits, and appended lines', as
 
   assert.equal(usage.session.title, 'Review CLI rebuild plan')
   assert.equal(usage.session.cwd, '/work/project')
-  assert.deepEqual(usage.session.context, { tokens: 120_000, window: 400_000, percent: 30 })
+  assert.deepEqual(usage.session.context, { tokens: 120_000, window: 400_000, percent: 30, source: 'log', observedAt: usage.session.updatedAt })
   assert.equal(usage.limits.fiveHour.percentUsed, 84)
   assert.equal(usage.limits.sevenDay.percentUsed, 18)
   assert.equal(usage.limits.fiveHour.resetsAt.getTime(), resetsAt * 1000)
@@ -276,7 +277,7 @@ test('Codex: skips a window that does not give its length, and appends new sessi
   const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
 
   assert.equal(usage.limits.fiveHour, null)
-  assert.deepEqual(usage.limits.sevenDay, { percentUsed: 12, resetsAt: new Date(1_800_000_000_000) })
+  assert.deepEqual(usage.limits.sevenDay, { percentUsed: 12, resetsAt: new Date(1_800_000_000_000), source: 'log', observedAt: new Date('2026-11-22T08:01:00.000Z') })
   assert.equal(usage.session.title, 'First title')
 
   await fs.appendFile(indexPath, `${JSON.stringify({ id, thread_name: '  Renamed  ' })}\n`)
@@ -337,7 +338,8 @@ test('Codex: counts a usage-limit error after the latest limits as the fullest w
   assert.equal(usage.limits.fiveHour.percentUsed, 100)
   assert.equal(usage.limits.fiveHour.resetsAt.getTime(), resetsAt * 1000)
   assert.equal(usage.limits.sevenDay.percentUsed, 71)
-  assert.equal(usage.limitsUpdatedAt.toISOString(), '2026-11-22T09:02:00.000Z')
+  assert.deepEqual([usage.limits.fiveHour.isInferred, usage.limits.sevenDay.isInferred], [true, undefined])
+  assert.equal(limitsObservedAt(usage.limits).toISOString(), '2026-11-22T09:02:00.000Z')
 
   await fs.appendFile(logPath, `${tokenCount({
     timestamp: '2026-11-22T14:00:00.000Z',
@@ -425,7 +427,7 @@ test('Codex: leaves out limits from logs that last changed more than a week ago'
   const usage = await createCodexReader()({ homeDirectory, folders: [], now })
 
   assert.equal(usage.limits.fiveHour, null)
-  assert.equal(usage.limitsUpdatedAt, null)
+  assert.equal(limitsObservedAt(usage.limits), null)
 })
 
 test('Codex: finds the workspace of a log first read before its header was written', async () => {
@@ -715,7 +717,7 @@ test('Codex: skips limits whose shape changed, keeping the earlier ones as kept,
   /** The first reading, whose latest event has both windows null, an empty reading. */
   const usage = await read()
 
-  assert.deepEqual(usage.limits.fiveHour, { percentUsed: 40, resetsAt: new Date(resetsAt * 1000) })
+  assert.deepEqual(usage.limits.fiveHour, { percentUsed: 40, resetsAt: new Date(resetsAt * 1000), source: 'log', observedAt: new Date('2026-11-22T09:01:00.000Z') })
   assert.equal(readCodexUsage.failures().logs, null)
 
   // A window without `used_percent` skips the event's limits whole, so the weekly window stays too.
@@ -743,7 +745,7 @@ test('Codex: skips limits whose shape changed, keeping the earlier ones as kept,
   /** The reading after a readable event. */
   const recovered = await read()
 
-  assert.deepEqual(recovered.limits.fiveHour, { percentUsed: 50, resetsAt: new Date(resetsAt * 1000) })
+  assert.deepEqual(recovered.limits.fiveHour, { percentUsed: 50, resetsAt: new Date(resetsAt * 1000), source: 'log', observedAt: new Date('2026-11-22T09:05:00.000Z') })
   assert.equal(readCodexUsage.failures().logs, null)
 })
 

@@ -7,6 +7,7 @@ import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
 import { waitingLabel } from '../../usage/activity.js'
 import { getWindowLevel, isContextStale, isLimitStale, percentUsed, shownLimit } from '../../usage/levels.js'
+import { limitsObservedAt } from '../../usage/model.js'
 import { formatAge, formatDay, formatReset, formatResetCountdown, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
@@ -140,7 +141,7 @@ function planLabel({ plan, access = null }) {
  * when the limits were read, what a waiting chat waits for, and the chat's last activity, each labelled on the left. The limits'
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
- * other limits.
+ * other limits. Each time is the one its reading was observed.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
  * @param {import('../../usage/activity.js').Activity} [activity] - What the session is doing.
@@ -152,9 +153,10 @@ function footerSection(usage, now, activity = null) {
   const plan = planLabel(usage)
   const rows = []
 
-  /** How long ago the session last changed and the limits were read, or null when unknown. */
+  /** How long ago the session last changed, when the newer of the 5-hour and weekly readings was observed, and how long ago that was, or null when unknown. */
   const activityAge = session ? formatAge(session.updatedAt, now) : null
-  const limitsAge = usage.limitsUpdatedAt ? formatAge(usage.limitsUpdatedAt, now) : null
+  const limitsAt = limitsObservedAt(usage.limits)
+  const limitsAge = limitsAt ? formatAge(limitsAt, now) : null
 
   // Text inside an HTML block can't break it with a blank line, so whitespace runs become spaces.
   if (session?.title) rows.push(footerRow('Chat', session.title.replace(/\s+/g, ' ')))
@@ -167,9 +169,10 @@ function footerSection(usage, now, activity = null) {
 
   if (limitsAge && limitsAge !== activityAge) rows.push(footerRow('Limits Read', limitsAge))
 
-  if (usage.limits.sevenDayFable && usage.fableUpdatedAt && usage.fableUpdatedAt.getTime() !== usage.limitsUpdatedAt?.getTime()) {
-    rows.push(footerRow('Fable Read', formatAge(usage.fableUpdatedAt, now)))
-  }
+  /** When the Fable limit was observed. */
+  const fableAt = usage.limits.sevenDayFable?.observedAt
+
+  if (fableAt && fableAt.getTime() !== limitsAt?.getTime()) rows.push(footerRow('Fable Read', formatAge(fableAt, now)))
 
   if (activity?.state === 'waiting') rows.push(footerRow('Chat Status', waitingLabel(activity.reason)))
 

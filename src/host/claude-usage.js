@@ -9,7 +9,10 @@ import { fetchClaudeUsage } from '../providers/claude/cli.js'
 import { fetchClaudeResetGrants, summarizeResetGrants } from '../providers/claude/resets.js'
 import { createUsageFetcher, fetchIntervalMs } from '../providers/claude/usage-fetch.js'
 import { readSettings } from '../settings.js'
+import { programReason } from '../usage/reasons.js'
+import { createSourceTracker } from '../usage/sources.js'
 import { locateClaudeCli } from './claude-cli.js'
+import { createClaudeVersionStore } from './claude-version.js'
 
 /**
  * The latest reset read, kept for the account and config file it was made for. A read that answers,
@@ -25,6 +28,12 @@ import { locateClaudeCli } from './claude-cli.js'
  */
 
 /**
+ * The inputs the fetcher tries, as `sources()` lists them: `claude -p /usage`, and the reset request.
+ * @type {readonly string[]}
+ */
+const fetchInputs = Object.freeze(['usageFetch', 'usageResets'])
+
+/**
  * Create the fetcher that keeps Claude Code's usage cache current, and the command that fetches it now.
  * @param {object} options - What to tell.
  * @param {() => void} options.onChange - Called after a fetch succeeds, to redraw the items.
@@ -33,11 +42,19 @@ import { locateClaudeCli } from './claude-cli.js'
  * @param {ResetInventory | null} [options.resetInventory] - The reset read to start with, which tests use to seed the grants.
  * @param {typeof globalThis.fetch} [options.fetch] - Makes the reset request, which tests replace.
  * @param {import('../providers/claude/resets.js').KeychainOptions} [options.keychain] - Where the Keychain is read, which tests replace.
- * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), summarizeResets: (owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader, the summary of the kept grants, and the fetch command.
+ * @param {{ get: (key: string) => unknown, update: (key: string, value: unknown) => Thenable<void> }} [options.globalState] - Statumo's global state, where the Claude Code version a fetch reads is saved.
+ * @param {string} [options.machineId] - The machine's ID, which keys the saved version with the Claude config folder.
+ * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), summarizeResets: (owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void>, sources: (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[], claudeVersion: (settings: import('../settings.js').Settings) => (import('./claude-version.js').SavedClaudeVersion | null) }} The reset reader, the summary of the kept grants, the fetch command, what the fetches last tried, and the Claude Code version last found.
  */
-function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null, fetch, keychain }) {
+function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null, fetch, keychain, globalState, machineId }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
+
+  /** Each fetch input's last attempt, success, reading, and failure. */
+  const tracker = createSourceTracker(fetchInputs)
+
+  /** The Claude Code version last found for each config folder, kept for this machine, or null without global state. */
+  const versions = globalState && machineId ? createClaudeVersionStore({ globalState, machineId }) : null
 
   /** The latest reset read, including when the account's inventory was unavailable. */
   let resetInventory = initialInventory
@@ -96,21 +113,44 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
      * @throws {Error} When there's no command line, or the fetch fails.
      */
     fetch: async () => {
-      /** The selected profile, Claude Code command line, and environment. */
+      /** When the fetch began, and the selected profile, Claude Code command line, and environment. */
+      const startedAt = new Date()
       const settings = readSettings()
       const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
       const located = await locateClaudeCli(settings)
 
-      if (!located) throw new Error('Claude Code’s command line wasn’t found.')
+      if (!located) {
+        tracker.record('usageFetch', startedAt, { reason: 'notFound' })
+        throw new Error('Claude Code’s command line wasn’t found.')
+      }
 
-      await fetchClaudeUsage(located.cli, located.env)
+      try {
+        await fetchClaudeUsage(located.cli, located.env)
+      } catch (error) {
+        tracker.record('usageFetch', startedAt, { reason: programReason(error) })
+        throw error
+      }
+
+      // The fetch rewrites Claude Code's usage cache, which the reader reads as its own input.
+      tracker.record('usageFetch', startedAt, { hasReading: true })
 
       /** The account that Claude Code just fetched usage for. */
       const account = await readAccount(configDirectory, usesConfigDirVariable)
 
-      /** How the reset read for this subscription ended, unless the reset read is off, and the identity after the request. */
-      const result = settings.claudeReadUsageResets && account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain }) : null
+      /**
+       * Save the Claude Code version the reset read found, with when it was found.
+       * @param {string} version - The version.
+       * @returns {void}
+       */
+      const onVersion = version => void versions?.save(configDirectory, version, new Date())
+
+      /** When the reset read began, how it ended for this subscription, unless the reset read is off, and the identity after the request. */
+      const resetReadAt = new Date()
+      const result = settings.claudeReadUsageResets && account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain, onVersion }) : null
       const current = await readAccount(configDirectory, usesConfigDirVariable)
+
+      // A read that sent nothing, as for a token Claude Code renews the next time it runs, isn't an attempt.
+      if (result && result.outcome !== 'skipped') tracker.record('usageResets', resetReadAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.grants) })
 
       resetInventory = result && account.accountUuid === current.accountUuid && current.access === 'subscription'
         ? nextInventory(result, { configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid })
@@ -128,6 +168,24 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   })
 
   return {
+    /**
+     * List what the fetches last tried: `claude -p /usage`, as `usageFetch`, switched off while
+     * `statumo.claude.usageRefreshMinutes` is 0, and the reset request, as `usageResets`, switched off
+     * while `statumo.claude.readUsageResets` is. An answer without an eligible reset program gives no
+     * reading, as for an account outside the program.
+     * @param {import('../settings.js').Settings} settings - The current settings.
+     * @returns {import('../usage/sources.js').SourceState[]} Each input's state.
+     */
+    sources: settings => tracker.list().map(state => ({ ...state, isOff: state.id === 'usageFetch' ? fetchIntervalMs(settings.claudeUsageRefreshMinutes) === 0 : !settings.claudeReadUsageResets })),
+
+    /**
+     * Give the Claude Code version Statumo last found for the selected config folder on this machine,
+     * by the mod check or a usage fetch in any window.
+     * @param {import('../settings.js').Settings} settings - The current settings.
+     * @returns {import('./claude-version.js').SavedClaudeVersion | null} The version and when it was read, or null.
+     */
+    claudeVersion: settings => versions?.read(settings.claudeProfile.configDirectory) ?? null,
+
     /**
      * Give the hover the current account's resets and refresh usage when the focused window is due.
      * While `statumo.claude.readUsageResets` is off, no first reset read is due and there are no resets.

@@ -4,6 +4,7 @@
  */
 
 import { refreshIntervalMs } from '../../refresh.js'
+import { createSourceTracker } from '../../usage/sources.js'
 import { readWaitingSnapshots, statusExpiryMs } from './waiting-files.js'
 
 /**
@@ -19,7 +20,7 @@ import { readWaitingSnapshots, statusExpiryMs } from './waiting-files.js'
  * @param {object} options - Controls for the background reader.
  * @param {() => void} options.onChange - Refresh the view after changes to status.
  * @param {(home: string) => Promise<import('./waiting-files.js').WaitingSnapshots>} [options.read] - Read the snapshots for a profile.
- * @returns {{setHome: function, latest: function, dispose: function, reason: function}} The reader, its lifecycle operations, and why its last read skipped a writer.
+ * @returns {{setHome: function, latest: function, dispose: function, reason: function, sources: function}} The reader, its lifecycle operations, why its last read skipped a writer, and what its reads last tried.
  */
 function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
   /** The selected profile, its current reads, and the timer for the next pass. */
@@ -27,24 +28,30 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
   let timer = null
   let disposed = false
 
+  /** The wrapper's status files, as an input with its last attempt, success, reading, and failure. */
+  const tracker = createSourceTracker(['waiting'])
+
   /**
    * Read one profile and schedule the next pass if it is still selected.
    * @param {object} profile - The private state for this selection.
    */
   async function poll(profile) {
-    /** The latest complete reads, or an empty set after an unavailable status source, and why a writer was skipped. */
+    /** When the read began, the latest complete reads, or an empty set after an unavailable status source, and why a writer was skipped. */
+    const readAt = new Date()
     let snapshots = []
-    let reason = null
+    let reason
 
     try {
       ({ snapshots, reason } = await read(profile.home))
     } catch {
       // The rollout scanner supplies activity when the status source is unavailable.
+      reason = 'unexpected'
     }
 
     if (target !== profile) return
 
-    profile.reason = reason
+    profile.reason = reason === 'unexpected' ? null : reason
+    tracker.record('waiting', readAt, { reason, hasReading: snapshots.length > 0 })
 
     /** Compare the visible state and ownership without reacting to heartbeat-only writes. */
     const signature = JSON.stringify(snapshots.map(({ statuses }) => JSON.stringify([...statuses].sort())).sort())
@@ -110,7 +117,13 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
     disposed = true
   }
 
-  return { setHome, latest, dispose, reason }
+  /**
+   * List what the reads of the wrapper's status files last tried, as `waiting`. Without the opt-in
+   * wrapper, a read succeeds and gives nothing.
+   * @returns {import('../../usage/sources.js').SourceState[]} The input's state.
+   */
+  const sources = () => tracker.list()
+  return { setHome, latest, dispose, reason, sources }
 }
 
 export { createCodexWaiting }

@@ -9,6 +9,7 @@ import { fetchGeminiLimits } from '../providers/gemini/cli.js'
 import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../providers/gemini/index.js'
 import { readSnapshots, snapshotFolder } from '../providers/gemini/snapshots.js'
 import { refreshIntervalMs } from '../refresh.js'
+import { createSourceTracker } from '../usage/sources.js'
 
 /** How often a focused window can refresh the CLI account's quota. */
 const quotaIntervalMs = 5 * 60_000
@@ -33,6 +34,9 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
   /** The current settings generation and its periodic refresh. */
   let profile = null
   let timer = null
+
+  /** The quota command and the terminal feed's folder, as inputs with their last attempt, success, reading, and failure. */
+  const tracker = createSourceTracker(['cli', 'terminal'])
 
   /**
    * Read the plan the status-line helper last saw, since `agy usage` doesn't report one.
@@ -69,6 +73,9 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
       /** When this attempt began, used separately from the successful reading time. */
       selected.attemptedAt = Date.now()
 
+      /** The attempt's time, for the input it tries. */
+      const attemptedAt = new Date(selected.attemptedAt)
+
       try {
         if (selected.directory) {
           /** The current observations written by interactive CLI sessions, and why one was skipped. */
@@ -79,6 +86,8 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
           selected.snapshots = readings
           selected.byFile = byFile
           selected.failure = reason
+          tracker.record('terminal', attemptedAt, { reason, hasReading: readings.length > 0 })
+
           return { outcome: 'answered', hasQuota: hasQuota(selected) }
         }
 
@@ -100,6 +109,9 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
           selected.failure = result.reason ?? null
         }
 
+        // An answer without Gemini's buckets is what an account without Gemini quota gets, so it gives no reading.
+        tracker.record('cli', attemptedAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.limits?.fiveHour || result.limits?.sevenDay) })
+
         return { outcome: result.outcome, hasQuota: hasQuota(selected) }
       } catch (error) {
         if (selected !== profile) return null
@@ -107,6 +119,8 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
         if (selected.quota) selected.quota = { ...selected.quota, isKept: true }
 
         selected.failure = error?.code === 'EACCES' || error?.code === 'EPERM' ? 'unreadable' : 'unexpected'
+        tracker.record(selected.directory ? 'terminal' : 'cli', attemptedAt, { reason: selected.failure })
+
         return { outcome: 'failed', hasQuota: hasQuota(selected) }
       } finally {
         selected.running = null
@@ -186,7 +200,21 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
   function latest(settings, folders, now) {
     if (!profile || profile.directory !== settings.geminiStatusLineDirectory) return null
     if (profile.directory) return selectSnapshotUsage(profile.snapshots, folders, now)
-    return profile.cli === settings.geminiCliPath && profile.quota ? geminiUsage({ ...profile.quota, plan: profile.plan }, now) : null
+    return profile.cli === settings.geminiCliPath && profile.quota ? geminiUsage({ ...profile.quota, plan: profile.plan, source: 'cli' }, now) : null
+  }
+
+  /**
+   * List what the active source last tried: the terminal feed's folder, as `terminal`, while
+   * `statumo.gemini.statusLineDirectory` is set, and otherwise `agy usage`, as `cli`, switched off
+   * while `statumo.gemini.autoFetch` is.
+   * @param {import('../settings.js').Settings} settings - The current settings.
+   * @returns {import('../usage/sources.js').SourceState[]} The active input's state.
+   */
+  function sources(settings) {
+    /** The active input's name. */
+    const id = settings.geminiStatusLineDirectory ? 'terminal' : 'cli'
+
+    return tracker.list().filter(state => state.id === id).map(state => (id === 'cli' ? { ...state, isOff: !settings.geminiAutoFetch } : state))
   }
 
   /** Cancel the current source and release its timer. */
@@ -194,7 +222,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
     configure(null)
   }
 
-  return { configure, dispose, fetchNow, latest, reread, refreshIfDue }
+  return { configure, dispose, fetchNow, latest, reread, refreshIfDue, sources }
 }
 
 export { createGeminiUsage }

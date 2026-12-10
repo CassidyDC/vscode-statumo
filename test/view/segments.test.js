@@ -30,7 +30,6 @@ function makeUsage(overrides = {}) {
       fiveHour: { percentUsed: 16, resetsAt: new Date(2026, 10, 22, 14, 30) },
       sevenDay: { percentUsed: 39, resetsAt: new Date(2026, 10, 27, 9, 0) },
     },
-    limitsUpdatedAt: new Date(2026, 10, 22, 9, 58),
     plan: null,
     access: null,
     ...overrides,

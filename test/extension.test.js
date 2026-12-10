@@ -55,7 +55,7 @@ const controllerCalls = new Map()
  * The Gemini usage the stand-in Gemini controller gives, which the Gemini item draws.
  * @type {import('../src/usage/model.js').ToolUsage}
  */
-const geminiReading = { session: null, limits: { ...emptyLimits(), fiveHour: { percentUsed: 40, resetsAt: null } }, limitsUpdatedAt: new Date(), plan: null, access: null }
+const geminiReading = { session: null, limits: { ...emptyLimits(), fiveHour: { percentUsed: 40, resetsAt: null, observedAt: new Date() } }, plan: null, access: null }
 
 /**
  * Record a call to a stand-in controller.

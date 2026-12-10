@@ -13,7 +13,7 @@ import { createClaudeUsage } from '../../src/host/claude-usage.js'
 import { setProgramFolder } from '../../src/programs.js'
 import { fetchClaudeResetGrants, readAccessToken } from '../../src/providers/claude/resets.js'
 import { readFakeLog, writeFakeClaude, writeFakeExtension, writeFakeSecurity } from '../support/fake-programs.js'
-import { callsTo, reset, setConfiguration, setExtension, window } from '../support/fake-vscode.js'
+import { callsTo, fakeContext, reset, setConfiguration, setExtension, window } from '../support/fake-vscode.js'
 import { withEmptyPath } from '../support/temp-path.js'
 
 /**
@@ -110,6 +110,7 @@ test('says a failed fetch couldn\'t have Claude Code fetch its usage', async () 
 
   assert.deepEqual(callsTo('showWarningMessage'), [['Couldn’t have Claude Code fetch its usage. See the Statumo output for details.']])
   assert.match(warnings[0], /command line wasn’t found/)
+  assert.deepEqual(usage.sources(settings).map(state => [state.id, state.reason, state.succeededAt]), [['usageFetch', 'notFound', null], ['usageResets', null, null]])
 })
 
 /**
@@ -184,11 +185,13 @@ function stubFetch(answers) {
  * @param {import('../../src/providers/claude/resets.js').KeychainOptions} [options.keychain] - Where the Keychain is read.
  * @param {import('../../src/host/claude-usage.js').ResetInventory | null} [options.resetInventory] - The grants to start with.
  * @param {() => void} [options.onChange] - Called after each fetch.
+ * @param {object} [options.globalState] - Statumo's global state, where the Claude Code version is saved.
+ * @param {string} [options.version] - The version the fake Claude Code prints.
  * @returns {Promise<ReturnType<typeof createClaudeUsage>>} The controller.
  */
-async function createResetController({ fetch, keychain = { platform: 'linux' }, resetInventory = null, onChange = () => {} }) {
+async function createResetController({ fetch, keychain = { platform: 'linux' }, resetInventory = null, onChange = () => {}, globalState, version }) {
   /** The fake extension's folder. */
-  const extensionPath = await writeFakeExtension(root, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath }))
+  const extensionPath = await writeFakeExtension(root, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath, ...(version && { version }) }))
 
   setExtension('anthropic.claude-code', extensionPath)
 
@@ -204,6 +207,8 @@ async function createResetController({ fetch, keychain = { platform: 'linux' }, 
     fetch,
     keychain,
     resetInventory,
+    globalState,
+    machineId: 'machine-a',
   })
 }
 
@@ -259,6 +264,50 @@ test('keeps Claude’s reset grants with their read time when a reset request fa
 
   assert.equal(usage.summarizeResets(owner, new Date()), null)
   assert.deepEqual(stub.requests, Array(5).fill('Bearer file-token'))
+})
+
+test('lists each fetch’s last attempt, success, reading and failure, switched off by its setting, and saves the Claude Code version the reset read finds', { skip: process.platform === 'win32' }, async t => {
+  clearOverrides(t)
+  await writeProfile()
+
+  /** Statumo's global state, the answers in order: two resets, an answer without the reset program, and a 500, and the controller. */
+  const { globalState } = fakeContext()
+  const stub = stubFetch([{ status: 200, body: grantsAnswer }, { status: 200, body: {} }, { status: 500 }])
+  const usage = await createResetController({ fetch: stub.fetch, globalState, version: '2.1.330' })
+
+  assert.deepEqual(usage.sources(settings), [
+    { id: 'usageFetch', attemptedAt: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
+    { id: 'usageResets', attemptedAt: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
+  ])
+
+  /** When the first fetch began, at the earliest. */
+  const before = new Date()
+
+  await usage.fetchNow()
+
+  /** The two inputs after the first fetch. */
+  const [fetched, answered] = usage.sources(settings)
+
+  assert.ok(fetched.succeededAt >= before)
+  assert.deepEqual([answered.reason, answered.readingAt, answered.succeededAt], [null, answered.attemptedAt, answered.attemptedAt])
+  assert.equal(usage.claudeVersion(settings).version, '2.1.330')
+  assert.ok(usage.claudeVersion(settings).readAt >= before)
+
+  await usage.fetchNow()
+
+  /** The reset request after an answer without the reset program, which succeeds and gives no reading. */
+  const empty = usage.sources(settings)[1]
+
+  assert.ok(empty.succeededAt > answered.succeededAt)
+  assert.equal(empty.readingAt, answered.readingAt)
+
+  await usage.fetchNow()
+
+  /** The reset request after a 500. */
+  const failed = usage.sources(settings)[1]
+
+  assert.deepEqual([failed.reason, failed.succeededAt, failed.readingAt], ['unreachable', empty.succeededAt, answered.readingAt])
+  assert.deepEqual(usage.sources({ ...settings, claudeUsageRefreshMinutes: 0, claudeReadUsageResets: false }).map(state => state.isOff), [true, true])
 })
 
 test('with a fake `security`, a missing Keychain item clears the grants, a denied or timed-out read keeps them, and an expired token keeps them without a request', { skip: process.platform === 'win32' }, async t => {

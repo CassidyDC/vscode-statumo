@@ -13,6 +13,7 @@ import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
 import { createCodexAccount } from './providers/codex/account.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
+import { minimumAgyVersion } from './providers/gemini/cli.js'
 import { startRefreshLoop } from './refresh.js'
 import { createModCheck } from './mod/prompt.js'
 import { repairLaunchers, setUpLaunchers } from './host/launchers.js'
@@ -68,8 +69,14 @@ const startupTasks = {
  */
 
 /**
+ * List no inputs, for a stand-in whose setup failure `activate` lists in its place.
+ * @returns {import('./usage/sources.js').SourceState[]} No inputs.
+ */
+const noSources = () => []
+
+/**
  * Stand-ins for controllers that failed to set up, which report nothing and do nothing, so the other
- * providers and every command still work.
+ * providers and every command still work. `activate` lists each one's setup failure as its inputs.
  */
 const inertControllers = {
   claudeUsage: {
@@ -78,6 +85,13 @@ const inertControllers = {
      * @returns {null} Nothing.
      */
     readResets: () => null,
+
+    /**
+     * Give no Claude Code version.
+     * @returns {null} Nothing.
+     */
+    claudeVersion: () => null,
+    sources: noSources,
 
     /**
      * Give no reset summary.
@@ -115,6 +129,7 @@ const inertControllers = {
      * @returns {Promise<void>} Resolves at once.
      */
     useReset: async () => {},
+    sources: noSources,
 
     /**
      * Do nothing.
@@ -134,6 +149,7 @@ const inertControllers = {
      * @returns {null} Nothing.
      */
     latest: () => null,
+    sources: noSources,
 
     /**
      * Do nothing.
@@ -171,6 +187,7 @@ const inertControllers = {
      * @returns {Promise<void>} Resolves at once.
      */
     refreshIfDue: async () => {},
+    sources: noSources,
 
     /**
      * Do nothing.
@@ -219,7 +236,8 @@ function activate(context) {
 
   /**
    * Set up one controller, or log its failure, keep it as `unexpected`, and give a stand-in that
-   * reports nothing, so one that throws leaves the others and every command working.
+   * reports nothing, so one that throws leaves the others and every command working. The stand-in
+   * lists the failure as an input named for the controller, in place of the inputs it would list.
    * @template T
    * @param {keyof typeof inertControllers} name - The controller's name.
    * @param {string} label - What the controller does, as the log names it.
@@ -231,9 +249,21 @@ function activate(context) {
       return create()
     } catch (error) {
       log.error(`Couldn't set up ${label}, so it reports nothing until Statumo restarts: ${error instanceof Error ? error.message : String(error)}`)
-      setupFailures.set(name, { reason: 'unexpected', attemptedAt: new Date() })
 
-      return inertControllers[name]
+      /** The setup failure. */
+      const failure = { reason: 'unexpected', attemptedAt: new Date() }
+
+      setupFailures.set(name, failure)
+
+      return {
+        ...inertControllers[name],
+
+        /**
+         * List the setup failure as the controller's one input.
+         * @returns {import('./usage/sources.js').SourceState[]} The failure.
+         */
+        sources: () => [{ id: name, attemptedAt: failure.attemptedAt, succeededAt: null, readingAt: null, reason: failure.reason }],
+      }
     }
   }
 
@@ -269,6 +299,9 @@ function activate(context) {
 
   /** The fetcher that keeps Claude Code's usage cache current, which redraws the items after each fetch. */
   const claudeUsage = setUp('claudeUsage', 'the Claude Code usage fetcher', () => controllerFactories.createClaudeUsage({
+    globalState: context.globalState,
+    machineId,
+
     /**
      * Redraw the items with the fresh usage.
      * @returns {void}
@@ -313,6 +346,18 @@ function activate(context) {
     summarizeClaudeResets: claudeUsage.summarizeResets,
     readGeminiUsage: geminiUsage.latest,
     codexAccount,
+    savedClaudeVersion: claudeUsage.claudeVersion,
+    controllerSources: {
+      claude: claudeUsage.sources,
+
+      /**
+       * List what the Codex app server reads and the wrapper's status reads last tried.
+       * @param {import('./settings.js').Settings} settings - The current settings.
+       * @returns {import('./usage/sources.js').SourceState[]} Each input's state.
+       */
+      codex: settings => [...codexResets.sources(settings), ...codexWaiting.sources()],
+      gemini: geminiUsage.sources,
+    },
   })
 
   /** Each tool's status bar item. */
@@ -395,7 +440,7 @@ function activate(context) {
       return
     }
 
-    void vscode.window.showInformationMessage('Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.')
+    void vscode.window.showInformationMessage(`Gemini quota is unavailable. Sign in to Antigravity CLI ${minimumAgyVersion} or later and check its executable path.`)
   }
 
   context.subscriptions.push(

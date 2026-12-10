@@ -5,7 +5,7 @@
 
 import { isInWorkspace } from '../../files/paths.js'
 import { isLimitStale } from '../../usage/levels.js'
-import { dateOrNull, emptyLimits, hasLimits, keepLimit } from '../../usage/model.js'
+import { dateOrNull, emptyLimits, keepLimit, sourceLimit } from '../../usage/model.js'
 import { boundedNumber } from './readings.js'
 
 /**
@@ -22,29 +22,43 @@ function readLimit(reading) {
 }
 
 /**
- * Add only the quota readings that still apply to their windows.
+ * Add only the quota readings that still apply to their windows, each naming its source and when it
+ * was observed.
  * @param {object} reading - The session, normalized limits, and associated metadata.
  * @param {import('../../usage/model.js').SessionReading | null} [reading.session] - The selected conversation.
  * @param {object | null} [reading.limits] - The Antigravity quota windows.
  * @param {number | null} [reading.limitsUpdatedAt] - When the limits were observed.
  * @param {boolean} [reading.isKept] - Whether the limits were kept after a fetch failed, so a window with no reset time runs out one window length after it was observed.
  * @param {string | null} [reading.plan] - The plan if supplied by the source.
+ * @param {'cli' | 'terminal'} reading.source - Where the limits came from: `agy usage`, or the status-line helper's readings.
  * @param {Date} now - The current time.
  * @returns {import('../../usage/model.js').ToolUsage | null} The usable parts of this reading.
  */
-function geminiUsage({ session = null, limits: rawLimits, limitsUpdatedAt, isKept = false, plan = null }, now) {
-  /** When the limits were observed, marked on kept limits. */
+function geminiUsage({ session = null, limits: rawLimits, limitsUpdatedAt, isKept = false, plan = null, source }, now) {
+  /** When the limits were observed. */
   const observedAt = dateOrNull(limitsUpdatedAt)
 
   /** Gemini's ordinary quota windows. */
-  const fiveHour = isKept ? keepLimit(readLimit(rawLimits?.fiveHour), observedAt) : readLimit(rawLimits?.fiveHour)
-  const sevenDay = isKept ? keepLimit(readLimit(rawLimits?.sevenDay), observedAt) : readLimit(rawLimits?.sevenDay)
+  const fiveHour = sourceLimit(isKept ? keepLimit(readLimit(rawLimits?.fiveHour), observedAt) : readLimit(rawLimits?.fiveHour), source, observedAt)
+  const sevenDay = sourceLimit(isKept ? keepLimit(readLimit(rawLimits?.sevenDay), observedAt) : readLimit(rawLimits?.sevenDay), source, observedAt)
 
   if (!session && !fiveHour && !sevenDay) return null
 
   /** Expired windows remain visible as empty rings until Antigravity confirms a new reading. */
   const limits = { ...emptyLimits(), fiveHour: isLimitStale(fiveHour, now) ? null : fiveHour, sevenDay: isLimitStale(sevenDay, now) ? null : sevenDay }
-  return { session, limits, limitsUpdatedAt: hasLimits(limits) ? observedAt : null, plan, access: null }
+  return { session, limits, plan, access: null }
+}
+
+/**
+ * Name a terminal session's context as the status-line helper's, observed when the session last
+ * changed. Antigravity reports the percentage, and the helper works the token count out from it.
+ * @param {import('../../usage/model.js').SessionReading | null | undefined} session - The session.
+ * @returns {import('../../usage/model.js').SessionReading | null} The session with its context's source.
+ */
+function sourceSession(session) {
+  if (!session?.context) return session ?? null
+
+  return { ...session, context: { ...session.context, source: 'terminal', observedAt: session.updatedAt, isTokenCountEstimated: session.context.tokens !== null } }
 }
 
 /**
@@ -107,7 +121,7 @@ function selectSnapshotUsage(snapshots, folders, now) {
     .sort((left, right) => right.limitsUpdatedAt - left.limitsUpdatedAt)[0]
 
   /** Usage from the local status feed, where the terminal itself refreshes quota. */
-  const usage = geminiUsage({ ...quota, session: current?.session, plan: accountPlan(snapshots, account) }, now)
+  const usage = geminiUsage({ ...quota, session: sourceSession(current?.session), plan: accountPlan(snapshots, account), source: 'terminal' }, now)
   return usage ? { ...usage, canFetch: false } : null
 }
 

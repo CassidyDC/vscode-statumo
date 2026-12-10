@@ -18,6 +18,7 @@ import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../../src/pro
 import { readUsageResult } from '../../src/providers/gemini/readings.js'
 import { readSnapshots, writeReading } from '../../src/providers/gemini/snapshots.js'
 import { shownLimit } from '../../src/usage/levels.js'
+import { limitsObservedAt } from '../../src/usage/model.js'
 import { buildItemView } from '../../src/view/item-view.js'
 import { readFakeLog, writeFakeAgy, writeFakeAnswers } from '../support/fake-programs.js'
 
@@ -81,11 +82,12 @@ test('reads exact Gemini bucket IDs from agy usage and keeps unknown and expired
   }
 
   /** The normalized reading, after the five-hour window has reset. */
-  const usage = geminiUsage({ limits: readUsageResult(result), limitsUpdatedAt: now.getTime() }, now)
+  const usage = geminiUsage({ limits: readUsageResult(result), limitsUpdatedAt: now.getTime(), source: 'cli' }, now)
 
   assert.equal(usage.session, null)
   assert.equal(usage.limits.fiveHour, null)
   assert.equal(usage.limits.sevenDay.percentUsed, 25)
+  assert.deepEqual([usage.limits.sevenDay.source, usage.limits.sevenDay.observedAt], ['cli', now])
   assert.equal(readUsageResult({ ...result, status: 'ERROR' }), null)
   assert.deepEqual(readUsageResult({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ buckets: [
     { id: 'gemini-5h', remaining_fraction: 1.2 },
@@ -111,8 +113,10 @@ test('uses the workspace chat and the same account’s newest quota without stor
 
   assert.equal(usage.session.updatedAt.getTime(), now.getTime() - 400)
   assert.equal(usage.session.context.tokens, 140)
+  assert.deepEqual([usage.session.context.source, usage.session.context.observedAt, usage.session.context.isTokenCountEstimated], ['terminal', usage.session.updatedAt, true])
   assert.equal(usage.limits.sevenDay.percentUsed, 50)
-  assert.equal(usage.limitsUpdatedAt.getTime(), now.getTime() - 300)
+  assert.equal(usage.limits.sevenDay.source, 'terminal')
+  assert.equal(limitsObservedAt(usage.limits).getTime(), now.getTime() - 300)
   assert.equal(selectSnapshotUsage(snapshots, [second], now).limits.sevenDay.percentUsed, 100)
   assert.equal(selectSnapshotUsage(snapshots, [], now), null)
 
@@ -431,7 +435,7 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
 
   /** The first reading, and when it was read. */
   const fresh = usage.latest(settings, [], new Date())
-  const readAt = fresh.limitsUpdatedAt
+  const readAt = fresh.limits.sevenDay.observedAt
 
   assert.equal(fresh.limits.sevenDay.percentUsed, 25)
   assert.equal(fresh.limits.sevenDay.isKept, undefined)
@@ -445,7 +449,8 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
     assert.equal(kept.limits.sevenDay.percentUsed, 25, run)
     assert.equal(kept.limits.sevenDay.isKept, true, run)
     assert.deepEqual(kept.limits.sevenDay.observedAt, readAt, run)
-    assert.deepEqual(kept.limitsUpdatedAt, readAt, run)
+    assert.equal(kept.limits.sevenDay.source, 'cli', run)
+    assert.deepEqual(usage.sources(settings).map(state => [state.id, Boolean(state.reason), state.isOff]), [['cli', true, true]], run)
   }
 
   /** Six hours on: past the weekly reset, and past a 5-hour window's length since the reading. */
@@ -454,7 +459,7 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
 
   assert.equal(expired.limits.sevenDay, null)
   assert.equal(shownLimit(expired.limits.fiveHour, 'fiveHour', later), null)
-  assert.ok(shownLimit(geminiUsage({ limits: { fiveHour: { percentUsed: 25, resetsAt: null } }, limitsUpdatedAt: readAt.getTime() }, later).limits.fiveHour, 'fiveHour', later))
+  assert.ok(shownLimit(geminiUsage({ limits: { fiveHour: { percentUsed: 25, resetsAt: null } }, limitsUpdatedAt: readAt.getTime(), source: 'cli' }, later).limits.fiveHour, 'fiveHour', later))
 
   assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
 
@@ -576,14 +581,21 @@ test('keeps the terminal feed’s snapshots when its folder can’t be read, and
   assert.deepEqual(await usage.reread(), { outcome: 'answered', hasQuota: true })
   assert.equal(usage.latest(settings, [first], new Date()).session.title, 'Fixture chat')
 
+  /** The terminal feed's folder as an input after a read that gave a reading. */
+  const [read] = usage.sources(settings)
+
+  assert.deepEqual([read.id, read.reason, read.readingAt, read.isOff], ['terminal', null, read.attemptedAt, undefined])
+
   await fs.chmod(directory, 0o000)
 
   assert.deepEqual(await usage.reread(), { outcome: 'failed', hasQuota: true })
   assert.equal(usage.latest(settings, [first], new Date()).session.title, 'Fixture chat')
+  assert.deepEqual(usage.sources(settings).map(state => [state.reason, state.succeededAt, state.readingAt]), [['unreadable', read.succeededAt, read.readingAt]])
 
   await fs.chmod(directory, 0o700)
   await fs.rm(directory, { recursive: true })
 
   assert.deepEqual(await usage.reread(), { outcome: 'answered', hasQuota: false })
   assert.equal(usage.latest(settings, [first], new Date()), null)
+  assert.deepEqual(usage.sources(settings).map(state => [state.reason, state.readingAt]), [[null, read.readingAt]])
 })

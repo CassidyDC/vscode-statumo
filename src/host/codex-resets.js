@@ -9,6 +9,7 @@ import { AppServerError, findCodexProgram, invalidRequestCode, requestAppServer 
 import { createCodexAccount } from '../providers/codex/account.js'
 import { consumeReset, createLivePoller, mergeLiveStatus, readLiveStatus } from '../providers/codex/live.js'
 import { createRememberedReset, forgetDamagedReset, forgetRememberedReset, readRememberedReset, rememberedResetPath, resolveResetAccount, rewriteRememberedReset } from '../providers/codex/remembered-reset.js'
+import { createSourceTracker } from '../usage/sources.js'
 import { formatReset } from '../view/format.js'
 import { createSharedCodexStatus } from './shared-codex-status.js'
 
@@ -120,7 +121,7 @@ function notSentText(reason) {
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker the usage reader shares.
  * @param {number} [options.requestTimeoutMs] - How long each app server request may take, which tests shorten.
  * @param {() => Date} [options.now] - Gives the current time for the reset command's remembered reset, which tests move.
- * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
+ * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, sources: (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[], dispose: () => void }} The poller, the commands, and what the live reads last tried.
  */
 function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, onFetchingChange, log, account = createCodexAccount(), requestTimeoutMs, now = () => new Date() }) {
   /** This window's random ID, which names it in the requests of a remembered reset. */
@@ -172,6 +173,9 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   const shared = storageDirectory ? createSharedCodexStatus(storageDirectory) : null
   let lastWrite = Promise.resolve()
 
+  /** The shared cache's last read, as an input with its attempt, success, reading, and failure. */
+  const sharedTracker = createSourceTracker(['sharedStatus'])
+
   /** The live status poller. */
   const poller = createLivePoller({
     getTarget,
@@ -211,9 +215,12 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   async function latest(home) {
     if (getTarget()?.home !== home) return null
 
-    /** The shared reading and this window's most recent read. */
-    const saved = await shared?.read(home).catch(() => null)
+    /** When the shared reading was read, the reading with whether reading it threw, and this window's most recent read. */
+    const readAt = new Date()
+    const { saved, threw } = shared ? await shared.read(home).then(value => ({ saved: value, threw: false }), () => ({ saved: null, threw: true })) : { saved: null, threw: false }
     const local = poller.latest()
+
+    if (shared) sharedTracker.record('sharedStatus', readAt, { reason: threw ? 'unexpected' : shared.reason(home), hasReading: Boolean(saved) })
 
     if (getTarget()?.home !== home) return null
 
@@ -651,7 +658,18 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
     if (!status) void vscode.window.showWarningMessage('Couldn’t read Codex usage. See the Statumo output for details.')
   }
 
-  return { latest, readIfOld, fetchNow, useReset, dispose: poller.dispose }
+  /**
+   * List what the live reads last tried: the app server's limits and resets, switched off while
+   * `statumo.codex.readAppServer` is, and the status other windows share, which a newer Statumo can
+   * write in a format this build can't read.
+   * @param {import('../settings.js').Settings} settings - The current settings.
+   * @returns {import('../usage/sources.js').SourceState[]} Each input's state.
+   */
+  function sources(settings) {
+    return [...poller.sources().map(state => ({ ...state, isOff: !settings.codexReadAppServer })), ...(shared ? sharedTracker.list() : [])]
+  }
+
+  return { latest, readIfOld, fetchNow, useReset, sources, dispose: poller.dispose }
 }
 
 export { createCodexResets }

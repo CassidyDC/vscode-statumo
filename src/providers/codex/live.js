@@ -3,8 +3,9 @@
  * @file Read the account's current rate limits and usage resets from the Codex app server, and use a reset.
  */
 
-import { emptyLimits, finiteOrNull, keepLimit, makeLimit } from '../../usage/model.js'
+import { emptyLimits, finiteOrNull, hasLimits as hasAnyLimit, keepLimit, makeLimit } from '../../usage/model.js'
 import { programReason } from '../../usage/reasons.js'
+import { createSourceTracker } from '../../usage/sources.js'
 import { AppServerError, invalidRequestCode } from './app-server.js'
 
 /**
@@ -359,7 +360,7 @@ function liveReason(error) {
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a read starts or finishes.
  * @param {(message: string) => void} options.warn - Logs a new failure once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
- * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, failures: () => LiveFailures, dispose: () => void }} The poller.
+ * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown, attemptedAt?: Date) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], dispose: () => void }} The poller.
  */
 function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000 }) {
   /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
@@ -373,6 +374,9 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
    * @type {LiveFailures}
    */
   let lastFailures = { limits: null, resets: null }
+
+  /** Each part's last attempt, success, reading, and failure, as `appServerLimits` and `appServerResets`. */
+  const tracker = createSourceTracker(['appServerLimits', 'appServerResets'])
 
   /**
    * Drop the status on display when it belongs to another home folder.
@@ -433,6 +437,8 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     }
 
     lastFailures = { limits: hasLimits ? null : 'invalidResponse', resets: hasResets ? null : 'invalidResponse' }
+    tracker.record('appServerLimits', next.readAt, { reason: lastFailures.limits, hasReading: Boolean(next.limits && hasAnyLimit(next.limits)) })
+    tracker.record('appServerResets', next.readAt, { reason: lastFailures.resets, hasReading: Boolean(next.resets) })
 
     /** Which parts couldn't be read, those of them with a value kept from an earlier read, and the rest. */
     const unread = [!hasLimits && 'limits', !hasResets && 'usage resets'].filter(Boolean)
@@ -449,14 +455,17 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
   /**
    * Log a failed read, once for each new failure, and keep its reason code for both parts.
    * @param {unknown} error - The failure.
+   * @param {Date} [attemptedAt] - When the read that failed began.
    * @returns {void}
    */
-  function fail(error) {
+  function fail(error, attemptedAt = new Date()) {
     /** The failure's reason code and text. */
     const reason = liveReason(error)
     const text = error instanceof Error ? error.message : String(error)
 
     lastFailures = { limits: reason, resets: reason }
+    tracker.record('appServerLimits', attemptedAt, { reason })
+    tracker.record('appServerResets', attemptedAt, { reason })
     report(`${reason}:${text}`, `Couldn't read Codex's live usage: ${logText(text)}`)
   }
 
@@ -474,17 +483,20 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     if (inFlight?.home === target.home) return inFlight.promise
 
+    /** When the read began. */
+    const startedAt = new Date()
+
     /** The read. */
     const promise = (async () => {
       try {
         /** The new status. */
-        const next = await readLiveStatus(target.request, new Date(), target.readAccess)
+        const next = await readLiveStatus(target.request, startedAt, target.readAccess)
 
         accept(next, target.home)
 
         return next
       } catch (error) {
-        fail(error)
+        fail(error, startedAt)
         return null
       }
     })().finally(() => {
@@ -520,6 +532,13 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
      * @returns {LiveFailures} Each part's reason code, or null for one that didn't fail.
      */
     failures: () => ({ ...lastFailures }),
+
+    /**
+     * List each part's last attempt, success, reading, and failure. An answer with no limits, as for
+     * an API-key sign-in, succeeds and gives no reading.
+     * @returns {import('../../usage/sources.js').SourceState[]} The states of `appServerLimits` and `appServerResets`.
+     */
+    sources: tracker.list,
 
     /**
      * Stop reading.

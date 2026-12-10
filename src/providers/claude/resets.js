@@ -175,9 +175,10 @@ function requestReason(error) {
  * @param {object} [options] - How the read is made, which tests replace.
  * @param {typeof globalThis.fetch} [options.fetch] - Makes the request.
  * @param {KeychainOptions} [options.keychain] - Where the Keychain is read.
+ * @param {(version: string) => void} [options.onVersion] - Told the Claude Code version once it's read, so Statumo can save it.
  * @returns {Promise<ResetFetch>} How the read ended, with the grants when it answered.
  */
-async function fetchClaudeResetGrants(profile, { cli, env }, { fetch = globalThis.fetch, keychain } = {}) {
+async function fetchClaudeResetGrants(profile, { cli, env }, { fetch = globalThis.fetch, keychain, onVersion = () => {} } = {}) {
   if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN || env.CLAUDE_CODE_OAUTH_TOKEN || env.ANTHROPIC_BASE_URL ||
     env.CLAUDE_CODE_CUSTOM_OAUTH_URL || env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return { outcome: 'answered', grants: null }
 
@@ -197,6 +198,8 @@ async function fetchClaudeResetGrants(profile, { cli, env }, { fetch = globalThi
 
   // The client started and answered with a banner Statumo doesn't recognize.
   if (!version) return { outcome: 'failed', reason: 'invalidResponse' }
+
+  onVersion(version)
 
   /** Anthropic's usage response, with the reset inventory requested. */
   let response

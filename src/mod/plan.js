@@ -329,6 +329,15 @@ function isModCurrent(installed, expectedVersion) {
 const minimumClaudeVersion = '2.1.326'
 
 /**
+ * The newest Claude Code the Usage mod was checked with. The mod swallows every error, so a newer
+ * Claude Code that changes what it hands the mod leaves cached limits and no context, and nothing
+ * fails; the diagnostics report shows the installed version beside this one. Update it in the commit
+ * that checks a newer version.
+ * @type {string}
+ */
+const newestCheckedClaudeVersion = '2.1.333'
+
+/**
  * Whether a Claude Code version is too old to run the Usage mod. A version that couldn't be read
  * isn't held against the install.
  * @param {string | null} version - The Claude Code version, such as `2.1.336`.
@@ -336,6 +345,19 @@ const minimumClaudeVersion = '2.1.326'
  */
 function isClaudeTooOld(version) {
   return version !== null && compareVersions(version, minimumClaudeVersion) < 0
+}
+
+/**
+ * Whether the Claude Code version Statumo found explains a Usage mod that reports nothing: it's older
+ * than the mod's minimum, which loads the mod but gives it nothing to report, and the mod hasn't
+ * written a file since the version was read. A mod that has written since is working, whatever the
+ * version says.
+ * @param {{ version: string, readAt: Date } | null} found - The version Statumo found, and when it read it.
+ * @param {Date | null} modWrittenAt - When the mod last wrote a file Statumo read.
+ * @returns {boolean} True when the mod's inputs count as `unsupportedVersion`.
+ */
+function isModUnsupported(found, modWrittenAt) {
+  return Boolean(found) && isClaudeTooOld(found.version) && !(modWrittenAt && modWrittenAt > found.readAt)
 }
 
 /**
@@ -404,4 +426,4 @@ function isWindowBehind(statumoFolder, savedFolder, savedFolderExists) {
   return savedFolderExists && own !== null && saved !== null && compareVersions(own, saved) < 0
 }
 
-export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isRunningNewer, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }
+export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isModUnsupported, isRunningNewer, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, newestCheckedClaudeVersion, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }

@@ -54,12 +54,12 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** `package.json` doesn't declare `capabilities.untrustedWorkspaces`, so VS Code turns Statumo off in every Restricted Mode window.
 
-**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:91](../../../src/providers/gemini/cli.js#L91)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
+**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:104](../../../src/providers/gemini/cli.js#L104)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
 - `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:179](../../../src/providers/claude/cli.js#L179));
 - the Keychain read with `security` ([src/providers/claude/resets.js:65](../../../src/providers/claude/resets.js#L65));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
-- `codex app-server` ([src/providers/codex/app-server.js:172](../../../src/providers/codex/app-server.js#L172)).
+- `codex app-server` ([src/providers/codex/app-server.js:181](../../../src/providers/codex/app-server.js#L181)).
 
 **Fix.** Run every program the extension host starts, these, `claude -p /usage`, `agy usage` and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 

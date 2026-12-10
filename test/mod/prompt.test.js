@@ -8,6 +8,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
+import { createClaudeVersionStore } from '../../src/host/claude-version.js'
 import { machineKey } from '../../src/host/machine.js'
 import { dayMs } from '../../src/mod/plan.js'
 import { createModCheck, openModState } from '../../src/mod/prompt.js'
@@ -404,7 +405,7 @@ test('logs an update whose new list still shows the old version as failed, once'
   assert.equal(world.state().finished().installed, true, 'the check still finished')
 })
 
-test('changes nothing for a Claude Code older than the mod\'s minimum, saves no finished check, and waits a day, while the install command refuses too', async () => {
+test('changes nothing for a Claude Code older than the mod\'s minimum, saves no finished check, and waits a day, while the install command refuses too, saving the version it found', async () => {
   /** A world with an old Claude Code and an old mod. */
   const world = await setUp({
     /**
@@ -423,6 +424,8 @@ test('changes nothing for a Claude Code older than the mod\'s minimum, saves no 
   assert.deepEqual(await world.newRuns(), lookCommands)
   assert.equal(world.state().finished(), null)
   assert.equal(world.state().attempt().reason, 'unsupportedVersion')
+  assert.deepEqual(createClaudeVersionStore({ globalState: world.context.globalState, machineId: 'machine-a' }).read(configDirectory), { version: '2.1.325', readAt: new Date(world.clock.now) })
+  assert.equal(createClaudeVersionStore({ globalState: world.context.globalState, machineId: 'machine-b' }).read(configDirectory), null)
 
   world.clock.now += 3_600_000
   await world.window().check('start')

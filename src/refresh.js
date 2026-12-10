@@ -6,6 +6,7 @@
  */
 
 import { keepUsage } from './usage/model.js'
+import { createSourceTracker } from './usage/sources.js'
 
 /**
  * How often the items re-read usage, in milliseconds.
@@ -26,6 +27,7 @@ const refreshIntervalMs = 3000
  * @typedef {object} RefreshLoop
  * @property {(options?: { full?: boolean }) => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass, and resolves once the items show what was asked for.
  * @property {(toolId: string) => ReadFailure | null} readFailure - Gives a tool's last read failure, or null once a read succeeds.
+ * @property {(toolId: string, settings?: import('./settings.js').Settings) => import('./usage/sources.js').SourceState[]} sources - Lists what the tool last tried with each input: first its read as a whole, as `read`, then each input the tool reads.
  * @property {() => void} dispose - Stops the timer and any pass that's running, so nothing is redrawn afterward.
  */
 
@@ -64,6 +66,9 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
   /** Each tool's last read failure, and when its last read that succeeded began, by tool id. */
   const failures = new Map()
   const succeededAt = new Map()
+
+  /** Each tool's read as a whole, as an input with its last attempt, success, reading, and failure. */
+  const reads = new Map(tools.map(tool => [tool.id, createSourceTracker(['read'])]))
 
   /** The passes running, whether another was asked for meanwhile, whether the next pass reads in full, and whether the loop was disposed. */
   let running = null
@@ -129,6 +134,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
 
       lastErrors.set(tool.id, message)
       failures.set(tool.id, { reason: 'unexpected', attemptedAt: now, succeededAt: succeededAt.get(tool.id) ?? null })
+      reads.get(tool.id)?.record('read', now, { reason: 'unexpected' })
 
       if (isDisposed) return
 
@@ -156,6 +162,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
     lastErrors.delete(tool.id)
     failures.delete(tool.id)
     succeededAt.set(tool.id, now)
+    reads.get(tool.id)?.record('read', now, { hasReading: Boolean(usage) })
     draw(tool, item, () => usage, settings, now)
   }
 
@@ -248,6 +255,20 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
      * @returns {ReadFailure | null} The failure, or null when the last read succeeded or none ran.
      */
     readFailure: toolId => failures.get(toolId) ?? null,
+
+    /**
+     * List what a tool last tried with each input: its read as a whole, which carries `unexpected`
+     * after a read rejects, then each input the tool reads.
+     * @param {string} toolId - The tool's id.
+     * @param {import('./settings.js').Settings} [settings] - The settings that say which inputs are switched off.
+     * @returns {import('./usage/sources.js').SourceState[]} Each input's state, or none for a tool the loop doesn't refresh.
+     */
+    sources: (toolId, settings = readSettings()) => {
+      /** The tool. */
+      const tool = tools.find(candidate => candidate.id === toolId)
+
+      return tool ? [...reads.get(toolId).list(), ...(tool.sources?.(settings) ?? [])] : []
+    },
 
     /**
      * Stop the refresh timer, and keep a pass that's running from drawing.

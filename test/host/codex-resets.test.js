@@ -399,7 +399,7 @@ test('an answer whose limits changed shape keeps a good status\'s limits, marked
   assert.equal(usage.limits.fiveHour.percentUsed, 55)
   assert.equal(usage.limits.fiveHour.isKept, true)
   assert.deepEqual(usage.limits.fiveHour.observedAt, readAt)
-  assert.deepEqual(usage.limitsUpdatedAt, readAt)
+  assert.equal(usage.limits.fiveHour.source, 'appServer')
   assert.equal(usage.resets.availableCount, 3)
 })
 

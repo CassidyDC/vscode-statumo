@@ -7,47 +7,38 @@
 import os from 'node:os'
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
-import { hasLimits, keepLimit } from '../../usage/model.js'
+import { hasLimits, keepLimit, limitsObservedAt, sourceLimit } from '../../usage/model.js'
+import { createSourceTracker } from '../../usage/sources.js'
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
 import { createSessionReader, createStatusReader, pruneClaudeSessions } from './sessions.js'
 import { createTranscriptReader } from './transcript.js'
 
 /**
- * The limits a Claude Code item shows, and when each source was read.
- * @typedef {object} PickedLimits
- * @property {import('../../usage/model.js').Limits} limits - The 5-hour, 7-day, and 7-day Fable windows.
- * @property {Date | null} limitsUpdatedAt - When the 5-hour and 7-day windows were read.
- * @property {Date | null} fableUpdatedAt - When the Fable window was read.
- */
-
-/**
  * Pick the newer of the mod's limits and Claude Code's cached usage for the 5-hour and 7-day windows,
- * taking both from one source so they describe one reading. The Fable window, and whether the plan has
- * no 5-hour window, only come from the cache.
+ * taking both from one source so they describe one reading. A tie goes to the mod. The Fable window,
+ * and whether the plan has no 5-hour window, only come from the cache. Each reading names its source
+ * and the time it was observed.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
  * @param {import('./account.js').CachedUsage | null} cached - The limits Claude Code cached.
- * @returns {PickedLimits} The limits to show.
+ * @returns {import('../../usage/model.js').Limits} The limits to show.
  */
 function pickLimits(modLimits, cached) {
   /** Whether the cache has a 5-hour or 7-day reading newer than the mod's. */
   const isCacheNewer = Boolean(cached && hasLimits(cached.limits) && (!modLimits || cached.updatedAt > modLimits.updatedAt))
 
-  /** The source of the 5-hour and 7-day windows. */
-  const source = isCacheNewer ? cached : modLimits
+  /** The source of the 5-hour and 7-day windows, and its name. */
+  const picked = isCacheNewer ? cached : modLimits
+  const source = isCacheNewer ? 'cache' : 'mod'
 
   /** The cache's Fable window, and the 5-hour window from the source. */
-  const sevenDayFable = cached?.limits.sevenDayFable ?? null
-  const fiveHour = source?.limits.fiveHour ?? null
+  const sevenDayFable = sourceLimit(cached?.limits.sevenDayFable, 'cache', cached?.updatedAt ?? null)
+  const fiveHour = sourceLimit(picked?.limits.fiveHour, source, picked?.updatedAt ?? null)
 
   /** Only the cache says whether the plan lacks a 5-hour window, since the mod's file lists only the windows it has. */
   const noFiveHour = Boolean(cached?.limits.noFiveHour) && !fiveHour
 
-  return {
-    limits: { fiveHour, sevenDay: source?.limits.sevenDay ?? null, sevenDayFable, ...(noFiveHour && { noFiveHour }) },
-    limitsUpdatedAt: source?.updatedAt ?? null,
-    fableUpdatedAt: sevenDayFable ? cached.updatedAt : null,
-  }
+  return { fiveHour, sevenDay: sourceLimit(picked?.limits.sevenDay, source, picked?.updatedAt ?? null), sevenDayFable, ...(noFiveHour && { noFiveHour }) }
 }
 
 /**
@@ -66,14 +57,16 @@ const hitWindows = Object.freeze(['fiveHour', 'sevenDay'])
  * Show each limit Claude Code stopped a turn at as fully used, since the turn that reached it never
  * reports a reading and the last one can be 99% or less. Use the stop's reset when the latest reading
  * lacks one for that window. A stop counts until a later turn reports the same limit or it resets.
- * @param {PickedLimits} picked - The limits to show.
+ * Each such limit is inferred from the transcript, observed when the turn stopped.
+ * @param {import('../../usage/model.js').Limits} picked - The limits to show.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
  * @param {Array<import('./transcript.js').Transcript | null>} transcripts - The transcripts read, with their latest stop at each limit.
- * @returns {PickedLimits} The limits with each reached one at 100%.
+ * @returns {import('../../usage/model.js').Limits} The limits with each reached one at 100%.
  */
 function markLimitHits(picked, modLimits, transcripts) {
-  /** The limits so far, and when they were read. */
-  let { limits, limitsUpdatedAt } = picked
+  /** The limits so far, and when the picked 5-hour and weekly readings were observed. */
+  let limits = picked
+  const pickedAt = limitsObservedAt(picked)
 
   for (const window of hitWindows) {
     /** The latest stop at the limit across the transcripts, and whether its transcript's reading was kept after a failure. */
@@ -103,16 +96,14 @@ function markLimitHits(picked, modLimits, transcripts) {
     if (!resetsAt) continue
 
     // Keep a newer reading of the next window if usage was fetched after the stop's reset.
-    if (reading && picked.limitsUpdatedAt >= resetsAt && (!reportedReset || reportedReset > resetsAt)) continue
+    if (reading && pickedAt >= resetsAt && (!reportedReset || reportedReset > resetsAt)) continue
 
-    /** The limit at 100%. */
-    const full = { percentUsed: Math.max(100, reading?.percentUsed ?? 0), resetsAt }
-
+    /** The limit at 100%, inferred from the stop. */
+    const full = { percentUsed: Math.max(100, reading?.percentUsed ?? 0), resetsAt, source: 'transcript', observedAt: hit.at, isInferred: true }
     limits = { ...limits, [window]: isKept ? keepLimit(full, hit.at) : full }
-    limitsUpdatedAt = limitsUpdatedAt && limitsUpdatedAt > hit.at ? limitsUpdatedAt : hit.at
   }
 
-  return { ...picked, limits, limitsUpdatedAt }
+  return limits
 }
 
 /**
@@ -133,6 +124,7 @@ function lastActiveAt(sessions, modLimits) {
  * @property {string} configDirectory - The Claude config folder.
  * @property {boolean} [usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
  * @property {readonly string[]} folders - The workspace folders' paths.
+ * @property {Date} [now] - When the read runs, which dates each input's attempt.
  * @property {(state: import('./usage-fetch.js').CacheState) => void} [onCache] - Told how old the usage cache is and when Claude Code was last used.
  * @property {(state: import('./usage-fetch.js').CacheState, accountUuid: string | null) => (import('./resets.js').ClaudeResets | null)} [readResets] - Supplies the latest summary for the account.
  */
@@ -149,8 +141,20 @@ function lastActiveAt(sessions, modLimits) {
  */
 
 /**
+ * The inputs the Claude Code reader reads, as `sources()` lists them, in the order of `ClaudeFailures`.
+ * @type {readonly (keyof ClaudeFailures)[]}
+ */
+const claudeInputs = Object.freeze(['sessions', 'statuses', 'limits', 'account', 'usageCache', 'transcripts'])
+
+/**
+ * The Claude Code reader's inputs that the Usage mod writes.
+ * @type {readonly (keyof ClaudeFailures)[]}
+ */
+const modInputs = Object.freeze(['sessions', 'statuses', 'limits'])
+
+/**
  * Create a Claude Code usage reader, which keeps what it has read of each file between calls.
- * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures }} The reader, and why each input failed in its last read.
+ * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures, sources: () => import('../../usage/sources.js').SourceState[], modWrittenAt: () => Date | null }} The reader, why each input failed in its last read, each input's last attempt, success, reading and failure, and when the mod last wrote a file it read.
  */
 function createClaudeReader() {
   /** The session, status, limits, transcript, and account readers. */
@@ -166,17 +170,24 @@ function createClaudeReader() {
    */
   let lastFailures = { sessions: null, statuses: null, limits: null, account: null, usageCache: null, transcripts: null }
 
+  /** Each input's last attempt, success, reading, and failure. */
+  const tracker = createSourceTracker(claudeInputs)
+
+  /** When the mod last wrote a session or limits file the reader read. */
+  let lastModWriteAt = null
+
   /**
    * Read Claude Code's usage for a workspace.
    * @param {object} options - Where to read and what to match.
    * @param {string} options.configDirectory - The Claude config folder.
    * @param {boolean} [options.usesConfigDirVariable] - Whether Claude Code finds the folder through `CLAUDE_CONFIG_DIR`; by default, when the folder isn't `~/.claude`.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
+   * @param {Date} [options.now] - When the read runs, which dates each input's attempt.
    * @param {ClaudeReadOptions['onCache']} [options.onCache] - Told how old the usage cache is and when Claude Code was last used.
    * @param {ClaudeReadOptions['readResets']} [options.readResets] - Supplies the latest summary for the account.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when neither the mod nor Claude Code's usage cache has anything.
    */
-  async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, onCache, readResets }) {
+  async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, now = new Date(), onCache, readResets }) {
     /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits. */
     const [sessions, modLimits, account] = await Promise.all([
       readSessions(configDirectory),
@@ -189,7 +200,12 @@ function createClaudeReader() {
     const resets = readResets?.(cache, account.accountUuid) ?? null
 
     lastFailures = { sessions: readSessions.reason(), statuses: null, limits: readLimits.reason(), ...readAccount.reasons(), transcripts: null }
+    lastModWriteAt = cache.activeAt
 
+    tracker.record('sessions', now, { reason: lastFailures.sessions, hasReading: sessions.length > 0 })
+    tracker.record('limits', now, { reason: lastFailures.limits, hasReading: Boolean(modLimits && hasLimits(modLimits.limits)) })
+    tracker.record('account', now, { reason: lastFailures.account, hasReading: Boolean(account.accountUuid || account.access) })
+    tracker.record('usageCache', now, { reason: lastFailures.usageCache, hasReading: Boolean(account.usage && hasLimits(account.usage.limits)) })
     onCache?.(cache)
 
     if (!sessions.length && !modLimits && !account.usage && !resets) return null
@@ -208,13 +224,18 @@ function createClaudeReader() {
 
     lastFailures = { ...lastFailures, statuses: session ? readStatuses.reason() : null, transcripts: readTranscripts.reason() }
 
-    /** The workspace session's title, and the limits to show. */
+    if (session) tracker.record('statuses', now, { reason: lastFailures.statuses, hasReading: statuses.length > 0 })
+
+    if (transcriptPaths.length) tracker.record('transcripts', now, { reason: lastFailures.transcripts, hasReading: transcripts.some(Boolean) })
+
+    /** The workspace session's title, its context with where it came from, and the limits to show. */
     const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null
-    const picked = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
+    const context = session?.context && { ...session.context, source: 'mod', observedAt: session.updatedAt }
+    const limits = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
 
     return {
-      session: session && { title, cwd: session.cwd, context: session.context, activity: session.activity, statuses, updatedAt: session.updatedAt },
-      ...picked,
+      session: session && { title, cwd: session.cwd, context, activity: session.activity, statuses, updatedAt: session.updatedAt },
+      limits,
       ...(resets && { resets }),
       plan: account.plan,
       // Claude Code reports rate limits only on a subscription, so limits stand in when the account file doesn't say.
@@ -227,7 +248,14 @@ function createClaudeReader() {
    * @returns {ClaudeFailures} Each input's reason code, or null for one that didn't fail.
    */
   const failures = () => ({ ...lastFailures })
-  return Object.assign(readClaudeUsage, { failures })
+
+  /**
+   * Give when the mod last wrote a session or limits file the reader read, so a Claude Code version
+   * read before then can't be blamed for a mod that reports nothing.
+   * @returns {Date | null} The time, or null when the mod's files hold nothing.
+   */
+  const modWrittenAt = () => lastModWriteAt
+  return Object.assign(readClaudeUsage, { failures, sources: tracker.list, modWrittenAt })
 }
 
-export { createClaudeReader, pruneClaudeSessions }
+export { claudeInputs, createClaudeReader, modInputs, pruneClaudeSessions }

@@ -29,6 +29,15 @@ const requestIds = { initialize: 1, request: 2 }
 const invalidRequestCode = -32600
 
 /**
+ * The newest Codex CLI Statumo was checked with, which ships with the Codex extension. Statumo needs
+ * no minimum version, since it reads only the app server methods every build it was checked with
+ * offers. The diagnostics report shows the installed version beside this one. Update it in the commit
+ * that checks a newer version.
+ * @type {string}
+ */
+const newestCheckedCodexVersion = '0.174.0-alpha.17'
+
+/**
  * How far a failed request got:
  * - `notSent`: the program didn't start, or the handshake failed, so the request never went out;
  * - `unanswered`: the request went out, and no answer came back by the deadline or before the server stopped;
@@ -271,4 +280,4 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
   })
 }
 
-export { AppServerError, findCodexProgram, invalidRequestCode, requestAppServer }
+export { AppServerError, findCodexProgram, invalidRequestCode, newestCheckedCodexVersion, requestAppServer }

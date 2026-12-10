@@ -3,8 +3,9 @@
  * @file Name the tools Statumo shows and how each reads its usage.
  */
 
+import { isModUnsupported } from '../mod/plan.js'
 import { globalConfigPath } from './claude/account.js'
-import { createClaudeReader } from './claude/index.js'
+import { createClaudeReader, modInputs } from './claude/index.js'
 import { createCodexAccount } from './codex/account.js'
 import { createCodexReader } from './codex/index.js'
 import { currentResets } from './codex/live.js'
@@ -22,6 +23,7 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>) => string} scope - Names what the tool's read depends on, so usage kept after a failed read is redrawn only while it's unchanged.
  * @property {(usage: import('../usage/model.js').ToolUsage, now: Date) => import('../usage/model.js').ToolUsage} [age] - Applies to kept usage the expiry rules the tool's read applies, which the view can't apply by itself.
+ * @property {(settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[]} [sources] - Lists what the tool last tried with each input it reads: its last attempt, success, reading, and failure, and whether a setting switched it off.
  */
 
 /**
@@ -61,9 +63,11 @@ function ageCodexUsage(usage, now) {
  * @param {(owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('./claude/resets.js').ClaudeResets | null)} [options.summarizeClaudeResets] - Works out the reset summary from the grants last read for an account and config file, without starting a fetch.
  * @param {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => import('../usage/model.js').ToolUsage | null} [options.readGeminiUsage] - Reads the last Gemini observation.
  * @param {ReturnType<typeof createCodexAccount>} [options.codexAccount] - The Codex account tracker, which the live status shares.
+ * @param {Partial<Record<'claude' | 'codex' | 'gemini', (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[]>>} [options.controllerSources] - Lists what each tool's controllers last tried, such as a fetch or the app server, beside the inputs its reader reads.
+ * @param {(settings: import('../settings.js').Settings) => (import('../host/claude-version.js').SavedClaudeVersion | null)} [options.savedClaudeVersion] - Gives the Claude Code version Statumo last found for the selected config folder, and when it read it.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null, codexAccount = createCodexAccount() } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null, codexAccount = createCodexAccount(), controllerSources = {}, savedClaudeVersion = () => null } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader({ account: codexAccount })
@@ -90,6 +94,7 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
         const usage = await readClaudeUsage({
           ...settings.claudeProfile,
           folders,
+          now,
 
           /**
            * Read the latest reset summary for this account and profile.
@@ -126,6 +131,25 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
       age: (usage, now) => {
         return usage.resetsOwner ? { ...usage, resets: summarizeClaudeResets(usage.resetsOwner, now) } : usage
       },
+
+      /**
+       * List the reader's inputs, then the fetches'. While the Claude Code that Statumo found is older
+       * than the Usage mod needs, and the mod hasn't written a file since, the mod's inputs carry
+       * `unsupportedVersion` with that version, since such a version loads the mod but gives it
+       * nothing to report.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @returns {import('../usage/sources.js').SourceState[]} Each input's state.
+       */
+      sources: settings => {
+        /** The Claude Code version Statumo found, and whether it explains a mod that reports nothing. */
+        const found = savedClaudeVersion(settings)
+        const isUnsupported = isModUnsupported(found, readClaudeUsage.modWrittenAt())
+
+        /** The reader's inputs, with the mod's marked when the version explains them. */
+        const inputs = readClaudeUsage.sources().map(state => (isUnsupported && modInputs.includes(state.id) ? { ...state, reason: 'unsupportedVersion', version: found.version } : state))
+
+        return [...inputs, ...(controllerSources.claude?.(settings) ?? [])]
+      },
     },
     {
       id: 'codex',
@@ -152,6 +176,13 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        */
       scope: (settings, folders) => JSON.stringify([folders, settings.codexDirectory]),
       age: ageCodexUsage,
+
+      /**
+       * List the reader's inputs, then the app server's and the wrapper's.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @returns {import('../usage/sources.js').SourceState[]} Each input's state.
+       */
+      sources: settings => [...readCodexUsage.sources(), ...(controllerSources.codex?.(settings) ?? [])],
     },
     {
       id: 'gemini',
@@ -176,6 +207,13 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        * @returns {string} The scope key.
        */
       scope: (settings, folders) => JSON.stringify([folders, settings.geminiStatusLineDirectory, settings.geminiCliPath]),
+
+      /**
+       * List the active source: `agy usage`, or the terminal feed's folder.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @returns {import('../usage/sources.js').SourceState[]} The source's state.
+       */
+      sources: settings => controllerSources.gemini?.(settings) ?? [],
     },
   ]
 }

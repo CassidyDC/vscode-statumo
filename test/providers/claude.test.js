@@ -13,6 +13,7 @@ import { createLimitsReader } from '../../src/providers/claude/limits.js'
 import { createSessionReader, createStatusReader, modFileFormats } from '../../src/providers/claude/sessions.js'
 import { emptyScan, foldTranscript } from '../../src/providers/claude/transcript.js'
 import { shownLimit } from '../../src/usage/levels.js'
+import { limitsObservedAt } from '../../src/usage/model.js'
 import { buildItemView } from '../../src/view/item-view.js'
 
 /**
@@ -138,12 +139,11 @@ test('Claude: follows the newest workspace session and the limits file', async (
   const usage = await readClaudeUsage({ configDirectory, folders: ['/work/project'] })
 
   assert.equal(usage.session.cwd, '/work/project/packages/a')
-  assert.deepEqual(usage.session.context, { tokens: 48_300, window: 1_000_000, percent: 5 })
+  assert.deepEqual(usage.session.context, { tokens: 48_300, window: 1_000_000, percent: 5, source: 'mod', observedAt: new Date('2026-11-22T09:00:00.000Z') })
   assert.equal(usage.session.updatedAt.toISOString(), '2026-11-22T09:00:00.000Z')
   assert.equal(usage.session.title, null)
-  assert.deepEqual(usage.limits.fiveHour, { percentUsed: 40, resetsAt: new Date('2026-11-22T12:00:00.000Z') })
-  assert.deepEqual(usage.limits.sevenDay, { percentUsed: 10, resetsAt: null })
-  assert.equal(usage.limitsUpdatedAt.toISOString(), '2026-11-22T09:15:00.000Z')
+  assert.deepEqual(usage.limits.fiveHour, { percentUsed: 40, resetsAt: new Date('2026-11-22T12:00:00.000Z'), source: 'mod', observedAt: new Date('2026-11-22T09:15:00.000Z') })
+  assert.deepEqual(usage.limits.sevenDay, { percentUsed: 10, resetsAt: null, source: 'mod', observedAt: new Date('2026-11-22T09:15:00.000Z') })
   assert.equal(usage.access, 'subscription')
 
   /** A reading from a workspace with no Claude Code session. */
@@ -164,7 +164,7 @@ test('Claude: shows sessions without limits, and limits without sessions', async
   const usage = await readClaudeUsage({ configDirectory, folders: ['/work/project'] })
 
   assert.deepEqual(usage.limits, { fiveHour: null, sevenDay: null, sevenDayFable: null })
-  assert.equal(usage.limitsUpdatedAt, null)
+  assert.equal(limitsObservedAt(usage.limits), null)
   assert.equal(usage.access, null)
 
   await fs.rm(path.join(configDirectory, 'statumo', 'sessions'), { recursive: true })
@@ -266,9 +266,9 @@ test('Claude: shows a limit Claude Code stopped a turn at as fully used until a 
   const hit = await read()
 
   assert.equal(hit.session.title, 'Workspace chat')
-  assert.deepEqual(hit.limits.fiveHour, { percentUsed: 100, resetsAt: new Date('2026-11-22T12:00:00.000Z') })
-  assert.equal(hit.limits.sevenDay.percentUsed, 60)
-  assert.equal(hit.limitsUpdatedAt.toISOString(), '2026-11-22T09:45:00.000Z')
+  assert.deepEqual(hit.limits.fiveHour, { percentUsed: 100, resetsAt: new Date('2026-11-22T12:00:00.000Z'), source: 'transcript', observedAt: new Date('2026-11-22T09:45:00.000Z'), isInferred: true })
+  assert.deepEqual([hit.limits.sevenDay.percentUsed, hit.limits.sevenDay.source, hit.limits.sevenDay.isInferred], [60, 'mod', undefined])
+  assert.equal(limitsObservedAt(hit.limits).toISOString(), '2026-11-22T09:45:00.000Z')
 
   await writeUsageCache(configDirectory, {
     fetchedAt: '2026-11-22T09:50:00.000Z',
@@ -287,7 +287,8 @@ test('Claude: shows a limit Claude Code stopped a turn at as fully used until a 
 
   assert.equal(weekly.limits.fiveHour.percentUsed, 100)
   assert.equal(weekly.limits.sevenDay.percentUsed, 100)
-  assert.equal(weekly.limitsUpdatedAt.toISOString(), '2026-11-22T09:55:00.000Z')
+  assert.deepEqual([weekly.limits.sevenDay.source, weekly.limits.sevenDay.isInferred], ['transcript', true])
+  assert.equal(limitsObservedAt(weekly.limits).toISOString(), '2026-11-22T09:55:00.000Z')
 
   await writeLimits(configDirectory, [
     { kind: 'five_hour', percentUsed: 2, resetsAt: '2026-11-22T15:00:00.000Z' },
@@ -321,7 +322,7 @@ test('Claude: shows a five-hour stop through its stated reset when usage has an 
 
   /** The reset later that night in Bangkok, and the expected full window. */
   const resetsAt = new Date('2026-11-22T17:40:00.000Z')
-  const full = { percentUsed: 100, resetsAt }
+  const full = { percentUsed: 100, resetsAt, source: 'transcript', observedAt: new Date('2026-11-22T15:30:00.000Z'), isInferred: true }
 
   assert.deepEqual((await read()).limits.fiveHour, full, 'the expired reading should not mask the stop')
 
@@ -446,14 +447,14 @@ test('Claude: shows the newer of the mod\'s limits and Claude Code\'s cached usa
   /** A reading whose cache is newer than the mod's limits. */
   const cacheNewer = await read()
 
-  assert.deepEqual(cacheNewer.limits, {
-    fiveHour: { percentUsed: 45, resetsAt: new Date('2026-11-22T12:00:00.117Z') },
-    sevenDay: { percentUsed: 12, resetsAt: new Date('2026-11-24T02:00:00.117Z') },
-    sevenDayFable: { percentUsed: 3, resetsAt: new Date('2026-11-24T02:00:00.117Z') },
-  })
+  /** When the cache was fetched. */
+  const cachedAt = new Date('2026-11-22T09:30:00.000Z')
 
-  assert.equal(cacheNewer.limitsUpdatedAt.toISOString(), '2026-11-22T09:30:00.000Z')
-  assert.equal(cacheNewer.fableUpdatedAt.toISOString(), '2026-11-22T09:30:00.000Z')
+  assert.deepEqual(cacheNewer.limits, {
+    fiveHour: { percentUsed: 45, resetsAt: new Date('2026-11-22T12:00:00.117Z'), source: 'cache', observedAt: cachedAt },
+    sevenDay: { percentUsed: 12, resetsAt: new Date('2026-11-24T02:00:00.117Z'), source: 'cache', observedAt: cachedAt },
+    sevenDayFable: { percentUsed: 3, resetsAt: new Date('2026-11-24T02:00:00.117Z'), source: 'cache', observedAt: cachedAt },
+  })
 
   await writeLimits(configDirectory, [
     { kind: 'five_hour', percentUsed: 41 },
@@ -466,8 +467,9 @@ test('Claude: shows the newer of the mod\'s limits and Claude Code\'s cached usa
   assert.equal(modNewer.limits.fiveHour.percentUsed, 41)
   assert.equal(modNewer.limits.sevenDay.percentUsed, 11)
   assert.equal(modNewer.limits.sevenDayFable.percentUsed, 3)
-  assert.equal(modNewer.limitsUpdatedAt.toISOString(), '2026-11-22T09:45:00.000Z')
-  assert.equal(modNewer.fableUpdatedAt.toISOString(), '2026-11-22T09:30:00.000Z')
+  assert.deepEqual([modNewer.limits.fiveHour.source, modNewer.limits.sevenDay.source, modNewer.limits.sevenDayFable.source], ['mod', 'mod', 'cache'])
+  assert.equal(limitsObservedAt(modNewer.limits).toISOString(), '2026-11-22T09:45:00.000Z')
+  assert.equal(modNewer.limits.sevenDayFable.observedAt.toISOString(), '2026-11-22T09:30:00.000Z')
 
   /** What the reader said of the cache. */
   const states = []
@@ -526,7 +528,6 @@ test('Claude: reads the cache\'s list of limits, and ignores another account\'s 
   const otherAccount = await read()
 
   assert.deepEqual(otherAccount.limits, { fiveHour: null, sevenDay: null, sevenDayFable: null })
-  assert.equal(otherAccount.fableUpdatedAt, null)
 
   await writeFile(path.join(configDirectory, '.claude.json'), JSON.stringify({
     oauthAccount: { organizationType: 'claude_pro' },
@@ -592,7 +593,7 @@ test('Claude: tells a plan without a 5-hour limit from a 5-hour limit not read y
   /** A plan with an idle 5-hour window, which reports no usage and no reset. */
   const idle = await read()
 
-  assert.deepEqual(idle.limits.fiveHour, { percentUsed: 0, resetsAt: null })
+  assert.deepEqual(idle.limits.fiveHour, { percentUsed: 0, resetsAt: null, source: 'cache', observedAt: new Date('2026-11-22T10:00:00.000Z') })
   assert.equal(idle.limits.noFiveHour, undefined)
 
   await writeUsageCache(configDirectory, { fetchedAt: '2026-11-22T10:10:00.000Z', utilization: { five_hour: null, seven_day: null, limits: [fableEntry(4)] } })
@@ -613,7 +614,7 @@ test('Claude: shows Claude Code\'s cached usage before the mod has written anyth
   assert.equal(usage.session, null)
   assert.equal(usage.limits.fiveHour, null)
   assert.equal(usage.limits.sevenDayFable.percentUsed, 3)
-  assert.equal(usage.limitsUpdatedAt, null)
+  assert.equal(limitsObservedAt(usage.limits), null)
   assert.equal(usage.access, 'subscription')
 })
 
@@ -860,6 +861,88 @@ test('Claude: a usage cache whose shape changed keeps the last cache for the sam
   assert.equal(readClaudeUsage.failures().usageCache, null)
 })
 
+test('Claude: names the source of each limit, taking the newer of the mod and the cache, the mod on a tie, and by time, not by which was written last', async () => {
+  /** The config folder, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-sources')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage with no workspace folders, and name the source of each limit.
+   * @returns {Promise<string[]>} The sources of the 5-hour, weekly and Fable limits.
+   */
+  const sources = async () => {
+    /** The usage. */
+    const { limits } = await readClaudeUsage({ configDirectory, folders: [] })
+
+    return [limits.fiveHour?.source, limits.sevenDay?.source, limits.sevenDayFable?.source]
+  }
+
+  /**
+   * Write the cache, fetched at a time.
+   * @param {string} fetchedAt - When it was fetched.
+   * @returns {Promise<void>} Resolves once written.
+   */
+  const writeCache = fetchedAt => writeUsageCache(configDirectory, { fetchedAt, utilization: { five_hour: { utilization: 20, resets_at: null }, seven_day: { utilization: 5, resets_at: null }, limits: [fableEntry(2)] } })
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 10 }, { kind: 'seven_day', percentUsed: 4 }], new Date('2026-11-22T09:00:00.000Z'))
+  await writeCache('2026-11-22T08:00:00.000Z')
+
+  assert.deepEqual(await sources(), ['mod', 'mod', 'cache'], 'an older cache')
+
+  await writeCache('2026-11-22T10:00:00.000Z')
+
+  assert.deepEqual(await sources(), ['cache', 'cache', 'cache'], 'a newer cache')
+
+  await writeCache('2026-11-22T09:00:00.000Z')
+
+  assert.deepEqual(await sources(), ['mod', 'mod', 'cache'], 'a tie')
+
+  await writeCache('2026-11-22T11:00:00.000Z')
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 12 }, { kind: 'seven_day', percentUsed: 4 }], new Date('2026-11-22T10:30:00.000Z'))
+
+  assert.deepEqual(await sources(), ['cache', 'cache', 'cache'], 'a mod file written after the cache, with an older time')
+
+  /** The reading's observed times before a read that fails. */
+  const { limits: before } = await readClaudeUsage({ configDirectory, folders: [] })
+
+  await writeFile(path.join(configDirectory, '.claude.json'), '{', new Date('2026-11-22T12:00:00.000Z'))
+
+  /** The reading after the config file broke, which keeps the cache's limits. */
+  const { limits: after } = await readClaudeUsage({ configDirectory, folders: [] })
+  assert.deepEqual([after.fiveHour.observedAt, after.sevenDayFable.observedAt, after.fiveHour.isKept], [before.fiveHour.observedAt, before.sevenDayFable.observedAt, true])
+})
+
+test('Claude: lists each input\'s last attempt, success, reading and failure, keeping the last reading\'s time through a read that gives nothing', async () => {
+  /** The config folder, the reader under test, and the times of two reads. */
+  const configDirectory = path.join(root, 'claude-input-sources')
+  const readClaudeUsage = createClaudeReader()
+  const firstAt = new Date('2026-11-22T09:00:00.000Z')
+  const secondAt = new Date('2026-11-22T09:05:00.000Z')
+
+  assert.deepEqual(readClaudeUsage.sources().map(state => state.id), ['sessions', 'statuses', 'limits', 'account', 'usageCache', 'transcripts'])
+  assert.ok(readClaudeUsage.sources().every(state => state.attemptedAt === null))
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 10 }], new Date('2026-11-22T08:00:00.000Z'))
+  await readClaudeUsage({ configDirectory, folders: [], now: firstAt })
+
+  /** The limits file after a read that gave a reading. */
+  const read = readClaudeUsage.sources().find(state => state.id === 'limits')
+
+  assert.deepEqual(read, { id: 'limits', attemptedAt: firstAt, succeededAt: firstAt, readingAt: firstAt, reason: null })
+  assert.equal(readClaudeUsage.modWrittenAt().toISOString(), '2026-11-22T08:00:00.000Z')
+
+  // A gateway account's file lists only kinds Statumo doesn't know, which reads as empty.
+  await writeLimits(configDirectory, [{ kind: 'spend_limit', percentUsed: 5 }], new Date('2026-11-22T09:04:00.000Z'))
+  await readClaudeUsage({ configDirectory, folders: [], now: secondAt })
+
+  assert.deepEqual(readClaudeUsage.sources().find(state => state.id === 'limits'), { id: 'limits', attemptedAt: secondAt, succeededAt: secondAt, readingAt: firstAt, reason: null })
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', used: 50 }], new Date('2026-11-22T09:06:00.000Z'))
+  await readClaudeUsage({ configDirectory, folders: [], now: new Date('2026-11-22T09:10:00.000Z') })
+
+  assert.deepEqual(readClaudeUsage.sources().find(state => state.id === 'limits'), { id: 'limits', attemptedAt: new Date('2026-11-22T09:10:00.000Z'), succeededAt: secondAt, readingAt: firstAt, reason: 'invalidResponse' })
+})
+
 test('Claude: a limits entry of a known kind without a percentage keeps the last limits, while unknown kinds read as empty', async () => {
   /** The config folder, and the reader under test. */
   const configDirectory = path.join(root, 'claude-limits-shape')
@@ -882,7 +965,7 @@ test('Claude: a limits entry of a known kind without a percentage keeps the last
 
   assert.deepEqual([changed.limits.fiveHour.percentUsed, changed.limits.sevenDay.percentUsed], [40, 10])
   assert.equal(changed.limits.fiveHour.isKept, true)
-  assert.equal(changed.limitsUpdatedAt.toISOString(), '2026-11-22T09:00:00.000Z')
+  assert.equal(limitsObservedAt(changed.limits).toISOString(), '2026-11-22T09:00:00.000Z')
   assert.equal(readClaudeUsage.failures().limits, 'invalidResponse')
 
   await writeLimits(configDirectory, [{ kind: 'spend_limit', percentUsed: 5 }], new Date('2026-11-22T11:00:00.000Z'))

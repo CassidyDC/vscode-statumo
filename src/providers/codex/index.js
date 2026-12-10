@@ -7,7 +7,8 @@
 
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
-import { emptyLimits, keepLimit } from '../../usage/model.js'
+import { emptyLimits, hasLimits, keepLimit, sourceLimits } from '../../usage/model.js'
+import { createSourceTracker } from '../../usage/sources.js'
 import { createCodexAccount } from './account.js'
 import { currentResets, isLiveRecent } from './live.js'
 import { createHeadReader, createLogIndex } from './logs.js'
@@ -64,11 +65,17 @@ function keepLimits(limits, limitsAt) {
 }
 
 /**
+ * The inputs the Codex reader reads, as `sources()` lists them, in the order of `CodexFailures`.
+ * @type {readonly (keyof CodexFailures)[]}
+ */
+const codexInputs = Object.freeze(['logs', 'titles', 'auth'])
+
+/**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
  * @param {object} [options] - How to read the file system, and the account tracker to share.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker, which the live status shares.
- * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures }} The reader, and why each input failed in its last read.
+ * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures, sources: () => import('../../usage/sources.js').SourceState[] }} The reader, why each input failed in its last read, and each input's last attempt, success, reading and failure.
  */
 function createCodexReader({ stat, account = createCodexAccount() } = {}) {
   /** The log index, the log head reader, the log scanner, and the title reader. */
@@ -82,6 +89,9 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
    * @type {CodexFailures}
    */
   let lastFailures = { logs: null, titles: null, auth: null }
+
+  /** Each input's last attempt, success, reading, and failure. */
+  const tracker = createSourceTracker(codexInputs)
 
   /**
    * Read Codex's usage for a workspace.
@@ -119,7 +129,10 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
     const liveLimits = live?.limits && isLiveRecent(live.limitsReadAt, now) ? live.limits : null
     const resets = currentResets(live?.resets, live?.resetsReadAt, now)
 
-    if (!logs.length && !liveLimits && !resets) return null
+    if (!logs.length && !liveLimits && !resets) {
+      tracker.record('logs', now, { reason: listReason })
+      return null
+    }
 
     /** The workspace's session, the scan with the newest limits, whether its log failed, and the oldest modified time a log can have to hold limits worth showing. */
     let session = null
@@ -164,6 +177,7 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
         const titles = await readTitles(homeDirectory)
 
         lastFailures.titles = readTitles.reason()
+        tracker.record('titles', now, { reason: lastFailures.titles, hasReading: titles.size > 0 })
 
         /** Live activity for the selected rollout, when the wrapper confirms it. */
         const liveActivity = head.id ? getWaiting(homeDirectory, head.id, now) : null
@@ -171,7 +185,7 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
         session = {
           title: (head.id && titles.get(head.id)) || null,
           cwd: head.cwd,
-          context: scan.context,
+          context: scan.context && { ...scan.context, source: 'log', observedAt: new Date(log.mtimeMs) },
           activity: liveActivity?.activity ?? scan.activity,
           ...(liveActivity && { isActivityLive: true, rolloutActivity: scan.activity, statuses: [{ waiting: liveActivity.waiting, statusAt: liveActivity.statusAt }] }),
           workingStaleMs: codexWorkingStaleMs,
@@ -191,15 +205,19 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
     /** The logs' limits, marked as kept when their log couldn't be read or its latest limits changed shape. */
     const logLimits = limitsScan?.limits && isLimitsKept ? keepLimits(limitsScan.limits, limitsScan.limitsAt) : limitsScan?.limits
 
+    /** The limits to show, each naming its source and when it was observed. */
+    const limits = isLiveNewer ? sourceLimits(liveLimits, 'appServer', live.limitsReadAt) : (logLimits ? sourceLimits(logLimits, 'log', limitsScan.limitsAt) : emptyLimits())
+
     /** How Codex signs in. */
     const { access } = await account.read(homeDirectory)
 
     lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: account.reason() }
+    tracker.record('logs', now, { reason: logsReason, hasReading: Boolean(session?.context || (logLimits && hasLimits(logLimits))) })
+    tracker.record('auth', now, { reason: lastFailures.auth, hasReading: access !== null })
 
     return {
       session,
-      limits: (isLiveNewer ? liveLimits : logLimits) ?? emptyLimits(),
-      limitsUpdatedAt: (isLiveNewer ? live.limitsReadAt : limitsScan?.limitsAt) ?? null,
+      limits,
       plan: limitsScan?.plan ?? null,
       // Only a ChatGPT sign-in reports a plan or live limits, so either stands in when the auth file doesn't say.
       access: access ?? (limitsScan?.plan || liveLimits ? 'subscription' : null),
@@ -212,7 +230,7 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
    * @returns {CodexFailures} Each input's reason code, or null for one that didn't fail.
    */
   const failures = () => ({ ...lastFailures })
-  return Object.assign(readCodexUsage, { failures })
+  return Object.assign(readCodexUsage, { failures, sources: tracker.list })
 }
 
-export { createCodexReader }
+export { codexInputs, createCodexReader }

@@ -7,6 +7,7 @@ import { access, lstat, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import * as vscode from 'vscode'
 import { locateClaudeCli } from '../host/claude-cli.js'
+import { createClaudeVersionStore } from '../host/claude-version.js'
 import { machineKey } from '../host/machine.js'
 import { readClaudeVersion, runClaudeJson } from '../providers/claude/cli.js'
 import { readSettings } from '../settings.js'
@@ -358,6 +359,26 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
    */
   const openState = settings => openModState(context.globalState, machineKey(machineId, settings.claudeProfile.configDirectory))
 
+  /** The Claude Code version last found for each config folder, kept for this machine. */
+  const versions = createClaudeVersionStore({ globalState: context.globalState, machineId })
+
+  /**
+   * Find Claude Code's command line and ask it about the Usage mod, saving the Claude Code version it
+   * read, so the hover and the diagnostics can tell a Claude Code too old for the mod.
+   * @param {import('../settings.js').Settings} settings - The settings whose Claude profile to ask about.
+   * @param {AbortSignal} signal - Stops the commands at the deadline.
+   * @returns {ReturnType<typeof inspectMod>} What Statumo found, or why it couldn't.
+   * @throws {Error} When a command fails or is stopped.
+   */
+  const inspect = async (settings, signal) => {
+    /** What Statumo found. */
+    const inspected = await inspectMod(statumoFolder, settings, signal)
+
+    if ('inspection' in inspected && inspected.inspection.claudeVersion) await versions.save(settings.claudeProfile.configDirectory, inspected.inspection.claudeVersion, new Date(now()))
+
+    return inspected
+  }
+
   /**
    * Log the errors Claude Code reports for the mod, once each, without keeping their text.
    * @param {import('./plan.js').InstalledMod | null} installed - The installed mod.
@@ -517,7 +538,7 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
     try {
       /** What Statumo found. */
-      const inspected = await inspectMod(statumoFolder, settings, controller.signal)
+      const inspected = await inspect(settings, controller.signal)
 
       if ('reason' in inspected) {
         return saveAttempt(inspected.reason, inspected.reason === 'notFound'
@@ -646,7 +667,7 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
    */
   const installNow = async (settings, state, signal) => {
     /** What Statumo found. */
-    const inspected = await inspectMod(statumoFolder, settings, signal)
+    const inspected = await inspect(settings, signal)
 
     if ('reason' in inspected) {
       void vscode.window.showErrorMessage(inspected.reason === 'notFound'

@@ -13,6 +13,7 @@ import { createCodexReader } from '../../src/providers/codex/index.js'
 import { consumeReset, createLivePoller, currentResets, readLiveStatus } from '../../src/providers/codex/live.js'
 import { createTools } from '../../src/providers/index.js'
 import { setProgramFolder } from '../../src/programs.js'
+import { limitsObservedAt } from '../../src/usage/model.js'
 import { readFakeLog, writeFakeAnswers, writeFakeCodex } from '../support/fake-programs.js'
 
 /**
@@ -256,11 +257,21 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
   poller.dispose()
 })
 
-test('Codex live: a failed read returns null and keeps the last status on display', async () => {
+test('Codex live: a failed read returns null and keeps the last status on display, with its read time, and lists the failure for each part', async () => {
   /** The poller under test. */
   const { poller, state } = fakePoller()
 
+  assert.deepEqual(poller.sources().map(source => [source.id, source.attemptedAt]), [['appServerLimits', null], ['appServerResets', null]])
+
   await poller.read()
+
+  /** The good read's time, and each part's state after it. */
+  const readAt = poller.latest().limitsReadAt
+  const [limits, resets] = poller.sources()
+
+  assert.deepEqual(limits, { id: 'appServerLimits', attemptedAt: readAt, succeededAt: readAt, readingAt: readAt, reason: null })
+  assert.deepEqual(resets, { id: 'appServerResets', attemptedAt: readAt, succeededAt: readAt, readingAt: readAt, reason: null })
+
   state.isFailing = true
 
   assert.equal(await poller.read(), null)
@@ -269,6 +280,9 @@ test('Codex live: a failed read returns null and keeps the last status on displa
   assert.deepEqual(state.fetching, [true, false, true, false, true, false])
   assert.match(state.warnings[0], /offline/)
   assert.equal(poller.latest().resets.availableCount, 2)
+  assert.equal(poller.latest().limitsReadAt, readAt)
+  assert.deepEqual(poller.sources().map(source => [source.reason, source.succeededAt, source.readingAt]), [['unexpected', readAt, readAt], ['unexpected', readAt, readAt]])
+  assert.ok(poller.sources()[0].attemptedAt >= readAt)
   poller.dispose()
 })
 
@@ -316,7 +330,7 @@ test('Codex live: a read that finishes after the home folder changed is not show
   poller.dispose()
 })
 
-test('Codex live: the reader prefers live limits read after the logs, and adds the resets', async () => {
+test('Codex live: the reader prefers live limits read after the logs, the logs\' on a tie, and adds the resets', async () => {
   /** The Codex home folder, the current time, and today's log folder. */
   const homeDirectory = path.join(root, 'codex-home')
   const now = new Date()
@@ -353,7 +367,10 @@ test('Codex live: the reader prefers live limits read after the logs, and adds t
   assert.equal(withOlder.resets.availableCount, 2)
   assert.equal(withNewer.limits.fiveHour.percentUsed, 100)
   assert.equal(withNewer.limits.sevenDay.percentUsed, 71)
-  assert.equal(withNewer.limitsUpdatedAt, now)
+  assert.deepEqual([withOlder.limits.fiveHour.source, withNewer.limits.fiveHour.source, withNewer.limits.sevenDay.source], ['log', 'appServer', 'appServer'])
+  assert.equal((await readCodexUsage({ homeDirectory, folders: [], now, live: await readLiveStatus(async () => rateLimitsResult, loggedAt) })).limits.fiveHour.source, 'log', 'a live status read at the same time as the log')
+  assert.equal((await readCodexUsage({ homeDirectory, folders: [], now, live: older })).limits.fiveHour.observedAt.getTime(), loggedAt.getTime(), 'an older live status read after a newer one')
+  assert.equal(limitsObservedAt(withNewer.limits).getTime(), now.getTime())
   assert.equal(withNewer.plan, 'Plus')
   assert.equal((await readCodexUsage({ homeDirectory, folders: [], now })).resets, null)
 })
@@ -655,7 +672,8 @@ test('Codex live: the reader shows the logs\' limits alone when there\'s no live
 
   assert.equal(usage.limits.fiveHour.percentUsed, 61)
   assert.equal(usage.limits.sevenDay, null)
-  assert.equal(usage.limitsUpdatedAt.getTime(), loggedAt.getTime())
+  assert.equal(usage.limits.fiveHour.source, 'log')
+  assert.equal(limitsObservedAt(usage.limits).getTime(), loggedAt.getTime())
   assert.equal(usage.resets, null)
 })
 
@@ -690,7 +708,7 @@ test('Codex live: leaves out a reset that has expired, lowering the count, and e
 
   /** The Codex tool, and kept usage whose reset expires an hour later. */
   const codex = createTools().find(tool => tool.id === 'codex')
-  const kept = { session: null, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: null, plan: null, access: null, resets: currentResets({ availableCount: 1, credits: [resets.credits[1]] }, now, now) }
+  const kept = { session: null, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, plan: null, access: null, resets: currentResets({ availableCount: 1, credits: [resets.credits[1]] }, now, now) }
 
   assert.equal(codex.age(kept, new Date(now.getTime() + 2 * 86_400_000)).resets.availableCount, 0)
   assert.equal(codex.age(kept, new Date(now.getTime() + 8 * 86_400_000)).resets, null)

@@ -23,9 +23,10 @@ const thresholds = { warningThreshold: 25, errorThreshold: 10 }
 /**
  * Build a usage reading with a session and both windows.
  * @param {object} [overrides] - Fields to replace.
+ * @param {Date | null} [overrides.limitsAt] - When the two windows' readings were observed.
  * @returns {import('../../src/usage/model.js').ToolUsage} The usage.
  */
-function makeUsage(overrides = {}) {
+function makeUsage({ limitsAt = new Date(2026, 10, 22, 9, 58), ...overrides } = {}) {
   return {
     session: {
       title: 'Refactor parser',
@@ -34,10 +35,9 @@ function makeUsage(overrides = {}) {
       updatedAt: new Date(2026, 10, 22, 9, 58),
     },
     limits: {
-      fiveHour: { percentUsed: 16, resetsAt: new Date(2026, 10, 22, 14, 30) },
-      sevenDay: { percentUsed: 39, resetsAt: new Date(2026, 10, 27, 9, 0) },
+      fiveHour: { percentUsed: 16, resetsAt: new Date(2026, 10, 22, 14, 30), observedAt: limitsAt },
+      sevenDay: { percentUsed: 39, resetsAt: new Date(2026, 10, 27, 9, 0), observedAt: limitsAt },
     },
-    limitsUpdatedAt: new Date(2026, 10, 22, 9, 58),
     plan: null,
     access: null,
     ...overrides,
@@ -101,8 +101,8 @@ test('leaves out the 5-hour section when the plan has none', () => {
 test('shows when the Fable limit was read only when it differs from the other limits', () => {
   /** A Fable reading, and usage with it read with the other limits and on its own. */
   const sevenDayFable = { percentUsed: 3, resetsAt: new Date(2026, 10, 24, 2, 0) }
-  const together = makeUsage({ limits: { ...makeUsage().limits, sevenDayFable }, fableUpdatedAt: new Date(2026, 10, 22, 9, 58) })
-  const apart = makeUsage({ limits: { ...makeUsage().limits, sevenDayFable }, fableUpdatedAt: new Date(2026, 10, 22, 8, 0) })
+  const together = makeUsage({ limits: { ...makeUsage().limits, sevenDayFable: { ...sevenDayFable, observedAt: new Date(2026, 10, 22, 9, 58) } } })
+  const apart = makeUsage({ limits: { ...makeUsage().limits, sevenDayFable: { ...sevenDayFable, observedAt: new Date(2026, 10, 22, 8, 0) } } })
 
   assert.equal(footerDetail(buildTooltip('Claude Code', together, thresholds, now), 'Fable Read'), undefined)
   assert.equal(footerDetail(buildTooltip('Claude Code', apart, thresholds, now), 'Fable Read'), '2h ago')
@@ -156,7 +156,7 @@ test('leaves only a gap after the Chat Activity row', () => {
 
 test('omits the footer when there are no details to show', () => {
   /** Usage without a session, plan, or limits read time, and its tooltip's sections. */
-  const usage = makeUsage({ session: null, limitsUpdatedAt: null })
+  const usage = makeUsage({ session: null, limitsAt: null })
   const sections = buildTooltip('Codex', usage, thresholds, now).split('\n\n---\n\n')
 
   assert.equal(sections.length, 4)
@@ -165,7 +165,7 @@ test('omits the footer when there are no details to show', () => {
 
 test('shows the chat activity and when the limits were read in their own rows', () => {
   /** Usage whose limits were read over three hours ago, and its tooltip. */
-  const usage = makeUsage({ limitsUpdatedAt: new Date(2026, 10, 22, 6, 45) })
+  const usage = makeUsage({ limitsAt: new Date(2026, 10, 22, 6, 45) })
   const tooltip = buildTooltip('Codex', usage, thresholds, now)
 
   assert.equal(footerDetail(tooltip, 'Chat Activity'), '2m ago')
@@ -175,7 +175,7 @@ test('shows the chat activity and when the limits were read in their own rows', 
 
 test('leaves out when the limits were read when it shows the same age as the chat activity', () => {
   /** Usage whose limits were read seconds apart from the session's last change, and usage with no session. */
-  const together = makeUsage({ limitsUpdatedAt: new Date(2026, 10, 22, 9, 57, 30) })
+  const together = makeUsage({ limitsAt: new Date(2026, 10, 22, 9, 57, 30) })
   const sessionless = makeUsage({ session: null })
 
   assert.equal(footerDetail(buildTooltip('Codex', together, thresholds, now), 'Limits Read'), undefined)
@@ -185,7 +185,7 @@ test('leaves out when the limits were read when it shows the same age as the cha
 
 test('shows a reading from the last minute as Just now', () => {
   /** A tooltip whose limits were read this minute. */
-  const tooltip = buildTooltip('Codex', makeUsage({ limitsUpdatedAt: now }), thresholds, now)
+  const tooltip = buildTooltip('Codex', makeUsage({ limitsAt: now }), thresholds, now)
 
   assert.equal(footerDetail(tooltip, 'Limits Read'), 'Just now')
 })

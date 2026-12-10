@@ -117,7 +117,8 @@ function isUsageLimitError(event) {
 }
 
 /**
- * Mark the fullest window as fully used, since Codex stops before it logs the reading that reaches 100%.
+ * Mark the fullest window as fully used, since Codex stops before it logs the reading that reaches
+ * 100%. That window's reading is inferred from the usage-limit error.
  * @param {import('../../usage/model.js').Limits} limits - The latest limits.
  * @returns {import('../../usage/model.js').Limits} The limits with the fullest window at 100%.
  */
@@ -129,7 +130,7 @@ function markFullestUsed(limits) {
 
   if (!keys.length) return limits
 
-  return { ...limits, [keys[0]]: { ...limits[keys[0]], percentUsed: 100 } }
+  return { ...limits, [keys[0]]: { ...limits[keys[0]], percentUsed: 100, isInferred: true } }
 }
 
 /**

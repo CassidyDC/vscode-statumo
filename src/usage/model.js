@@ -4,12 +4,26 @@
  */
 
 /**
+ * Where a reading came from:
+ * - `mod`: the Usage mod's files, for Claude Code;
+ * - `cache`: Claude Code's own usage cache;
+ * - `transcript`: a Claude Code transcript, for a limit Claude Code stopped a turn at;
+ * - `log`: Codex's session logs;
+ * - `appServer`: the Codex app server;
+ * - `cli`: `agy usage`, for Gemini;
+ * - `terminal`: the Gemini status-line helper's readings.
+ * @typedef {'mod' | 'cache' | 'transcript' | 'log' | 'appServer' | 'cli' | 'terminal'} ReadingSource
+ */
+
+/**
  * One rate-limit window.
  * @typedef {object} LimitReading
  * @property {number} percentUsed - Percent of the window used, 0 to 100.
  * @property {Date | null} resetsAt - When the window resets, if reported.
- * @property {Date | null} [observedAt] - When the reading was observed, kept with a reading kept after its source failed.
+ * @property {Date | null} [observedAt] - When the reading was observed. A failed attempt never changes it.
  * @property {boolean} [isKept] - Whether the reading was kept after its source failed, so it runs out at its reset, or one window length after it was observed, instead of showing 0%.
+ * @property {ReadingSource} [source] - Where the reading came from.
+ * @property {boolean} [isInferred] - Whether the reading was worked out instead of reported, as the 100% Statumo shows for a limit Claude Code stopped a turn at, or that a Codex usage-limit error names.
  */
 
 /**
@@ -27,6 +41,9 @@
  * @property {number | null} tokens - Tokens in the context window.
  * @property {number | null} window - The context window's size in tokens.
  * @property {number | null} percent - Percent of the window used.
+ * @property {ReadingSource} [source] - Where the reading came from.
+ * @property {Date | null} [observedAt] - When the reading was observed.
+ * @property {boolean} [isTokenCountEstimated] - Whether the token count was worked out from the percentage and the window's size, as for Gemini, whose percentage is reported.
  */
 
 /**
@@ -55,9 +72,7 @@
  * Everything one tool's status bar item shows.
  * @typedef {object} ToolUsage
  * @property {SessionReading | null} session - The latest session in this workspace.
- * @property {Limits} limits - The account's latest rate-limit readings.
- * @property {Date | null} limitsUpdatedAt - When the 5-hour and 7-day limits were read.
- * @property {Date | null} [fableUpdatedAt] - When the Fable limit was read, when it's reported.
+ * @property {Limits} limits - The account's latest rate-limit readings, each with its source and the time it was observed.
  * @property {string | null} plan - The account's plan, when the tool reports it.
  * @property {'subscription' | 'api' | null} access - Whether the tool signs in with a subscription or an API key, when known.
  * @property {boolean} [canFetch] - Whether the reading's source supports an on-demand quota fetch.
@@ -137,26 +152,63 @@ function keepLimit(limit, observedAt) {
 }
 
 /**
- * Mark every limit of a usage as kept after its source failed. Each window takes the time its
- * readings were observed, or the time of the read that returned them when the usage doesn't say.
+ * Name where a reading came from and when it was observed. A reading that already carries its
+ * observed time, as one kept after its source failed, keeps it.
+ * @param {LimitReading | null | undefined} limit - The reading.
+ * @param {ReadingSource} source - Where it came from.
+ * @param {Date | null} observedAt - When it was observed.
+ * @returns {LimitReading | null} The reading with its source, or null when there's none.
+ */
+function sourceLimit(limit, source, observedAt) {
+  return limit ? { ...limit, source, observedAt: limit.observedAt ?? observedAt } : null
+}
+
+/**
+ * Name where each window of a set of limits came from and when it was observed.
+ * @param {Limits} limits - The limits.
+ * @param {ReadingSource} source - Where they came from.
+ * @param {Date | null} observedAt - When they were observed.
+ * @returns {Limits} The limits with their source.
+ */
+function sourceLimits(limits, source, observedAt) {
+  return {
+    ...limits,
+    fiveHour: sourceLimit(limits.fiveHour, source, observedAt),
+    sevenDay: sourceLimit(limits.sevenDay, source, observedAt),
+    sevenDayFable: sourceLimit(limits.sevenDayFable, source, observedAt),
+  }
+}
+
+/**
+ * When the newer of the 5-hour and weekly readings was observed, which the hover shows as when the
+ * limits were read.
+ * @param {Limits} limits - The limits.
+ * @returns {Date | null} The time, or null when neither reading carries one.
+ */
+function limitsObservedAt(limits) {
+  /** The times the two readings were observed. */
+  const times = [limits.fiveHour?.observedAt, limits.sevenDay?.observedAt].filter(Boolean)
+
+  return times.length ? new Date(Math.max(...times.map(time => time.getTime()))) : null
+}
+
+/**
+ * Mark every limit of a usage as kept after its source failed. Each window keeps the time its
+ * reading was observed, or takes the time of the read that returned it when the reading doesn't say.
  * @param {ToolUsage} usage - The usage.
  * @param {Date} readAt - When the read that returned the usage ran.
  * @returns {ToolUsage} The usage with its limits kept.
  */
 function keepUsage(usage, readAt) {
-  /** When the 5-hour and weekly limits, and the Fable limit, were observed. */
-  const limitsAt = usage.limitsUpdatedAt ?? readAt
-  const fableAt = usage.fableUpdatedAt ?? limitsAt
-
   return {
     ...usage,
     limits: {
       ...usage.limits,
-      fiveHour: keepLimit(usage.limits.fiveHour, limitsAt),
-      sevenDay: keepLimit(usage.limits.sevenDay, limitsAt),
-      sevenDayFable: keepLimit(usage.limits.sevenDayFable, fableAt),
+      fiveHour: keepLimit(usage.limits.fiveHour, readAt),
+      sevenDay: keepLimit(usage.limits.sevenDay, readAt),
+      sevenDayFable: keepLimit(usage.limits.sevenDayFable, readAt),
     },
   }
 }
 
-export { dateOrNull, emptyLimits, finiteOrNull, hasFiveHourWindow, hasLimits, keepLimit, keepUsage, makeLimit }
+export { dateOrNull, emptyLimits, finiteOrNull, hasFiveHourWindow, hasLimits, keepLimit, keepUsage, limitsObservedAt, makeLimit, sourceLimit, sourceLimits }

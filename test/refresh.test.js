@@ -478,8 +478,7 @@ test('redraws the last usage against the current clock while reads reject, and r
   const claudeReads = [
     () => ({
       session: { title: 'Chat', cwd: '/work/project', context: { tokens: 20_000, window: 200_000, percent: 10 }, activity: 'idle', statuses: [{ waiting: 'approval', statusAt: minutesIn(0) }], updatedAt: minutesIn(0) },
-      limits: { fiveHour: { percentUsed: 40, resetsAt: minutesIn(60) }, sevenDay: { percentUsed: 20, resetsAt: minutesIn(3 * 1440) }, sevenDayFable: null },
-      limitsUpdatedAt: minutesIn(0),
+      limits: { fiveHour: { percentUsed: 40, resetsAt: minutesIn(60), observedAt: minutesIn(0) }, sevenDay: { percentUsed: 20, resetsAt: minutesIn(3 * 1440), observedAt: minutesIn(0) }, sevenDayFable: null },
       plan: 'Max 5x',
       access: 'subscription',
       resets: { availableCount: 3, expiresAt: minutesIn(30) },
@@ -489,8 +488,7 @@ test('redraws the last usage against the current clock while reads reject, and r
     () => Promise.reject(new Error('A reader broke')),
     () => ({
       session: null,
-      limits: { fiveHour: { percentUsed: 5, resetsAt: minutesIn(6 * 60) }, sevenDay: { percentUsed: 21, resetsAt: minutesIn(3 * 1440) }, sevenDayFable: null },
-      limitsUpdatedAt: minutesIn(240),
+      limits: { fiveHour: { percentUsed: 5, resetsAt: minutesIn(6 * 60), observedAt: minutesIn(240) }, sevenDay: { percentUsed: 21, resetsAt: minutesIn(3 * 1440), observedAt: minutesIn(240) }, sevenDayFable: null },
       plan: 'Max 5x',
       access: 'subscription',
     }),
@@ -513,7 +511,7 @@ test('redraws the last usage against the current clock while reads reject, and r
      */
     codex: () => {
       codexReads += 1
-      return { session: null, limits: { fiveHour: { percentUsed: codexReads, resetsAt: minutesIn(600) }, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: minutesIn(0), plan: null, access: null }
+      return { session: null, limits: { fiveHour: { percentUsed: codexReads, resetsAt: minutesIn(600) }, sevenDay: null, sevenDayFable: null }, plan: null, access: null }
     },
   })
 
@@ -541,6 +539,7 @@ test('redraws the last usage against the current clock while reads reject, and r
   assert.ok(hoverSection(fakes.claude, 'Weekly limit').includes(formatResetCountdown(minutesIn(3 * 1440), minutesIn(120))))
   assert.match(hoverSection(fakes.claude, 'Usage Resets'), /<h2>2 /)
   assert.deepEqual(loop.readFailure('claude'), { reason: 'unexpected', attemptedAt: minutesIn(120), succeededAt: minutesIn(0) })
+  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(120), succeededAt: minutesIn(0), readingAt: minutesIn(0), reason: 'unexpected' })
 
   await passAt(loop, minutesIn(180))
 
@@ -552,6 +551,8 @@ test('redraws the last usage against the current clock while reads reject, and r
 
   assert.match(fakes.claude.text, /\s5%\s/)
   assert.equal(loop.readFailure('claude'), null)
+  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(240), succeededAt: minutesIn(240), readingAt: minutesIn(240), reason: null })
+  assert.deepEqual(loop.sources('missing'), [])
   assert.match(fakes.codex.text, /\s4%/)
 })
 
@@ -571,7 +572,7 @@ test('shows a kept limit with no reset time as not reported one window length af
       if (hasRead) return Promise.reject(new Error('A reader broke'))
 
       hasRead = true
-      return { session: null, limits: { fiveHour: { percentUsed: 30, resetsAt: null }, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: minutesIn(-60), plan: null, access: null }
+      return { session: null, limits: { fiveHour: { percentUsed: 30, resetsAt: null, observedAt: minutesIn(-60) }, sevenDay: null, sevenDayFable: null }, plan: null, access: null }
     },
   })
 
@@ -603,7 +604,7 @@ test('drops a kept Codex wrapper status once it is too old, going idle or back t
      * Read the session, or reject.
      * @returns {Promise<object> | object} The usage.
      */
-    codex: () => (isBroken ? Promise.reject(new Error('A reader broke')) : { session, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: null, plan: null, access: null }),
+    codex: () => (isBroken ? Promise.reject(new Error('A reader broke')) : { session, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, plan: null, access: null }),
   })
 
   t.after(() => loop.dispose())
@@ -642,7 +643,7 @@ test('draws nothing after a read with nothing to show, on a first pass that fail
 
   /** What the Codex read does at each pass: succeed, then reject after the Codex home changes. */
   const codexReads = [
-    () => ({ session: null, limits: { fiveHour: { percentUsed: 10, resetsAt: minutesIn(60) }, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: minutesIn(0), plan: null, access: null }),
+    () => ({ session: null, limits: { fiveHour: { percentUsed: 10, resetsAt: minutesIn(60) }, sevenDay: null, sevenDayFable: null }, plan: null, access: null }),
     () => Promise.reject(new Error('A reader broke')),
   ]
 
