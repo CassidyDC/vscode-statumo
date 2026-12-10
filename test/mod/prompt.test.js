@@ -1,6 +1,6 @@
 /**
  * Usage mod offer tests.
- * @file Check how Statumo offers the Usage mod: remembering Don't Ask Again, skipping an offer another window just made, pointing a stale marketplace at the new copy without asking, and refusing a Claude Code too old for the mod, with a fake VS Code API and a fake Claude Code.
+ * @file Check how Statumo offers the Usage mod: skipping it while the Claude Code item is off, remembering Don't Ask Again, skipping an offer another window just made, pointing a stale marketplace at the new copy without asking, and refusing a Claude Code too old for the mod, with a fake VS Code API and a fake Claude Code.
  */
 
 import assert from 'node:assert/strict'
@@ -123,6 +123,19 @@ test('remembers Don\'t Ask Again, and offers nothing after it', async () => {
 
   assert.equal(callsTo('showInformationMessage').length, 1)
   assert.equal((await readFakeLog(logPath)).some(run => run.args.includes('install')), false)
+})
+
+test('offers nothing and runs no Claude Code when the Claude Code item is off, including through the text "false"', async () => {
+  /** The command line's log. */
+  const logPath = await installFakeClaude({ plugins: [] })
+
+  for (const enabled of [false, 'false']) {
+    setConfiguration({ 'statumo.claude.enabled': enabled })
+    await offerClaudeMod(fakeContext({ extensionPath: statumoFolder }), recordingLog())
+  }
+
+  assert.deepEqual(callsTo('showInformationMessage'), [])
+  assert.deepEqual(await readFakeLog(logPath), [])
 })
 
 test('skips the offer when another window made one within the last day', async () => {

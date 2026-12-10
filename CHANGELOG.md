@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Read `true` in `statumo.claude.usageRefreshMinutes`, or any other value that isn't a number or text that reads as one, as off, where `true` fetched every 5 minutes. Read the text `"false"` in `statumo.claude.enabled`, or any other value that isn't `true` or `false`, as off for the Usage mod offer as well as the item.
 - Work in Restricted Mode windows, where a workspace can't set the command a click on an item runs or turn on an item you switched off. Statumo now runs every program in a private folder in its own storage, so no project's Claude Code or Codex settings load into them.
 - Name Claude's Max 20x plan Ultra in the hover, its new name.
 - Use the warning background when Claude's weekly Fable limit is low or full, with shared limits taking priority. A dimmed, italic note in the hover says when Fable reaches its limit and whether the other models are still available.
@@ -53,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Start Statumo when a setting has a value of the wrong type, such as a number in `statumo.codex.homeDirectory`, instead of showing no items and no commands. Statumo uses the setting's default, or treats a setting that turns something off as off, and says so once in the Statumo output. A part of Statumo that fails as it starts no longer stops the other items or the commands from starting, and a failure to draw an item is logged as one instead of as a failure to read its usage.
 - Keep an item current while its usage can't be read: Statumo redraws the last usage against the current time, so a waiting arrow, a working spinner, and a reset time no longer outlast their expiry. A limit whose reset passes meanwhile shows as not reported, not as 0%, since Statumo couldn't see any new usage. The item hides when the workspace folders or the tool's profile change.
 - Stop every program still running when Statumo stops. On macOS and Linux, a program that doesn't stop at its deadline is forced to, with any programs it started.
 - Center the refresh icon and loading spinner vertically on the **Statumo** label in each hover's title.

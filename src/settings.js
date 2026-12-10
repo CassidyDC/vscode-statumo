@@ -14,6 +14,13 @@ import { resolveClaudeProfile } from './providers/claude/profile.js'
 const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
 
 /**
+ * A setting whose value Statumo ignored, since it has the wrong type or isn't one of the allowed values.
+ * @typedef {object} InvalidSetting
+ * @property {string} key - The setting's full key, such as `statumo.codex.homeDirectory`.
+ * @property {boolean} isOff - Whether it counts as off, as a setting that switches something off does, rather than as unset.
+ */
+
+/**
  * One tool's settings.
  * @typedef {object} ToolSettings
  * @property {boolean} enabled - Whether the tool's item shows.
@@ -39,59 +46,140 @@ const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
  * @property {string | null} geminiStatusLineDirectory - The opt-in status-line source, when selected.
  * @property {boolean} geminiAutoFetch - Whether to refresh Antigravity CLI quota while focused.
  * @property {Record<'claude' | 'codex' | 'gemini', ToolSettings>} tools - Each tool's settings.
+ * @property {InvalidSetting[]} invalidSettings - The settings whose values were ignored, for the refresh loop to log.
  */
 
 /**
- * Read Statumo's settings.
+ * The command a click on each item runs by default, as the manifest declares.
+ * @type {Readonly<Record<'claude' | 'codex' | 'gemini', string>>}
+ */
+const defaultClickCommands = Object.freeze({ claude: 'claude-vscode.focus', codex: 'chatgpt.openSidebar', gemini: 'antigravity.panel.focus' })
+
+/**
+ * Whether a value is a boolean.
+ * @param {unknown} value - The value.
+ * @returns {boolean} True for `true` and `false`.
+ */
+const isBoolean = value => typeof value === 'boolean'
+
+/**
+ * Whether a value is a finite number.
+ * @param {unknown} value - The value.
+ * @returns {boolean} True for a finite number.
+ */
+const isNumber = value => typeof value === 'number' && Number.isFinite(value)
+
+/**
+ * Whether a value is a string.
+ * @param {unknown} value - The value.
+ * @returns {boolean} True for a string.
+ */
+const isString = value => typeof value === 'string'
+
+/**
+ * Build a check that a value is one of the allowed strings.
+ * @param {...string} allowed - The allowed values.
+ * @returns {(value: unknown) => boolean} The check.
+ */
+const isOneOf = (...allowed) => value => typeof value === 'string' && allowed.includes(value)
+
+/**
+ * Read text that reads as a number, such as `"15"`, as that number.
+ * @param {unknown} value - The value.
+ * @returns {number | null} The number, or null when the value isn't such text.
+ */
+function numberFromText(value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+
+  /** The number the text reads as. */
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+/**
+ * Read Statumo's settings. This never throws: a setting of the wrong type counts as unset, so its
+ * default applies, except that one that switches something off counts as off, since its default is on
+ * and a value such as `"false"` or `"0"` means off. Each one is listed in `invalidSettings`.
  * @returns {Settings} The current settings.
  */
 function readSettings() {
-  /** Statumo's settings section. */
+  /** Statumo's settings section, and the settings whose values were ignored. */
   const config = vscode.workspace.getConfiguration('statumo')
+  const invalidSettings = []
 
-  /** The configured order and the entries that name supported items. */
-  const configuredOrder = config.get('statusBarOrder')
-  const listedItems = Array.isArray(configuredOrder) ? configuredOrder.filter(id => defaultStatusBarOrder.includes(id)) : []
+  /**
+   * Read one setting, giving the fallback when it's unset or its value can't be used.
+   * @param {string} key - The key within the section.
+   * @param {(value: unknown) => boolean} isValid - Whether a value can be used.
+   * @param {unknown} fallback - The setting's default, which an unset or unusable value gives.
+   * @param {object} [options] - How an unusable value reads.
+   * @param {boolean} [options.isSwitch] - Whether the setting switches something off, so an unusable value gives `off`.
+   * @param {unknown} [options.off] - The value that means off.
+   * @returns {any} The value, the fallback, or off.
+   */
+  const read = (key, isValid, fallback, { isSwitch = false, off = false } = {}) => {
+    /** The configured value. */
+    const value = config.get(key)
+
+    if (value === undefined) return fallback
+    if (isValid(value)) return value
+
+    invalidSettings.push({ key: `statumo.${key}`, isOff: isSwitch })
+    return isSwitch ? off : fallback
+  }
+
+  /**
+   * Read the Claude fetch interval, where text that reads as a number gives that number.
+   * @returns {number} The interval in minutes, or 0 for never.
+   */
+  const readUsageRefreshMinutes = () => {
+    /** The number the configured value reads as when it's text. */
+    const fromText = numberFromText(config.get('claude.usageRefreshMinutes'))
+
+    return fromText ?? read('claude.usageRefreshMinutes', isNumber, 15, { isSwitch: true, off: 0 })
+  }
+
+  /** The configured order, and the entries that name supported items. */
+  const configuredOrder = read('statusBarOrder', Array.isArray, defaultStatusBarOrder)
+  const listedItems = configuredOrder.filter(id => defaultStatusBarOrder.includes(id))
 
   /**
    * Read one tool's settings.
    * @param {'claude' | 'codex' | 'gemini'} id - The tool's settings key.
    * @returns {ToolSettings} The tool's settings.
    */
-  const readTool = id => {
-    /** The configured provider label, checked against the supported styles. */
-    const label = config.get(`${id}.statusBarLabel`)
+  const readTool = id => ({
+    enabled: read(`${id}.enabled`, isBoolean, true, { isSwitch: true }),
+    clickCommand: read(`${id}.clickCommand`, isString, defaultClickCommands[id]).trim(),
+    statusBarLayout: read(`${id}.statusBarLayout`, isOneOf('standard', 'compact'), 'standard'),
+    statusBarLabel: read(`${id}.statusBarLabel`, isOneOf('icon', 'text', 'iconAndText'), 'icon'),
+  })
 
-    return {
-      enabled: config.get(`${id}.enabled`, true),
-      clickCommand: String(config.get(`${id}.clickCommand`, '') ?? '').trim(),
-      statusBarLayout: config.get(`${id}.statusBarLayout`) === 'compact' ? 'compact' : 'standard',
-      statusBarLabel: label === 'text' || label === 'iconAndText' ? label : 'icon',
-    }
-  }
+  /** Each tool's settings, the optional Antigravity executable and terminal source, and the folder settings. */
+  const tools = { claude: readTool('claude'), codex: readTool('codex'), gemini: readTool('gemini') }
+  const cliPath = read('gemini.cliPath', isString, '').trim()
+  const statusLineDirectory = read('gemini.statusLineDirectory', isString, '').trim()
+  const claudeDirectory = read('claude.configDirectory', isString, '')
+  const codexDirectory = read('codex.homeDirectory', isString, '')
 
-  /** The Gemini item settings and the optional executable and terminal source. */
-  const gemini = readTool('gemini')
-  const cliPath = String(config.get('gemini.cliPath', '') ?? '').trim()
-  const statusLineDirectory = String(config.get('gemini.statusLineDirectory', '') ?? '').trim()
-
-  if (gemini.clickCommand === 'antigravity.panel.focus' && !vscode.extensions.getExtension('google.google-antigravity')) gemini.clickCommand = ''
+  if (tools.gemini.clickCommand === 'antigravity.panel.focus' && !vscode.extensions.getExtension('google.google-antigravity')) tools.gemini.clickCommand = ''
 
   return {
-    warningThreshold: config.get('warningThreshold', 25),
-    errorThreshold: config.get('errorThreshold', 10),
-    timeFormat: config.get('timeFormat') === '24h' ? '24h' : '12h',
-    showTimeUntilReset: config.get('showTimeUntilReset', true) === true,
-    contextIdleHours: Math.max(0, Number(config.get('contextIdleHours', 4)) || 0),
-    highlightWaitingChats: config.get('highlightWaitingChats', false) === true,
+    warningThreshold: read('warningThreshold', isNumber, 25),
+    errorThreshold: read('errorThreshold', isNumber, 10),
+    timeFormat: read('timeFormat', isOneOf('12h', '24h'), '12h'),
+    showTimeUntilReset: read('showTimeUntilReset', isBoolean, true),
+    contextIdleHours: Math.max(0, read('contextIdleHours', isNumber, 4)),
+    highlightWaitingChats: read('highlightWaitingChats', isBoolean, false),
     statusBarOrder: [...new Set([...listedItems, ...defaultStatusBarOrder])],
-    claudeProfile: resolveClaudeProfile(config.get('claude.configDirectory'), process.env.CLAUDE_CONFIG_DIR),
-    claudeUsageRefreshMinutes: Number(config.get('claude.usageRefreshMinutes', 15)) || 0,
-    codexDirectory: resolveFolder(config.get('codex.homeDirectory'), process.env.CODEX_HOME, '.codex'),
+    claudeProfile: resolveClaudeProfile(claudeDirectory, process.env.CLAUDE_CONFIG_DIR),
+    claudeUsageRefreshMinutes: readUsageRefreshMinutes(),
+    codexDirectory: resolveFolder(codexDirectory, process.env.CODEX_HOME, '.codex'),
     geminiCliPath: cliPath ? resolveFolder(cliPath, undefined, '') : null,
     geminiStatusLineDirectory: statusLineDirectory ? resolveFolder(statusLineDirectory, undefined, '') : null,
-    geminiAutoFetch: config.get('gemini.autoFetch', true),
-    tools: { claude: readTool('claude'), codex: readTool('codex'), gemini },
+    geminiAutoFetch: read('gemini.autoFetch', isBoolean, true, { isSwitch: true }),
+    tools,
+    invalidSettings,
   }
 }
 

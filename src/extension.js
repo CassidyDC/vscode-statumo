@@ -37,6 +37,131 @@ const pruneIntervalMs = 86_400_000
 const programFolderName = 'run'
 
 /**
+ * The factories `activate` sets up each provider's controllers with. Tests replace them.
+ */
+const controllerFactories = { createClaudeUsage, createCodexResets, createCodexWaiting, createGeminiUsage }
+
+/**
+ * A controller that failed to set up, kept for the diagnostics that report it.
+ * @typedef {object} SetupFailure
+ * @property {import('./usage/reasons.js').ReasonCode} reason - Why it failed: `unexpected`, since setup plans for no failure.
+ * @property {Date} attemptedAt - When the setup ran.
+ */
+
+/**
+ * Stand-ins for controllers that failed to set up, which report nothing and do nothing, so the other
+ * providers and every command still work.
+ */
+const inertControllers = {
+  claudeUsage: {
+    /**
+     * Give no reset summary.
+     * @returns {null} Nothing.
+     */
+    readResets: () => null,
+
+    /**
+     * Give no reset summary.
+     * @returns {null} Nothing.
+     */
+    summarizeResets: () => null,
+
+    /**
+     * Fetch nothing.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    fetchNow: async () => {},
+  },
+  codexResets: {
+    /**
+     * Give no live status.
+     * @returns {Promise<null>} Nothing.
+     */
+    latest: async () => null,
+
+    /**
+     * Read nothing.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    readIfOld: async () => {},
+
+    /**
+     * Fetch nothing.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    fetchNow: async () => {},
+
+    /**
+     * Use no reset.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    useReset: async () => {},
+
+    /**
+     * Do nothing.
+     * @returns {void}
+     */
+    dispose: () => {},
+  },
+  codexWaiting: {
+    /**
+     * Watch nothing.
+     * @returns {void}
+     */
+    setHome: () => {},
+
+    /**
+     * Give no wrapper status.
+     * @returns {null} Nothing.
+     */
+    latest: () => null,
+
+    /**
+     * Do nothing.
+     * @returns {void}
+     */
+    dispose: () => {},
+  },
+  geminiUsage: {
+    /**
+     * Watch nothing.
+     * @returns {void}
+     */
+    configure: () => {},
+
+    /**
+     * Give no Gemini usage.
+     * @returns {null} Nothing.
+     */
+    latest: () => null,
+
+    /**
+     * Read nothing.
+     * @returns {Promise<boolean>} False, since nothing was read.
+     */
+    reread: async () => false,
+
+    /**
+     * Fetch nothing.
+     * @returns {Promise<boolean>} False, since no quota was read.
+     */
+    fetchNow: async () => false,
+
+    /**
+     * Fetch nothing.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    refreshIfDue: async () => {},
+
+    /**
+     * Do nothing.
+     * @returns {void}
+     */
+    dispose: () => {},
+  },
+}
+
+/**
  * Activate the extension: create the items, then refresh them on a timer and on changes.
  * @param {vscode.ExtensionContext} context - The extension's context.
  * @returns {void}
@@ -47,8 +172,34 @@ function activate(context) {
   /** The Statumo output channel. */
   const log = vscode.window.createOutputChannel('Statumo', { log: true })
 
+  /**
+   * The controllers that failed to set up, by name, for the diagnostics to report.
+   * @type {Map<string, SetupFailure>}
+   */
+  const setupFailures = new Map()
+
+  /**
+   * Set up one controller, or log its failure, keep it as `unexpected`, and give a stand-in that
+   * reports nothing, so one that throws leaves the others and every command working.
+   * @template T
+   * @param {keyof typeof inertControllers} name - The controller's name.
+   * @param {string} label - What the controller does, as the log names it.
+   * @param {() => T} create - Sets it up.
+   * @returns {T} The controller, or its stand-in.
+   */
+  const setUp = (name, label, create) => {
+    try {
+      return create()
+    } catch (error) {
+      log.error(`Couldn't set up ${label}, so it reports nothing until Statumo restarts: ${error instanceof Error ? error.message : String(error)}`)
+      setupFailures.set(name, { reason: 'unexpected', attemptedAt: new Date() })
+
+      return inertControllers[name]
+    }
+  }
+
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
-  const codexResets = createCodexResets({
+  const codexResets = setUp('codexResets', 'the Codex live usage reader', () => controllerFactories.createCodexResets({
     readSettings,
     storageDirectory: context.globalStorageUri.fsPath,
 
@@ -71,10 +222,10 @@ function activate(context) {
      */
     onFetchingChange: fetching => items.get('codex').setRefreshing(fetching),
     log,
-  })
+  }))
 
   /** The fetcher that keeps Claude Code's usage cache current, which redraws the items after each fetch. */
-  const claudeUsage = createClaudeUsage({
+  const claudeUsage = setUp('claudeUsage', 'the Claude Code usage fetcher', () => controllerFactories.createClaudeUsage({
     /**
      * Redraw the items with the fresh usage.
      * @returns {void}
@@ -88,16 +239,16 @@ function activate(context) {
      */
     onFetchingChange: fetching => items.get('claude').setRefreshing(fetching),
     log,
-  })
+  }))
 
   /** The background reader for status files written by the optional Codex wrapper. */
-  const codexWaiting = createCodexWaiting({
+  const codexWaiting = setUp('codexWaiting', 'the Codex waiting status reader', () => controllerFactories.createCodexWaiting({
     /** Refresh the displayed chat when its live state changes. */
     onChange: () => void loop.refresh(),
-  })
+  }))
 
   /** Antigravity quota and terminal usage, read outside the common refresh loop. */
-  const geminiUsage = createGeminiUsage({
+  const geminiUsage = setUp('geminiUsage', 'the Gemini usage reader', () => controllerFactories.createGeminiUsage({
     /** Whether this VS Code window is focused. */
     isFocused: () => vscode.window.state.focused,
 
@@ -109,7 +260,7 @@ function activate(context) {
      * @param {boolean} fetching - Whether the quota command is running.
      */
     onFetchingChange: fetching => items.get('gemini').setRefreshing(fetching),
-  })
+  }))
 
   /** The tools. */
   const tools = createTools({
@@ -251,4 +402,4 @@ function deactivate() {
   return stopPrograms()
 }
 
-export { activate, deactivate }
+export { activate, controllerFactories, deactivate }

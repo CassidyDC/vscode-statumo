@@ -1,6 +1,6 @@
 /**
  * Settings tests.
- * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, and the Claude profile, with a fake VS Code API, and which settings Restricted Mode ignores.
+ * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, the Claude profile, and values of the wrong type, with a fake VS Code API, and which settings Restricted Mode ignores.
  */
 
 import assert from 'node:assert/strict'
@@ -22,6 +22,23 @@ const inheritedConfigDir = process.env.CLAUDE_CONFIG_DIR
  * @type {string}
  */
 const defaultClaudeFolder = path.join(os.homedir(), '.claude')
+
+/**
+ * The settings that switch something off, whose value of the wrong type counts as off.
+ * @type {readonly string[]}
+ */
+const switchSettings = ['statumo.claude.enabled', 'statumo.codex.enabled', 'statumo.gemini.enabled', 'statumo.gemini.autoFetch', 'statumo.claude.usageRefreshMinutes']
+
+/**
+ * Values of the wrong type for each type a setting can declare.
+ * @type {Record<string, unknown[]>}
+ */
+const wrongValues = {
+  array: ['claude', 5, true, null, {}],
+  boolean: ['false', 'true', 0, 1, null, [], {}],
+  number: ['ten', true, false, null, [], {}],
+  string: [5, true, false, null, [], {}],
+}
 
 beforeEach(() => reset())
 
@@ -157,4 +174,77 @@ test('restricts the click commands and the enabled settings in Restricted Mode, 
 
   assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => manifest.contributes.configuration.properties[key]))
   assert.equal(virtualWorkspaces, false)
+})
+
+test('reads a value of the wrong type as unset, or as off for a setting that switches something off, and lists it', () => {
+  /** The settings the manifest declares. */
+  const { properties } = manifest.contributes.configuration
+
+  for (const [key, property] of Object.entries(properties)) {
+    /** Whether the setting switches something off, and the value off is for its type. */
+    const isSwitch = switchSettings.includes(key)
+    const off = property.type === 'number' ? 0 : false
+
+    assert.ok(wrongValues[property.type], `${key} has a type the test covers`)
+
+    reset()
+    setConfiguration({ [key]: isSwitch ? off : property.default })
+
+    /** The settings with the default, or off, written out. */
+    const { invalidSettings: noneIgnored, ...expected } = readSettings()
+
+    assert.deepEqual(noneIgnored, [], key)
+
+    for (const value of wrongValues[property.type]) {
+      reset()
+      setConfiguration({ [key]: value })
+
+      /** The settings with the wrong value. */
+      const { invalidSettings, ...actual } = readSettings()
+
+      assert.deepEqual(actual, expected, `${key}: ${JSON.stringify(value)}`)
+      assert.deepEqual(invalidSettings, [{ key, isOff: isSwitch }], `${key}: ${JSON.stringify(value)}`)
+    }
+  }
+})
+
+test('reads text that reads as a number as the Claude fetch interval, and true as off', () => {
+  setConfiguration({ 'statumo.claude.usageRefreshMinutes': '15' })
+
+  assert.equal(readSettings().claudeUsageRefreshMinutes, 15)
+  assert.deepEqual(readSettings().invalidSettings, [])
+
+  setConfiguration({ 'statumo.claude.usageRefreshMinutes': ' 30 ' })
+
+  assert.equal(readSettings().claudeUsageRefreshMinutes, 30)
+
+  setConfiguration({ 'statumo.claude.usageRefreshMinutes': true })
+
+  assert.equal(readSettings().claudeUsageRefreshMinutes, 0)
+
+  setConfiguration({ 'statumo.claude.usageRefreshMinutes': '' })
+
+  assert.equal(readSettings().claudeUsageRefreshMinutes, 0)
+})
+
+test('lists a value that is not one of a setting\'s choices, and gives the default', () => {
+  setConfiguration({ 'statumo.timeFormat': '36h', 'statumo.codex.statusBarLabel': 'emoji' })
+
+  /** The settings read. */
+  const settings = readSettings()
+
+  assert.equal(settings.timeFormat, '12h')
+  assert.equal(settings.tools.codex.statusBarLabel, 'icon')
+  assert.deepEqual(settings.invalidSettings, [{ key: 'statumo.codex.statusBarLabel', isOff: false }, { key: 'statumo.timeFormat', isOff: false }])
+})
+
+test('never throws for a number in a folder setting', () => {
+  setConfiguration({ 'statumo.codex.homeDirectory': 5, 'statumo.claude.configDirectory': 7, 'statumo.gemini.cliPath': 9 })
+
+  /** The settings read. */
+  const settings = readSettings()
+
+  assert.equal(settings.codexDirectory, path.resolve(process.env.CODEX_HOME?.trim() || path.join(os.homedir(), '.codex')))
+  assert.equal(settings.geminiCliPath, null)
+  assert.equal(settings.invalidSettings.length, 3)
 })

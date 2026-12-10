@@ -8,6 +8,7 @@ import path from 'node:path'
 import * as vscode from 'vscode'
 import { readClaudeVersion, runClaudeJson } from '../providers/claude/cli.js'
 import { locateClaudeCli } from '../host/claude-cli.js'
+import { readSettings } from '../settings.js'
 import { findInstalledMod, findMarketplaceFolder, isClaudeTooOld, isMarketplaceStale, minimumClaudeVersion, modId, planModAction } from './plan.js'
 
 /**
@@ -185,7 +186,7 @@ async function applyModAction(context, state, log) {
 async function offerClaudeMod(context, log) {
   if (context.globalState.get(dontAskKey, false)) return
 
-  if (!vscode.workspace.getConfiguration('statumo').get('claude.enabled', true)) return
+  if (!readSettings().tools.claude.enabled) return
 
   if (Date.now() - context.globalState.get(offeredAtKey, 0) < offerIntervalMs) return
 

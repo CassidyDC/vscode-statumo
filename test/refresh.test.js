@@ -1,6 +1,6 @@
 /**
  * Refresh loop tests.
- * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, the timer keeps items current, and a read that rejects redraws the last usage against the current clock.
+ * @file Check that overlapping refreshes fold into one more pass that each call waits for, a disposed loop draws nothing, failures are logged once, the timer keeps items current, a read that rejects redraws the last usage against the current clock, and a failure to read the settings or to draw an item doesn't stop the loop.
  */
 
 import assert from 'node:assert/strict'
@@ -20,12 +20,15 @@ import { reset, setConfiguration, statusBarItems } from './support/fake-vscode.j
  * Build a loop over one fake tool whose reads wait until released.
  * @param {object} [options] - How the fake tool behaves.
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
- * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], warnings: string[] }} The loop, and records of what it did.
+ * @param {() => object} [options.readSettings] - Reads the settings, in place of settings with the tool turned on.
+ * @param {(usage: object | null) => void} [options.render] - Runs before each render is counted, and may throw.
+ * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], hides: number[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ read } = {}) {
+function fakeLoop({ read, readSettings: readFakeSettings, render } = {}) {
   /** How many reads and renders ran, and which warnings were logged. */
   const reads = [0]
   const renders = [0]
+  const hides = [0]
   const warnings = []
 
   /** The fake tool. */
@@ -47,18 +50,22 @@ function fakeLoop({ read } = {}) {
   /** The fake tool's item. */
   const item = {
     /**
-     * Count the render.
+     * Count the render, after the test's own render, which may throw.
+     * @param {object | null} usage - The usage drawn.
      * @returns {void}
      */
-    render: () => {
+    render: usage => {
+      render?.(usage)
       renders[0] += 1
     },
 
     /**
-     * Do nothing.
+     * Count the hide.
      * @returns {void}
      */
-    hide: () => {},
+    hide: () => {
+      hides[0] += 1
+    },
   }
 
   /** The loop under test. */
@@ -67,10 +74,10 @@ function fakeLoop({ read } = {}) {
     items: new Map([['claude', item]]),
 
     /**
-     * Read settings with the tool turned on.
+     * Read the test's settings, or settings with the tool turned on.
      * @returns {object} The settings.
      */
-    readSettings: () => ({ tools: { claude: { enabled: true, clickCommand: '' } } }),
+    readSettings: () => readFakeSettings?.() ?? { tools: { claude: { enabled: true, clickCommand: '' } } },
 
     /**
      * Read no workspace folders.
@@ -88,7 +95,7 @@ function fakeLoop({ read } = {}) {
       },
     },
   })
-  return { loop, reads, renders, warnings }
+  return { loop, reads, renders, hides, warnings }
 }
 
 test('folds refreshes asked for during a pass into one more pass', async () => {
@@ -226,6 +233,95 @@ test('logs a repeated read failure once', async () => {
   loop.dispose()
 
   assert.deepEqual(warnings, ["Couldn't read Claude Code usage: broken"])
+})
+
+test('skips a pass whose settings read throws, logs it once, and draws on the next pass', async () => {
+  /** How many settings reads should still throw. */
+  let failing = 2
+
+  /** A loop whose first two settings reads throw. */
+  const { loop, reads, renders, warnings } = fakeLoop({
+    /**
+     * Throw while failing, then read settings with the tool turned on.
+     * @returns {object} The settings.
+     */
+    readSettings: () => {
+      if (failing > 0) {
+        failing -= 1
+        throw new Error('bad settings')
+      }
+
+      return { tools: { claude: { enabled: true, clickCommand: '' } } }
+    },
+  })
+
+  await loop.refresh()
+  await loop.refresh()
+
+  assert.deepEqual([reads[0], renders[0]], [0, 0])
+
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual([reads[0], renders[0]], [1, 1])
+  assert.deepEqual(warnings, ['Couldn\'t read the settings or the workspace folders, so the items weren\'t refreshed: bad settings'])
+})
+
+test('logs each setting whose value was ignored once, and again once it is fixed and broken again', async () => {
+  /** The settings whose values the next read ignores. */
+  let invalidSettings = [{ key: 'statumo.codex.homeDirectory', isOff: false }, { key: 'statumo.claude.enabled', isOff: true }]
+
+  /** A loop whose settings list the ignored values. */
+  const { loop, warnings } = fakeLoop({
+    /**
+     * Read settings with the tool turned on and the ignored values listed.
+     * @returns {object} The settings.
+     */
+    readSettings: () => ({ tools: { claude: { enabled: true, clickCommand: '' } }, invalidSettings }),
+  })
+
+  await loop.refresh()
+  await loop.refresh()
+  invalidSettings = []
+  await loop.refresh()
+  invalidSettings = [{ key: 'statumo.codex.homeDirectory', isOff: false }]
+  await loop.refresh()
+  loop.dispose()
+
+  assert.deepEqual(warnings, [
+    'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
+    'Statumo can\'t use the value of statumo.claude.enabled, so it treats the setting as off.',
+    'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
+  ])
+})
+
+test('logs a render that throws as a drawing failure, once, hides the item, and keeps the read as successful', async () => {
+  /** Whether the next render throws. */
+  let isBroken = true
+
+  /** A loop whose renders throw until fixed. */
+  const { loop, renders, hides, warnings } = fakeLoop({
+    /**
+     * Throw while broken.
+     * @returns {void}
+     */
+    render: () => {
+      if (isBroken) throw new Error('bad drawing')
+    },
+  })
+
+  await loop.refresh()
+  await loop.refresh()
+
+  assert.deepEqual([renders[0], hides[0]], [0, 2])
+  assert.equal(loop.readFailure('claude'), null)
+
+  isBroken = false
+  await loop.refresh()
+  loop.dispose()
+
+  assert.equal(renders[0], 1)
+  assert.deepEqual(warnings, ['Couldn\'t draw Claude Code usage: bad drawing'])
 })
 
 test('rereads and redraws on the timer without a focus event', async t => {

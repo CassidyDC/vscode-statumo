@@ -1,7 +1,8 @@
 /**
  * Refresh loop.
  * @file Re-read every tool's usage and redraw its item on a timer and on demand, one pass at a time,
- * redrawing the last usage against the current clock when a read fails.
+ * redrawing the last usage against the current clock when a read fails, and keeping a failure to read
+ * the settings or to draw an item from stopping the loop.
  */
 
 import { keepUsage } from './usage/model.js'
@@ -36,18 +37,26 @@ const refreshIntervalMs = 3000
  * When a tool's read rejects, its last usage is redrawn with the current settings and clock, as long
  * as the workspace folders and the tool's profile are unchanged, with its limits marked as kept, so
  * waits, working chats, idle context, and limits past their reset expire as they would. Otherwise the
- * item is hidden. Each new failure message is logged once.
+ * item is hidden. A throw while drawing is logged as a drawing failure, apart from read failures, and
+ * hides the item. A pass that can't read the settings or the workspace folders is skipped, and the
+ * next pass tries again. Each new failure message, and each setting whose value was ignored, is
+ * logged once.
  * @param {object} options - What to refresh, and where its inputs come from.
  * @param {import('./providers/index.js').Tool[]} options.tools - The tools.
  * @param {Map<string, import('./view/status-item.js').StatusItem>} options.items - Each tool's item, by tool id.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
- * @param {{ warn: (message: string) => void }} options.log - Where read failures are logged.
+ * @param {{ warn: (message: string) => void }} options.log - Where failures and ignored settings are logged.
  * @returns {RefreshLoop} The loop.
  */
 function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
-  /** The last failure message of each tool, by tool id. */
+  /** The last read and drawing failure messages of each tool, by tool id. */
   const lastErrors = new Map()
+  const lastDrawErrors = new Map()
+
+  /** The settings whose ignored values were logged, and the last message of a pass that couldn't read its inputs. */
+  const loggedSettings = new Set()
+  let lastPassError = null
 
   /** Each tool's last usage, with the scope it was read for and when its read began, by tool id. */
   const kept = new Map()
@@ -63,6 +72,31 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
   let isDisposed = false
 
   /**
+   * Draw a tool's item, or hide it and log a new drawing failure message once when preparing the
+   * usage or drawing it throws.
+   * @param {import('./providers/index.js').Tool} tool - The tool.
+   * @param {import('./view/status-item.js').StatusItem} item - The tool's item.
+   * @param {() => import('./usage/model.js').ToolUsage | null} prepare - Gives the usage to draw.
+   * @param {import('./settings.js').Settings} settings - The current settings.
+   * @param {Date} now - The current time.
+   * @returns {void}
+   */
+  function draw(tool, item, prepare, settings, now) {
+    try {
+      item.render(prepare(), settings, now)
+      lastDrawErrors.delete(tool.id)
+    } catch (error) {
+      /** The failure's message. */
+      const message = error instanceof Error ? error.message : String(error)
+
+      if (lastDrawErrors.get(tool.id) !== message) log.warn(`Couldn't draw ${tool.name} usage: ${message}`)
+
+      lastDrawErrors.set(tool.id, message)
+      item.hide()
+    }
+  }
+
+  /**
    * Read one tool's usage and redraw its item, logging a new failure message once.
    * @param {import('./providers/index.js').Tool} tool - The tool.
    * @param {import('./settings.js').Settings} settings - The current settings.
@@ -72,30 +106,21 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
    * @returns {Promise<void>} Resolves once the item is redrawn or hidden, and the failure logged.
    */
   async function refreshTool(tool, settings, folders, now, full) {
-    /** The tool's item, and what its read depends on. */
+    /** The tool's item. */
     const item = items.get(tool.id)
-    const scope = tool.scope?.(settings, folders) ?? null
 
     if (!settings.tools[tool.id].enabled) {
       item.hide()
       return
     }
 
+    /** What the tool's read depends on, and its usage. */
+    let scope = null
+    let usage
+
     try {
-      /** The tool's usage. */
-      const usage = await tool.read(settings, folders, now, { full })
-
-      // A read that finishes after the loop was disposed draws nothing, since the item is gone.
-      if (isDisposed) return
-
-      // A read with nothing to show clears what was kept, so a later failure can't bring it back.
-      if (usage) kept.set(tool.id, { usage, scope, readAt: now })
-      else kept.delete(tool.id)
-
-      item.render(usage, settings, now)
-      lastErrors.delete(tool.id)
-      failures.delete(tool.id)
-      succeededAt.set(tool.id, now)
+      scope = tool.scope?.(settings, folders) ?? null
+      usage = await tool.read(settings, folders, now, { full })
     } catch (error) {
       /** The failure's message. */
       const message = error instanceof Error ? error.message : String(error)
@@ -116,12 +141,58 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
         return
       }
 
-      try {
-        item.render(keepUsage(tool.age ? tool.age(last.usage, now) : last.usage, last.readAt), settings, now)
-      } catch {
-        // A kept usage that can't be drawn hides the item, since the read's failure is already logged.
-        item.hide()
+      draw(tool, item, () => keepUsage(tool.age ? tool.age(last.usage, now) : last.usage, last.readAt), settings, now)
+
+      return
+    }
+
+    // A read that finishes after the loop was disposed draws nothing, since the item is gone.
+    if (isDisposed) return
+
+    // A read with nothing to show clears what was kept, so a later failure can't bring it back.
+    if (usage) kept.set(tool.id, { usage, scope, readAt: now })
+    else kept.delete(tool.id)
+
+    lastErrors.delete(tool.id)
+    failures.delete(tool.id)
+    succeededAt.set(tool.id, now)
+    draw(tool, item, () => usage, settings, now)
+  }
+
+  /**
+   * Read the settings and workspace folders a pass reads with, logging each newly ignored setting
+   * once, or log a new failure message once when either read throws.
+   * @returns {{ settings: import('./settings.js').Settings, folders: string[] } | null} What the pass reads with, or null to skip it.
+   */
+  function readPassInputs() {
+    try {
+      /** The settings and the workspace folders' paths. */
+      const settings = readSettings()
+      const folders = readFolders()
+
+      /** The settings whose values were ignored. */
+      const ignored = settings.invalidSettings ?? []
+
+      for (const { key, isOff } of ignored) {
+        if (!loggedSettings.has(key)) log.warn(`Statumo can't use the value of ${key}, so it ${isOff ? 'treats the setting as off' : 'uses the setting\'s default'}.`)
       }
+
+      // A setting fixed and later broken again is logged again.
+      loggedSettings.clear()
+
+      for (const { key } of ignored) loggedSettings.add(key)
+
+      lastPassError = null
+
+      return { settings, folders }
+    } catch (error) {
+      /** The failure's message. */
+      const message = error instanceof Error ? error.message : String(error)
+
+      if (lastPassError !== message) log.warn(`Couldn't read the settings or the workspace folders, so the items weren't refreshed: ${message}`)
+
+      lastPassError = message
+      return null
     }
   }
 
@@ -141,25 +212,26 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
       return running
     }
 
-    running = (async () => {
-      try {
-        do {
-          isRefreshQueued = false
+    /** The passes, which may finish without waiting when a pass can't read its settings. */
+    const passes = (async () => {
+      do {
+        isRefreshQueued = false
 
-          /** Whether this pass reads in full, and the settings, workspace folders, and time it reads with. */
-          const isFull = isFullQueued
-          const settings = readSettings()
-          const folders = readFolders()
-          const now = new Date()
+        /** Whether this pass reads in full, and the settings, workspace folders, and time it reads with. */
+        const isFull = isFullQueued
+        const inputs = readPassInputs()
+        const now = new Date()
 
-          isFullQueued = false
+        isFullQueued = false
 
-          await Promise.all(tools.map(tool => refreshTool(tool, settings, folders, now, isFull)))
-        } while (isRefreshQueued && !isDisposed)
-      } finally {
-        running = null
-      }
+        if (inputs) await Promise.all(tools.map(tool => refreshTool(tool, inputs.settings, inputs.folders, now, isFull)))
+      } while (isRefreshQueued && !isDisposed)
     })()
+
+    // Clear the running passes once they settle, after they're stored, even when they finish at once.
+    running = passes.finally(() => {
+      running = null
+    })
 
     return running
   }

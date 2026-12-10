@@ -1,6 +1,6 @@
 /**
  * Fake VS Code API.
- * @file Stand in for the `vscode` module in unit tests with only what Statumo's VS Code glue uses, recording each call and answering each dialog from a queue.
+ * @file Stand in for the `vscode` module in unit tests with only what Statumo's VS Code glue and `activate` use, recording each call, answering each dialog from a queue, and firing events on demand.
  */
 
 /**
@@ -32,6 +32,24 @@ const installedExtensions = new Map()
  * @type {object[]}
  */
 const statusBarItems = []
+
+/**
+ * Every output channel created, in order.
+ * @type {object[]}
+ */
+const outputChannels = []
+
+/**
+ * The registered commands' handlers, by command id.
+ * @type {Map<string, (...args: unknown[]) => unknown>}
+ */
+const registeredCommands = new Map()
+
+/**
+ * The listeners of each event, by the event's name, such as `workspace.onDidChangeConfiguration`.
+ * @type {Map<string, Set<(value: unknown) => unknown>>}
+ */
+const listeners = new Map()
 
 /**
  * The status bar item properties whose assignments a fake item logs.
@@ -98,7 +116,41 @@ function setExtension(id, extensionPath) {
 }
 
 /**
- * Clear every call, answer, setting, extension and item, and give the window focus again, between tests.
+ * Build an event that tests fire with `fire`, whose listeners each get a disposable that removes them.
+ * @param {string} name - The event's name, such as `workspace.onDidChangeConfiguration`.
+ * @returns {(listener: (value: unknown) => unknown) => { dispose: () => void }} The event.
+ */
+function fakeEvent(name) {
+  return listener => {
+    record(name, [listener])
+
+    if (!listeners.has(name)) listeners.set(name, new Set())
+
+    listeners.get(name).add(listener)
+
+    return {
+      /**
+       * Remove the listener.
+       * @returns {void}
+       */
+      dispose: () => listeners.get(name)?.delete(listener),
+    }
+  }
+}
+
+/**
+ * Fire an event, calling each of its listeners in turn.
+ * @param {string} name - The event's name, such as `window.onDidChangeWindowState`.
+ * @param {unknown} value - What the listeners get.
+ * @returns {void}
+ */
+function fire(name, value) {
+  for (const listener of [...(listeners.get(name) ?? [])]) listener(value)
+}
+
+/**
+ * Clear every call, answer, setting, extension, item, output channel, command, listener and
+ * workspace folder, and give the window focus again, between tests.
  * @returns {void}
  */
 function reset() {
@@ -107,6 +159,10 @@ function reset() {
   configuration.clear()
   installedExtensions.clear()
   statusBarItems.length = 0
+  outputChannels.length = 0
+  registeredCommands.clear()
+  listeners.clear()
+  workspace.workspaceFolders = undefined
   window.state.focused = true
 }
 
@@ -231,6 +287,47 @@ function createFakeStatusBarItem(args) {
 }
 
 /**
+ * Create a fake log output channel, which keeps each message with its level.
+ * @param {string} name - The channel's name.
+ * @returns {{ name: string, lines: Array<[string, string]>, trace: (message: string) => void, debug: (message: string) => void, info: (message: string) => void, warn: (message: string) => void, error: (message: string) => void, show: () => void, dispose: () => void }} The channel.
+ */
+function createFakeOutputChannel(name) {
+  /** The messages logged, each with its level. */
+  const lines = []
+
+  /**
+   * Build a function that logs at one level.
+   * @param {string} level - The level.
+   * @returns {(message: string) => void} The function.
+   */
+  const at = level => message => {
+    lines.push([level, message])
+  }
+
+  return {
+    name,
+    lines,
+    trace: at('trace'),
+    debug: at('debug'),
+    info: at('info'),
+    warn: at('warn'),
+    error: at('error'),
+
+    /**
+     * Record that the channel was shown.
+     * @returns {void}
+     */
+    show: () => record('outputChannel.show', [name]),
+
+    /**
+     * Record that the channel was removed.
+     * @returns {void}
+     */
+    dispose: () => record('outputChannel.dispose', [name]),
+  }
+}
+
+/**
  * The fake `vscode.window`.
  */
 const window = {
@@ -252,6 +349,26 @@ const window = {
 
     return item
   },
+
+  /**
+   * Create a fake log output channel.
+   * @param {string} name - The channel's name.
+   * @param {object} [options] - Whether it's a log channel.
+   * @returns {object} The channel.
+   */
+  createOutputChannel: (name, options) => {
+    record('createOutputChannel', [name, options])
+
+    /** The channel. */
+    const channel = createFakeOutputChannel(name)
+
+    outputChannels.push(channel)
+
+    return channel
+  },
+
+  /** Listen for a change of the window's focus, which tests fire as `window.onDidChangeWindowState`. */
+  onDidChangeWindowState: fakeEvent('window.onDidChangeWindowState'),
 
   /**
    * Show a warning, answering with the next queued answer.
@@ -321,6 +438,64 @@ const workspace = {
      */
     get: (key, defaultValue) => (configuration.has(`${section}.${key}`) ? configuration.get(`${section}.${key}`) : defaultValue),
   }),
+
+  /**
+   * The workspace folders, which tests set, or undefined when no folder is open.
+   * @type {Array<{ uri: { fsPath: string } }> | undefined}
+   */
+  workspaceFolders: undefined,
+
+  /** Listen for a settings change, which tests fire as `workspace.onDidChangeConfiguration`. */
+  onDidChangeConfiguration: fakeEvent('workspace.onDidChangeConfiguration'),
+
+  /** Listen for a change of the workspace folders, which tests fire as `workspace.onDidChangeWorkspaceFolders`. */
+  onDidChangeWorkspaceFolders: fakeEvent('workspace.onDidChangeWorkspaceFolders'),
+}
+
+/**
+ * The fake `vscode.commands`.
+ */
+const commands = {
+  /**
+   * Register a command's handler.
+   * @param {string} id - The command's id.
+   * @param {(...args: unknown[]) => unknown} handler - What it runs.
+   * @returns {{ dispose: () => void }} Removes the command.
+   */
+  registerCommand: (id, handler) => {
+    record('registerCommand', [id])
+    registeredCommands.set(id, handler)
+
+    return {
+      /**
+       * Remove the command.
+       * @returns {void}
+       */
+      dispose: () => registeredCommands.delete(id),
+    }
+  },
+
+  /**
+   * Run a registered command, or record a call to one Statumo doesn't register, such as VS Code's own.
+   * @param {string} id - The command's id.
+   * @param {...unknown} args - Its arguments.
+   * @returns {Promise<unknown>} What the handler returns, or undefined for a command that isn't registered.
+   */
+  executeCommand: async (id, ...args) => {
+    record('executeCommand', [id, ...args])
+    return registeredCommands.get(id)?.(...args)
+  },
+}
+
+/**
+ * The fake `vscode.env`.
+ */
+const env = {
+  /** The app's name. */
+  appName: 'Visual Studio Code',
+
+  /** The machine's identifier. */
+  machineId: 'test-machine',
 }
 
 /**
@@ -337,16 +512,19 @@ const extensions = {
 
 /**
  * Create a fake extension context, whose global state is kept in a map tests can read.
- * @param {object} [options] - The context's folder.
+ * @param {object} [options] - The context's folders.
  * @param {string} [options.extensionPath] - The extension's folder.
- * @returns {{ extensionPath: string | undefined, extensionMode: number, subscriptions: unknown[], globalState: { values: Map<string, unknown>, get: (key: string, defaultValue?: unknown) => unknown, update: (key: string, value: unknown) => Promise<void> } }} The context.
+ * @param {string} [options.globalStoragePath] - The extension's global storage folder.
+ * @returns {{ extensionPath: string | undefined, extension: { id: string, extensionPath: string | undefined }, globalStorageUri: { fsPath: string } | undefined, extensionMode: number, subscriptions: Array<{ dispose: () => unknown }>, globalState: { values: Map<string, unknown>, get: (key: string, defaultValue?: unknown) => unknown, update: (key: string, value: unknown) => Promise<void> } }} The context.
  */
-function fakeContext({ extensionPath } = {}) {
+function fakeContext({ extensionPath, globalStoragePath } = {}) {
   /** The stored values. */
   const values = new Map()
 
   return {
     extensionPath,
+    extension: { id: 'jacobcassidy.statumo', extensionPath },
+    globalStorageUri: globalStoragePath ? { fsPath: globalStoragePath } : undefined,
     extensionMode: ExtensionMode.Test,
     subscriptions: [],
     globalState: {
@@ -374,4 +552,4 @@ function fakeContext({ extensionPath } = {}) {
   }
 }
 
-export { ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, answerWith, calls, callsTo, extensions, fakeContext, reset, setConfiguration, setExtension, statusBarItems, window, workspace }
+export { ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, answerWith, calls, callsTo, commands, env, extensions, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, window, workspace }
