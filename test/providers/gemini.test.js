@@ -11,11 +11,15 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createGeminiUsage } from '../../src/host/gemini-usage.js'
+import { setProgramFolder } from '../../src/programs.js'
 import { createTools } from '../../src/providers/index.js'
+import { fetchGeminiLimits } from '../../src/providers/gemini/cli.js'
 import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../../src/providers/gemini/index.js'
 import { readUsageResult } from '../../src/providers/gemini/readings.js'
 import { readSnapshots, writeReading } from '../../src/providers/gemini/snapshots.js'
+import { shownLimit } from '../../src/usage/levels.js'
 import { buildItemView } from '../../src/view/item-view.js'
+import { readFakeLog, writeFakeAgy, writeFakeAnswers } from '../support/fake-programs.js'
 
 /** The time used by snapshots and quota resets. */
 const now = new Date('2026-12-06T08:00:00Z')
@@ -214,12 +218,12 @@ test('a delayed quota command cannot populate a reconfigured or disabled Gemini 
   assert.equal(usage.latest(firstSettings, [], now), null)
 
   usage.configure(secondSettings)
-  pending.resolve({ fiveHour: null, sevenDay: { percentUsed: 50, resetsAt: null } })
+  pending.resolve({ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 50, resetsAt: null } } })
 
-  assert.equal(await fetching, false)
+  assert.equal(await fetching, null)
   assert.equal(usage.latest(secondSettings, [], now), null)
   usage.dispose()
-  assert.equal(await usage.fetchNow(), false)
+  assert.equal(await usage.fetchNow(), null)
 })
 
 test('shows the status-line helper’s plan beside quota from agy usage', async () => {
@@ -248,7 +252,7 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
     },
 
     /** Report a weekly quota with a quarter used. */
-    fetch: async () => ({ fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } }),
+    fetch: async () => ({ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }),
     planDirectory: '/helper/readings',
   })
 
@@ -256,7 +260,7 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
   const settings = { tools: { gemini: { enabled: true } }, geminiCliPath: null, geminiStatusLineDirectory: null }
 
   usage.configure(settings)
-  assert.equal(await usage.fetchNow(), true)
+  assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
 
   /** The reading and the hover it draws. */
   const reading = usage.latest(settings, [], now)
@@ -266,4 +270,187 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
   assert.equal(reading.plan, 'Antigravity Starter Quota')
   assert.match(buildItemView(tool, reading, viewSettings, now).tooltip, /Plan.*Antigravity Starter Quota/su)
   usage.dispose()
+})
+
+/**
+ * Settings that read quota from `agy usage` with a given program, and don't fetch on their own.
+ * @param {string} cli - The `agy` program.
+ * @returns {object} The settings.
+ */
+function cliSettings(cli) {
+  return { tools: { gemini: { enabled: true } }, geminiCliPath: cli, geminiStatusLineDirectory: null, geminiAutoFetch: false }
+}
+
+/**
+ * Create a Gemini controller that never fetches on its own and reads no helper's plan.
+ * @param {string} base - A temporary folder, where the helper's empty folder goes.
+ * @param {object} [options] - What it uses.
+ * @param {(cli: string | null, signal: AbortSignal) => Promise<import('../../src/providers/gemini/cli.js').GeminiFetch>} [options.fetch] - Runs the quota command.
+ * @returns {ReturnType<typeof createGeminiUsage>} The controller.
+ */
+function quietGeminiUsage(base, { fetch } = {}) {
+  return createGeminiUsage({
+    /** Keep polling inactive so the test controls each read. */
+    isFocused: () => false,
+
+    /** The test observes readings directly. */
+    onChange: () => {},
+
+    /** The test does not open a hover. */
+    onFetchingChange: () => {},
+    ...fetch && { fetch },
+    read: readSnapshots,
+    planDirectory: path.join(base, 'no-helper'),
+  })
+}
+
+test('keeps the agy usage quota with its read time through a run that hangs or fails, and empties windows that expire meanwhile', { skip: process.platform === 'win32' }, async t => {
+  /** A temporary folder for the fake `agy`, its answers and log, and the folder programs run in. */
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-agy-'))
+
+  setProgramFolder(path.join(base, 'run'))
+  t.after(async () => {
+    setProgramFolder(null)
+    await fs.rm(base, { recursive: true, force: true })
+  })
+
+  /** When the weekly window resets, three hours from now, and the answers the fake gives in turn. */
+  const resetsAt = new Date(Date.now() + 3 * 3_600_000)
+
+  /**
+   * An `agy usage` answer with a 5-hour window that has no reset time and a weekly one that resets at `resetsAt`.
+   * @param {number} remaining - The fraction left in each window.
+   * @returns {object} The answer.
+   */
+  const quotaAnswer = remaining => ({
+    status: 'SUCCESS',
+    command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-5h', remaining_fraction: remaining }, { id: 'gemini-weekly', remaining_fraction: remaining, reset_time: resetsAt.toISOString() }] }] } },
+  })
+
+  /** The answers the fake gives in turn: a quota, a hang, an error status, an error exit, output that isn't JSON, and a new quota. */
+  const answersPath = await writeFakeAnswers(path.join(base, 'answers.json'), [
+    { stdout: quotaAnswer(0.75) },
+    { hangs: true },
+    { stdout: { status: 'ERROR', command: { name: 'usage' } } },
+    { stderr: 'Error: an error answer, such as a signed-out account may give', exitCode: 1 },
+    { stdout: 'not JSON' },
+    { stdout: quotaAnswer(0.5) },
+  ])
+
+  /** The fake's log, and the fake. */
+  const logPath = path.join(base, 'agy.jsonl')
+  const agy = await writeFakeAgy(path.join(base, 'agy'), { logPath, answersPath })
+
+  /** The controller, with the real quota command and a short deadline. */
+  const usage = quietGeminiUsage(base, {
+    /**
+     * Run the real quota command with a short deadline.
+     * @param {string | null} cli - The `agy` program.
+     * @param {AbortSignal} signal - Cancels the run.
+     * @returns {Promise<import('../../src/providers/gemini/cli.js').GeminiFetch>} How it ended.
+     */
+    fetch: (cli, signal) => fetchGeminiLimits(cli, signal, { timeoutMs: 3000 }),
+  })
+
+  /** Its settings. */
+  const settings = cliSettings(agy)
+
+  usage.configure(settings)
+  t.after(() => usage.dispose())
+
+  assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
+
+  /** The first reading, and when it was read. */
+  const fresh = usage.latest(settings, [], new Date())
+  const readAt = fresh.limitsUpdatedAt
+
+  assert.equal(fresh.limits.sevenDay.percentUsed, 25)
+  assert.equal(fresh.limits.sevenDay.isKept, undefined)
+
+  for (const run of ['a run that hangs', 'an error status', 'an error exit', 'output that isn’t JSON']) {
+    assert.deepEqual(await usage.fetchNow(), { outcome: 'failed', hasQuota: true }, run)
+
+    /** The quota kept after the failed run. */
+    const kept = usage.latest(settings, [], new Date())
+
+    assert.equal(kept.limits.sevenDay.percentUsed, 25, run)
+    assert.equal(kept.limits.sevenDay.isKept, true, run)
+    assert.deepEqual(kept.limits.sevenDay.observedAt, readAt, run)
+    assert.deepEqual(kept.limitsUpdatedAt, readAt, run)
+  }
+
+  /** Six hours on: past the weekly reset, and past a 5-hour window's length since the reading. */
+  const later = new Date(readAt.getTime() + 6 * 3_600_000)
+  const expired = usage.latest(settings, [], later)
+
+  assert.equal(expired.limits.sevenDay, null)
+  assert.equal(shownLimit(expired.limits.fiveHour, 'fiveHour', later), null)
+  assert.ok(shownLimit(geminiUsage({ limits: { fiveHour: { percentUsed: 25, resetsAt: null } }, limitsUpdatedAt: readAt.getTime() }, later).limits.fiveHour, 'fiveHour', later))
+
+  assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
+
+  /** The reading after the command recovered. */
+  const recovered = usage.latest(settings, [], new Date())
+
+  assert.equal(recovered.limits.sevenDay.percentUsed, 50)
+  assert.equal(recovered.limits.sevenDay.isKept, undefined)
+  assert.equal((await readFakeLog(logPath)).length, 6)
+})
+
+test('clears the agy usage quota when the answer says the account is signed out', async t => {
+  /** The outcomes the stub gives in turn. */
+  const outcomes = [{ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }, { outcome: 'signedOut' }]
+
+  /** The controller, with the stub. */
+  const usage = quietGeminiUsage(os.tmpdir(), {
+    /**
+     * Give the next outcome.
+     * @returns {Promise<object>} The outcome.
+     */
+    fetch: async () => outcomes.shift(),
+  })
+
+  /** Its settings. */
+  const settings = cliSettings('/stub/agy')
+
+  usage.configure(settings)
+  t.after(() => usage.dispose())
+
+  assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
+  assert.deepEqual(await usage.fetchNow(), { outcome: 'signedOut', hasQuota: false })
+  assert.equal(usage.latest(settings, [], new Date()), null)
+})
+
+test('keeps the terminal feed’s snapshots when its folder can’t be read, and clears them when it’s removed', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {
+  /** An isolated snapshot folder. */
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-feed-'))
+  const directory = path.join(base, 'snapshots')
+
+  t.after(async () => {
+    await fs.chmod(directory, 0o700).catch(() => {})
+    await fs.rm(base, { recursive: true, force: true })
+  })
+
+  await writeReading(directory, statusPayload(first), Date.now() - 1000)
+
+  /** The controller reading the folder, and its settings. */
+  const usage = quietGeminiUsage(base)
+  const settings = { tools: { gemini: { enabled: true } }, geminiCliPath: null, geminiStatusLineDirectory: directory, geminiAutoFetch: false }
+
+  usage.configure(settings)
+  t.after(() => usage.dispose())
+
+  assert.deepEqual(await usage.reread(), { outcome: 'answered', hasQuota: true })
+  assert.equal(usage.latest(settings, [first], new Date()).session.title, 'Fixture chat')
+
+  await fs.chmod(directory, 0o000)
+
+  assert.deepEqual(await usage.reread(), { outcome: 'failed', hasQuota: true })
+  assert.equal(usage.latest(settings, [first], new Date()).session.title, 'Fixture chat')
+
+  await fs.chmod(directory, 0o700)
+  await fs.rm(directory, { recursive: true })
+
+  assert.deepEqual(await usage.reread(), { outcome: 'answered', hasQuota: false })
+  assert.equal(usage.latest(settings, [first], new Date()), null)
 })

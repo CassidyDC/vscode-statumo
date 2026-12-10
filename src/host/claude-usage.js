@@ -12,11 +12,16 @@ import { readSettings } from '../settings.js'
 import { locateClaudeCli } from './claude-cli.js'
 
 /**
- * The latest reset read, kept for the account and config file it was made for.
+ * The latest reset read, kept for the account and config file it was made for. A read that answers,
+ * or says the account is signed out, replaces the grants. One that fails, or is skipped for an
+ * expired token, keeps the grants last read for the same account and config file, with their read time.
  * @typedef {object} ResetInventory
  * @property {import('../providers/claude/resets.js').ClaudeResetGrant[] | null} grants - The grants, or null when the account's inventory was unavailable.
  * @property {string} configFile - The config file of the profile the read was made for.
  * @property {string} accountUuid - The account the read was made for.
+ * @property {Date | null} [readAt] - When the grants were read.
+ * @property {boolean} [isKept] - Whether the grants were kept after a later read failed or was skipped.
+ * @property {import('../usage/reasons.js').ReasonCode | null} [failure] - Why the last read failed, or null when it didn't.
  */
 
 /**
@@ -26,9 +31,11 @@ import { locateClaudeCli } from './claude-cli.js'
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when the Claude usage fetch starts or finishes.
  * @param {{ warn: (message: string) => void }} options.log - Where failures are logged.
  * @param {ResetInventory | null} [options.resetInventory] - The reset read to start with, which tests use to seed the grants.
+ * @param {typeof globalThis.fetch} [options.fetch] - Makes the reset request, which tests replace.
+ * @param {import('../providers/claude/resets.js').KeychainOptions} [options.keychain] - Where the Keychain is read, which tests replace.
  * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), summarizeResets: (owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader, the summary of the kept grants, and the fetch command.
  */
-function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null }) {
+function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null, fetch, keychain }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
 
@@ -46,7 +53,36 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
     /** Whether the last reset read belongs to this account and config file. */
     const isOwner = Boolean(accountUuid) && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
 
-    return isOwner && resetInventory.grants ? summarizeResetGrants(resetInventory.grants, now) : null
+    if (!isOwner || !resetInventory.grants) return null
+
+    /** The active grants' count and next expiry. */
+    const summary = summarizeResetGrants(resetInventory.grants, now)
+
+    return resetInventory.isKept ? { ...summary, isKept: true, observedAt: resetInventory.readAt ?? null } : summary
+  }
+
+  /**
+   * Work out what to store after a reset read for an account and config file. Whatever the outcome,
+   * the read is recorded, so the account's first reset read isn't due again at every interval.
+   * @param {import('../providers/claude/resets.js').ResetFetch} result - How the read ended.
+   * @param {{ accountUuid: string, configFile: string }} owner - The account and config file it was made for.
+   * @returns {ResetInventory} What to store.
+   */
+  function nextInventory(result, owner) {
+    if (result.outcome === 'answered' || result.outcome === 'signedOut') {
+      return { ...owner, grants: result.grants ?? null, readAt: new Date(), isKept: false, failure: null }
+    }
+
+    /** The grants last read for the same account and config file. */
+    const previous = resetInventory?.accountUuid === owner.accountUuid && resetInventory.configFile === owner.configFile ? resetInventory : null
+
+    return {
+      ...owner,
+      grants: previous?.grants ?? null,
+      readAt: previous?.readAt ?? null,
+      isKept: Boolean(previous?.grants),
+      failure: result.outcome === 'failed' ? result.reason ?? null : previous?.failure ?? null,
+    }
   }
 
   /** The fetcher, which runs one fetch at a time. */
@@ -69,12 +105,12 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
       /** The account that Claude Code just fetched usage for. */
       const account = await readAccount(configDirectory, usesConfigDirVariable)
 
-      /** The grants for this subscription, and the identity after the request. */
-      const grants = account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located) : null
+      /** How the reset read for this subscription ended, and the identity after the request. */
+      const result = account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain }) : null
       const current = await readAccount(configDirectory, usesConfigDirVariable)
 
-      resetInventory = account.accountUuid && account.accountUuid === current.accountUuid && current.access === 'subscription'
-        ? { grants, configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid }
+      resetInventory = result && account.accountUuid === current.accountUuid && current.access === 'subscription'
+        ? nextInventory(result, { configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid })
         : null
     },
     onFetched: onChange,

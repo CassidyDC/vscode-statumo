@@ -93,18 +93,63 @@ const geminiUsageAnswer = {
 }
 
 /**
- * Write a minimal fake Antigravity CLI that logs each run and answers every command with the same JSON.
+ * One answer a fake program gives a run: what it prints and how it exits, or that it never answers.
+ * @typedef {object} FakeAnswer
+ * @property {unknown} [stdout] - What it prints: text as it is, and anything else as JSON.
+ * @property {string} [stderr] - What it prints as errors.
+ * @property {number} [exitCode] - The code it exits with, by default 0.
+ * @property {boolean} [hangs] - Whether it prints nothing and runs until it's stopped.
+ */
+
+/**
+ * The code a fake program runs to take its next answer from a file of answers, a JSON list. Each run
+ * starts a new process, so each takes the first answer and writes the rest back, and the last answer
+ * stays for every later run.
+ * @param {string} answersPath - The file of answers.
+ * @returns {string} Code that defines `takeAnswer()`, which returns the run's answer.
+ */
+function takeAnswerCode(answersPath) {
+  return `function takeAnswer() {
+  const answers = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(answersPath)}, 'utf8'))
+  if (answers.length > 1) require('node:fs').writeFileSync(${JSON.stringify(answersPath)}, JSON.stringify(answers.slice(1)))
+  return answers[0]
+}`
+}
+
+/**
+ * Write the answers a fake program gives its runs in turn.
+ * @param {string} answersPath - The file of answers.
+ * @param {FakeAnswer[]} answers - The answers, in order. The last one stays for every later run.
+ * @returns {Promise<string>} The file's path.
+ */
+async function writeFakeAnswers(answersPath, answers) {
+  await fs.writeFile(answersPath, JSON.stringify(answers))
+
+  return answersPath
+}
+
+/**
+ * Write a fake Antigravity CLI that logs each run and answers it: with the same JSON every time, or
+ * with the next answer from a file of answers, so one test can have it answer, hang, fail and recover.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - What the program logs and answers.
  * @param {string} options.logPath - The file the program logs its arguments and working folder to.
  * @param {object} [options.answer] - What it prints, by default a successful `agy usage` answer.
+ * @param {string} [options.answersPath] - A file of answers, written with `writeFakeAnswers`, that each run takes the next one from instead.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeAgy(filePath, { logPath, answer = geminiUsageAnswer }) {
+async function writeFakeAgy(filePath, { logPath, answer = geminiUsageAnswer, answersPath }) {
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
+${answersPath ? takeAnswerCode(answersPath) : ''}
+const answer = ${answersPath ? 'takeAnswer()' : JSON.stringify({ stdout: answer })}
 fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
-console.log(${JSON.stringify(JSON.stringify(answer))})
+if (answer.hangs) setInterval(() => {}, 60_000)
+else {
+  if (answer.stdout !== undefined) console.log(typeof answer.stdout === 'string' ? answer.stdout : JSON.stringify(answer.stdout))
+  if (answer.stderr !== undefined) console.error(answer.stderr)
+  process.exitCode = answer.exitCode ?? 0
+}
 `)
 
   await fs.chmod(filePath, 0o755)
@@ -114,23 +159,29 @@ console.log(${JSON.stringify(JSON.stringify(answer))})
 
 /**
  * Write a fake macOS `security` program that logs each run and prints the password it's given, or
- * exits with 44, as `security` does for an item it can't find.
+ * exits with 44, as `security` does for an item it can't find. It can also exit with another code, as
+ * for a read that's denied, or hang until it's stopped.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - What the program logs and prints.
  * @param {string} options.logPath - The file the program logs its arguments and working folder to.
  * @param {string | null} [options.password] - What `find-generic-password -w` prints, or null for no item.
+ * @param {number} [options.exitCode] - A code to exit with instead, printing nothing, such as 51 for a read that's denied.
+ * @param {boolean} [options.hangs] - Whether it prints nothing and runs until it's stopped.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeSecurity(filePath, { logPath, password = null }) {
+async function writeFakeSecurity(filePath, { logPath, password = null, exitCode, hangs = false }) {
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
 fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
 const password = ${JSON.stringify(password)}
-if (password === null) {
+if (${JSON.stringify(hangs)}) setInterval(() => {}, 60_000)
+else if (${JSON.stringify(exitCode ?? null)} !== null) {
+  console.error('security: SecKeychainSearchCopyNext: The user name or passphrase you entered is not correct.')
+  process.exit(${JSON.stringify(exitCode ?? null)})
+} else if (password === null) {
   console.error('security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.')
   process.exit(44)
-}
-console.log(password)
+} else console.log(password)
 `)
 
   await fs.chmod(filePath, 0o755)
@@ -222,4 +273,4 @@ async function readFakeLog(logPath) {
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }
+export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, takeAnswerCode, writeFakeAgy, writeFakeAnswers, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }

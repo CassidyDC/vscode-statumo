@@ -201,32 +201,35 @@ function validateSnapshot(data, now) {
 }
 
 /**
- * Read the available snapshots from the configured profile.
+ * Read the available snapshots from the configured profile. A folder that's missing, or isn't private
+ * to the user, has no snapshots. A folder that can't be read throws, so its last snapshots can be kept.
  * @param {string} directory - The selected snapshot directory.
  * @param {Date} now - The current time.
  * @returns {Promise<object[]>} The usable readings.
+ * @throws {Error} When the folder is there but can't be checked or listed.
  */
 async function readSnapshots(directory, now) {
   try {
     if (!await isPrivateDirectory(directory)) return []
-
-    /** Snapshot files reported by the directory itself. */
-    const files = await fs.readdir(directory, { withFileTypes: true })
-    const readings = []
-
-    for (const file of files) {
-      if (!file.isFile() || !file.name.endsWith('.json') || !fingerprintPattern.test(file.name.slice(0, -5))) continue
-
-      /** The normalized snapshot, if available. */
-      const reading = validateSnapshot(await readSnapshot(path.join(directory, file.name)), now.getTime())
-
-      if (reading) readings.push(reading)
-    }
-
-    return readings
-  } catch {
-    return []
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return []
+    throw error
   }
+
+  /** Snapshot files reported by the directory itself. */
+  const files = await fs.readdir(directory, { withFileTypes: true })
+  const readings = []
+
+  for (const file of files) {
+    if (!file.isFile() || !file.name.endsWith('.json') || !fingerprintPattern.test(file.name.slice(0, -5))) continue
+
+    /** The normalized snapshot, if available. */
+    const reading = validateSnapshot(await readSnapshot(path.join(directory, file.name)), now.getTime())
+
+    if (reading) readings.push(reading)
+  }
+
+  return readings
 }
 
 export { readSnapshots, snapshotFolder, writeReading }

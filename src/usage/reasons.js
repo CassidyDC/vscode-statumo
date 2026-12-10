@@ -25,6 +25,36 @@
 const reasonCodes = Object.freeze(['timeout', 'notFound', 'unreachable', 'refused', 'invalidResponse', 'unreadable', 'unsupportedVersion', 'newerFormat', 'olderFormat', 'unexpected'])
 
 /**
+ * How a fetch of a provider's reading ended, with no raw output or error text:
+ * - `answered`: the provider answered, with a reading or with none when the account reports nothing;
+ * - `signedOut`: the answer says this account can't be read, so what's stored is cleared;
+ * - `failed`: anything else, with its reason code, so what's stored is kept;
+ * - `skipped`: nothing was sent, as for a token that Claude Code renews the next time it runs, so
+ *   what's stored is kept and no failure is recorded.
+ * @typedef {'answered' | 'signedOut' | 'failed' | 'skipped'} FetchOutcome
+ */
+
+/**
+ * The reason code for each way a program run fails.
+ * @type {Readonly<Record<string, ReasonCode>>}
+ */
+const programReasons = Object.freeze({ notFound: 'notFound', timeout: 'timeout', aborted: 'timeout', outputLimit: 'invalidResponse', exited: 'refused' })
+
+/**
+ * The reason code for a program run that failed, by which way it failed: a program that couldn't be
+ * started is `notFound`, one stopped at its deadline or canceled is `timeout`, one that printed more
+ * than its limit is `invalidResponse`, and one that exited with an error is `refused`.
+ * @param {unknown} error - What the run threw, a `ProgramError` from the launcher.
+ * @returns {ReasonCode} The reason code, or `unexpected` for an error the launcher didn't throw.
+ */
+function programReason(error) {
+  /** Which way the run failed, when the launcher says. */
+  const kind = error instanceof Error && 'kind' in error ? error.kind : null
+
+  return typeof kind === 'string' && Object.hasOwn(programReasons, kind) ? programReasons[kind] : 'unexpected'
+}
+
+/**
  * Judge a record a reader looks for by the changed-shapes rule. A record that's absent, null, or
  * empty is an empty reading, since some accounts report nothing. A record that's there but holds
  * none of the keys the reader knows has likely changed shape, as when a provider renames a field, so
@@ -40,4 +70,4 @@ function recordShape(record, knownKeys) {
   return !Array.isArray(record) && knownKeys.some(key => Object.hasOwn(record, key)) ? 'known' : 'changed'
 }
 
-export { reasonCodes, recordShape }
+export { programReason, reasonCodes, recordShape }

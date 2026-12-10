@@ -5,7 +5,7 @@
 
 import { isInWorkspace } from '../../files/paths.js'
 import { isLimitStale } from '../../usage/levels.js'
-import { dateOrNull, emptyLimits, hasLimits } from '../../usage/model.js'
+import { dateOrNull, emptyLimits, hasLimits, keepLimit } from '../../usage/model.js'
 import { boundedNumber } from './readings.js'
 
 /**
@@ -27,20 +27,24 @@ function readLimit(reading) {
  * @param {import('../../usage/model.js').SessionReading | null} [reading.session] - The selected conversation.
  * @param {object | null} [reading.limits] - The Antigravity quota windows.
  * @param {number | null} [reading.limitsUpdatedAt] - When the limits were observed.
+ * @param {boolean} [reading.isKept] - Whether the limits were kept after a fetch failed, so a window with no reset time runs out one window length after it was observed.
  * @param {string | null} [reading.plan] - The plan if supplied by the source.
  * @param {Date} now - The current time.
  * @returns {import('../../usage/model.js').ToolUsage | null} The usable parts of this reading.
  */
-function geminiUsage({ session = null, limits: rawLimits, limitsUpdatedAt, plan = null }, now) {
+function geminiUsage({ session = null, limits: rawLimits, limitsUpdatedAt, isKept = false, plan = null }, now) {
+  /** When the limits were observed, marked on kept limits. */
+  const observedAt = dateOrNull(limitsUpdatedAt)
+
   /** Gemini's ordinary quota windows. */
-  const fiveHour = readLimit(rawLimits?.fiveHour)
-  const sevenDay = readLimit(rawLimits?.sevenDay)
+  const fiveHour = isKept ? keepLimit(readLimit(rawLimits?.fiveHour), observedAt) : readLimit(rawLimits?.fiveHour)
+  const sevenDay = isKept ? keepLimit(readLimit(rawLimits?.sevenDay), observedAt) : readLimit(rawLimits?.sevenDay)
 
   if (!session && !fiveHour && !sevenDay) return null
 
   /** Expired windows remain visible as empty rings until Antigravity confirms a new reading. */
   const limits = { ...emptyLimits(), fiveHour: isLimitStale(fiveHour, now) ? null : fiveHour, sevenDay: isLimitStale(sevenDay, now) ? null : sevenDay }
-  return { session, limits, limitsUpdatedAt: hasLimits(limits) ? dateOrNull(limitsUpdatedAt) : null, plan, access: null }
+  return { session, limits, limitsUpdatedAt: hasLimits(limits) ? observedAt : null, plan, access: null }
 }
 
 /**

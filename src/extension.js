@@ -137,15 +137,15 @@ const inertControllers = {
 
     /**
      * Read nothing.
-     * @returns {Promise<boolean>} False, since nothing was read.
+     * @returns {Promise<null>} Nothing, since nothing was read.
      */
-    reread: async () => false,
+    reread: async () => null,
 
     /**
      * Fetch nothing.
-     * @returns {Promise<boolean>} False, since no quota was read.
+     * @returns {Promise<null>} Nothing, since no quota command ran.
      */
-    fetchNow: async () => false,
+    fetchNow: async () => null,
 
     /**
      * Fetch nothing.
@@ -336,14 +336,22 @@ function activate(context) {
       return
     }
 
-    if (!await geminiUsage.fetchNow()) {
-      /** The current settings, which may have changed during the fetch. */
-      const current = readSettings()
+    /** How the quota command ended, and whether a quota shows after it. */
+    const result = await geminiUsage.fetchNow()
 
-      if (settings.geminiCliPath !== current.geminiCliPath || current.geminiStatusLineDirectory || !current.tools.gemini.enabled) return
+    if (result?.outcome === 'answered' && result.hasQuota) return
 
-      void vscode.window.showInformationMessage('Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.')
+    /** The current settings, which may have changed during the fetch. */
+    const current = readSettings()
+
+    if (settings.geminiCliPath !== current.geminiCliPath || current.geminiStatusLineDirectory || !current.tools.gemini.enabled) return
+
+    if (result?.outcome === 'failed' && result.hasQuota) {
+      void vscode.window.showInformationMessage('Couldn’t refresh the Gemini quota. The quota shown is from an earlier reading.')
+      return
     }
+
+    void vscode.window.showInformationMessage('Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.')
   }
 
   context.subscriptions.push(

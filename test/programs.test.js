@@ -307,9 +307,9 @@ test('runs each program Statumo starts in the private folder', { skip: isWindows
   await fetchClaudeUsage(claude, env)
   assert.equal(await readClaudeVersion(claude, env), '9.9.9')
   assert.ok(Array.isArray(await runClaudeJson(claude, ['plugin', 'list'], env)))
-  assert.ok((await fetchGeminiLimits(agy, new AbortController().signal))?.sevenDay)
+  assert.ok((await fetchGeminiLimits(agy, new AbortController().signal)).limits?.sevenDay)
   assert.deepEqual(await requestAppServer({ program: codex, codexHome: root, method: 'account/rateLimits/read', params: {} }), { ok: true })
-  assert.equal(await readAccessToken({ configDirectory: root }, {}, { platform: 'darwin', securityPath: security }), 'keychain-token')
+  assert.equal((await readAccessToken({ configDirectory: root }, {}, { platform: 'darwin', securityPath: security })).token, 'keychain-token')
 
   /** The fake Claude Code's runs. */
   const claudeRuns = await readFakeLog(path.join(root, 'claude.jsonl'))
@@ -336,10 +336,10 @@ test('reads the Keychain only on macOS, and falls back to the credentials file w
   await fs.mkdir(configDirectory, { recursive: true })
   await fs.writeFile(path.join(configDirectory, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'file-token', expiresAt: Date.now() + 3_600_000 } }))
 
-  assert.equal(await readAccessToken({ configDirectory }, {}, { platform: 'linux', securityPath }), 'file-token')
+  assert.equal((await readAccessToken({ configDirectory }, {}, { platform: 'linux', securityPath })).token, 'file-token')
   assert.deepEqual(await readFakeLog(logPath), [])
 
-  assert.equal(await readAccessToken({ configDirectory }, {}, { platform: 'darwin', securityPath }), 'file-token')
+  assert.equal((await readAccessToken({ configDirectory }, {}, { platform: 'darwin', securityPath })).token, 'file-token')
   assert.deepEqual((await readFakeLog(logPath)).map(run => run.args), [['find-generic-password', '-s', 'Claude Code-credentials', '-w']])
 })
 

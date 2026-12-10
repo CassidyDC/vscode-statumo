@@ -14,6 +14,11 @@ import { refreshIntervalMs } from '../refresh.js'
 const quotaIntervalMs = 5 * 60_000
 
 /**
+ * How one read of the Gemini source ended, or null when it didn't run or its settings changed meanwhile.
+ * @typedef {{ outcome: import('../usage/reasons.js').FetchOutcome, hasQuota: boolean } | null} GeminiRefresh
+ */
+
+/**
  * Manage one profile's quota command or local terminal readings.
  * @param {object} options - The host callbacks and sources.
  * @param {() => boolean} options.isFocused - Whether the window is focused.
@@ -42,9 +47,20 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
   }
 
   /**
-   * Read the active source once, sharing the work with overlapping callers.
+   * Whether a settings generation has something to show: terminal snapshots, or a quota with a window.
+   * @param {object} selected - The settings generation.
+   * @returns {boolean} True when it has.
+   */
+  function hasQuota(selected) {
+    return selected.directory ? selected.snapshots.length > 0 : Boolean(selected.quota?.limits?.fiveHour || selected.quota?.limits?.sevenDay)
+  }
+
+  /**
+   * Read the active source once, sharing the work with overlapping callers. A quota command that
+   * answers, or says the account is signed out, replaces the stored quota. One that fails keeps it,
+   * with its original read time, marked as kept. A folder that can't be read keeps its last snapshots.
    * @param {object} selected - The settings generation being read.
-   * @returns {Promise<boolean>} Whether the configured source responded.
+   * @returns {Promise<GeminiRefresh>} How the read ended, and whether a quota is stored after it.
    */
   function refresh(selected) {
     if (selected.running) return selected.running
@@ -58,30 +74,39 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
           /** The current observations written by interactive CLI sessions. */
           const snapshots = await read(selected.directory, new Date())
 
-          if (selected !== profile) return false
+          if (selected !== profile) return null
 
           selected.snapshots = snapshots
-          return snapshots.length > 0
+          selected.failure = null
+          return { outcome: 'answered', hasQuota: hasQuota(selected) }
         }
 
         onFetchingChange(true)
 
-        /** Account quota from the selected CLI executable, and the plan from the helper's readings. */
-        const [limits, plan] = await Promise.all([fetch(selected.cli, selected.abort.signal), readPlan()])
+        /** How the quota command ended, and the plan from the helper's readings. */
+        const [result, plan] = await Promise.all([fetch(selected.cli, selected.abort.signal), readPlan()])
 
-        if (selected !== profile) return false
+        if (selected !== profile) return null
 
         selected.plan = plan
-        selected.quota = limits ? { limits, limitsUpdatedAt: Date.now() } : null
 
-        return Boolean(limits?.fiveHour || limits?.sevenDay)
-      } catch {
-        if (selected === profile) {
-          selected.snapshots = []
-          selected.quota = null
+        if (result.outcome === 'answered' || result.outcome === 'signedOut') {
+          selected.quota = result.limits ? { limits: result.limits, limitsUpdatedAt: Date.now(), isKept: false } : null
+          selected.failure = null
+        } else {
+          if (selected.quota) selected.quota = { ...selected.quota, isKept: true }
+
+          selected.failure = result.reason ?? null
         }
 
-        return false
+        return { outcome: result.outcome, hasQuota: hasQuota(selected) }
+      } catch (error) {
+        if (selected !== profile) return null
+
+        if (selected.quota) selected.quota = { ...selected.quota, isKept: true }
+
+        selected.failure = error?.code === 'EACCES' || error?.code === 'EPERM' ? 'unreadable' : 'unexpected'
+        return { outcome: 'failed', hasQuota: hasQuota(selected) }
       } finally {
         selected.running = null
 
@@ -98,14 +123,14 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
   /**
    * Refresh local snapshots, or refresh the CLI quota if the focused window is due for a fetch.
-   * @returns {Promise<boolean>} Whether a source was read and supplied a reading.
+   * @returns {Promise<GeminiRefresh>} How the read ended, or null when none was due.
    */
   function refreshIfDue() {
     if (profile?.directory || (profile?.automatic && isFocused() && Date.now() - profile.attemptedAt >= quotaIntervalMs)) {
       return refresh(profile)
     }
 
-    return Promise.resolve(false)
+    return Promise.resolve(null)
   }
 
   /**
@@ -128,7 +153,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
     onFetchingChange(false)
 
-    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null, plan: null }
+    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null, plan: null, failure: null }
     timer = setInterval(() => void refreshIfDue(), refreshIntervalMs)
     timer.unref()
     void refreshIfDue()
@@ -136,18 +161,18 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
   /**
    * Re-read local observations when the general refresh command runs.
-   * @returns {Promise<boolean>} Whether the status-line source had readings.
+   * @returns {Promise<GeminiRefresh>} How the read ended, or null without the status-line source.
    */
   function reread() {
-    return profile?.directory ? refresh(profile) : Promise.resolve(false)
+    return profile?.directory ? refresh(profile) : Promise.resolve(null)
   }
 
   /**
    * Fetch the CLI account's quota on demand.
-   * @returns {Promise<boolean>} Whether it reported a Gemini quota.
+   * @returns {Promise<GeminiRefresh>} How the quota command ended, and whether a quota shows after it, or null when it didn't run or its settings changed meanwhile.
    */
   function fetchNow() {
-    return profile && !profile.directory ? refresh(profile) : Promise.resolve(false)
+    return profile && !profile.directory ? refresh(profile) : Promise.resolve(null)
   }
 
   /**

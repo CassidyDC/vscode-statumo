@@ -161,17 +161,17 @@ const standInFactories = {
 
     /**
      * Read nothing.
-     * @returns {Promise<boolean>} False.
+     * @returns {Promise<null>} Nothing.
      */
-    reread: async () => false,
+    reread: async () => null,
 
     /**
      * Record the fetch.
-     * @returns {Promise<boolean>} True, as for a quota read.
+     * @returns {Promise<{ outcome: 'answered', hasQuota: true }>} An answer with a quota.
      */
     fetchNow: async () => {
       recordCall('geminiUsage', 'fetchNow')
-      return true
+      return { outcome: 'answered', hasQuota: true }
     },
 
     /**
@@ -290,5 +290,33 @@ test('starts with a number in the Codex home folder setting and text in the warn
   assert.deepEqual(warnings.filter(message => message.startsWith('Statumo can\'t use')), [
     'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
     'Statumo can\'t use the value of statumo.warningThreshold, so it uses the setting\'s default.',
+  ])
+})
+
+test('says a manual Gemini fetch failed when an earlier quota still shows, and that the quota is unavailable when none does', async () => {
+  /** What each manual fetch ends with, in turn. */
+  const results = [{ outcome: 'answered', hasQuota: true }, { outcome: 'failed', hasQuota: true }, { outcome: 'failed', hasQuota: false }]
+
+  /**
+   * Create a stand-in Gemini controller whose manual fetch gives the next result.
+   * @returns {object} The controller.
+   */
+  controllerFactories.createGeminiUsage = () => ({
+    ...standInFactories.createGeminiUsage(),
+
+    /**
+     * Give the next result.
+     * @returns {Promise<object>} How the fetch ended.
+     */
+    fetchNow: async () => results.shift(),
+  })
+
+  await activateStatumo()
+
+  for (let run = 0; run < 3; run++) await registeredCommands.get(commandIds.fetchGeminiUsage)()
+
+  assert.deepEqual(callsTo('showInformationMessage'), [
+    ['Couldn’t refresh the Gemini quota. The quota shown is from an earlier reading.'],
+    ['Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.'],
   ])
 })
