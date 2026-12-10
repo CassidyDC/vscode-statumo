@@ -1,6 +1,7 @@
 /**
  * Tail scanner tests.
- * @file Check first scans of a file's tail, scans of appended lines, and rescans after a file shrinks or is rewritten in place.
+ * @file Check first scans of a file's tail, scans of appended lines, rescans after a file shrinks or is rewritten in place,
+ * and the last state kept when a file can't be read or a line can't be folded.
  */
 
 import assert from 'node:assert/strict'
@@ -158,4 +159,116 @@ test('rescans a file rewritten in place at the same size', async () => {
   await fs.utimes(filePath, new Date(2_000_000), new Date(2_000_000))
 
   assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), ['mark', 'new'])
+})
+
+/**
+ * Whether file permissions can make a file unreadable here: not on Windows, and not as root, who can read any file.
+ * @type {boolean}
+ */
+const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0
+
+test('keeps the last state while a file can\'t be read, and reads it again once it can', { skip: !canDenyRead }, async () => {
+  /** The file, and the scanner under test. */
+  const filePath = path.join(root, 'unreadable.jsonl')
+  const { scanner } = collector()
+
+  await fs.writeFile(filePath, 'mark\none\n')
+  await scanner.scan(filePath, await stat(filePath))
+  await fs.appendFile(filePath, 'two\n')
+  await fs.chmod(filePath, 0o000)
+
+  /** The file's stats after the append. */
+  const grown = await stat(filePath)
+
+  assert.deepEqual(await scanner.scan(filePath, grown), ['mark', 'one'])
+  assert.equal(scanner.reason(filePath), 'unreadable')
+
+  await fs.chmod(filePath, 0o600)
+
+  assert.deepEqual(await scanner.scan(filePath, grown), ['mark', 'one', 'two'])
+  assert.equal(scanner.reason(filePath), null)
+})
+
+test('gives the initial state for a file that can\'t be read and was never scanned', { skip: !canDenyRead }, async () => {
+  /** The file, and the scanner under test. */
+  const filePath = path.join(root, 'never-read.jsonl')
+  const { scanner } = collector()
+
+  await fs.writeFile(filePath, 'mark\n')
+  await fs.chmod(filePath, 0o000)
+
+  assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), [])
+  assert.equal(scanner.has(filePath), false)
+  assert.equal(scanner.reason(filePath), 'unreadable')
+  await fs.chmod(filePath, 0o600)
+})
+
+test('skips only the lines the fold throws on, and doesn\'t read them again', async () => {
+  /** The file, the lines each fold was given, and the scanner under test, whose fold throws on a `bad` line. */
+  const filePath = path.join(root, 'throws.jsonl')
+  const reads = []
+
+  /** The scanner under test. */
+  const scanner = createTailScanner({
+    tailLength: 1024,
+    maxTailLength: 1024,
+    initial: [],
+
+    /**
+     * Add lines to the state, throwing on a `bad` line.
+     * @param {string[]} lines - The lines read.
+     * @param {string[]} state - The lines so far.
+     * @returns {string[]} Every line read.
+     */
+    fold: (lines, state) => {
+      reads.push(lines)
+
+      if (lines.includes('bad')) throw new TypeError('Unexpected shape.')
+
+      return [...state, ...lines]
+    },
+
+    /**
+     * Settle on the first read.
+     * @returns {boolean} Always true.
+     */
+    isSettled: () => true,
+  })
+
+  await fs.writeFile(filePath, 'one\nbad\ntwo\n')
+
+  assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), ['one', 'two'])
+  assert.equal(scanner.reason(filePath), 'invalidResponse')
+
+  await fs.appendFile(filePath, 'three\n')
+
+  /** How many folds ran before the scan of the appended line. */
+  const foldCount = reads.length
+
+  assert.deepEqual(await scanner.scan(filePath, await stat(filePath)), ['one', 'two', 'three'])
+  assert.deepEqual(reads.slice(foldCount), [['three']])
+  assert.equal(scanner.reason(filePath), null)
+})
+
+test('gives the initial state at once for a file removed before it\'s read', async () => {
+  /** The file, and the scanner under test. */
+  const filePath = path.join(root, 'removed.jsonl')
+  const { scanner } = collector()
+
+  await fs.writeFile(filePath, 'mark\none\n')
+
+  /** The file's stats before it's removed. */
+  const stats = await stat(filePath)
+
+  await scanner.scan(filePath, stats)
+  await fs.appendFile(filePath, 'two\n')
+
+  /** The file's stats after the append. */
+  const grown = await stat(filePath)
+
+  await fs.rm(filePath)
+
+  assert.deepEqual(await scanner.scan(filePath, grown), [])
+  assert.equal(scanner.has(filePath), false)
+  assert.equal(scanner.reason(filePath), null)
 })

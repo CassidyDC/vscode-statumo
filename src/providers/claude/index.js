@@ -1,12 +1,13 @@
 /**
  * Claude Code usage reader.
  * @file Combine the Usage mod's session and limits files with the session's transcript title and usage-limit stops, the signed-in account, and Claude Code's cached usage.
+ * An input that can't be read keeps its last value, and the reader keeps why it failed.
  */
 
 import os from 'node:os'
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
-import { hasLimits } from '../../usage/model.js'
+import { hasLimits, keepLimit } from '../../usage/model.js'
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
 import { createSessionReader, createStatusReader, pruneClaudeSessions } from './sessions.js'
@@ -75,12 +76,12 @@ function markLimitHits(picked, modLimits, transcripts) {
   let { limits, limitsUpdatedAt } = picked
 
   for (const window of hitWindows) {
-    /** The latest stop at the limit across the transcripts. */
-    const hit = transcripts.reduce((latest, transcript) => {
+    /** The latest stop at the limit across the transcripts, and whether its transcript's reading was kept after a failure. */
+    const { hit, isKept } = transcripts.reduce((latest, transcript) => {
       /** The transcript's stop at the limit. */
       const stop = transcript?.limitHits[window] ?? null
-      return stop && (!latest || stop.at > latest.at) ? stop : latest
-    }, null)
+      return stop && (!latest.hit || stop.at > latest.hit.at) ? { hit: stop, isKept: Boolean(transcript.isKept) } : latest
+    }, { hit: null, isKept: false })
 
     if (!hit) continue
 
@@ -104,7 +105,10 @@ function markLimitHits(picked, modLimits, transcripts) {
     // Keep a newer reading of the next window if usage was fetched after the stop's reset.
     if (reading && picked.limitsUpdatedAt >= resetsAt && (!reportedReset || reportedReset > resetsAt)) continue
 
-    limits = { ...limits, [window]: { percentUsed: Math.max(100, reading?.percentUsed ?? 0), resetsAt } }
+    /** The limit at 100%. */
+    const full = { percentUsed: Math.max(100, reading?.percentUsed ?? 0), resetsAt }
+
+    limits = { ...limits, [window]: isKept ? keepLimit(full, hit.at) : full }
     limitsUpdatedAt = limitsUpdatedAt && limitsUpdatedAt > hit.at ? limitsUpdatedAt : hit.at
   }
 
@@ -134,8 +138,19 @@ function lastActiveAt(sessions, modLimits) {
  */
 
 /**
+ * Why each of the Claude Code reader's inputs failed in its last read, or null for one that didn't.
+ * @typedef {object} ClaudeFailures
+ * @property {import('../../usage/reasons.js').ReasonCode | null} sessions - The mod's session files and their folder.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} statuses - The workspace session's status files and their folder.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} limits - The mod's `limits.json`.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} account - Claude Code's global config file.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} usageCache - The usage cache in the config file.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} transcripts - The session transcripts read.
+ */
+
+/**
  * Create a Claude Code usage reader, which keeps what it has read of each file between calls.
- * @returns {(options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
+ * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures }} The reader, and why each input failed in its last read.
  */
 function createClaudeReader() {
   /** The session, status, limits, transcript, and account readers. */
@@ -144,6 +159,12 @@ function createClaudeReader() {
   const readLimits = createLimitsReader()
   const readTranscripts = createTranscriptReader()
   const readAccount = createAccountReader()
+
+  /**
+   * Why each input failed in the last read.
+   * @type {ClaudeFailures}
+   */
+  let lastFailures = { sessions: null, statuses: null, limits: null, account: null, usageCache: null, transcripts: null }
 
   /**
    * Read Claude Code's usage for a workspace.
@@ -167,6 +188,8 @@ function createClaudeReader() {
     const cache = { cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access }
     const resets = readResets?.(cache, account.accountUuid) ?? null
 
+    lastFailures = { sessions: readSessions.reason(), statuses: null, limits: readLimits.reason(), ...readAccount.reasons(), transcripts: null }
+
     onCache?.(cache)
 
     if (!sessions.length && !modLimits && !account.usage && !resets) return null
@@ -180,8 +203,12 @@ function createClaudeReader() {
      */
     const transcriptPaths = [...new Set([session?.transcriptPath, sessions[0]?.transcriptPath].filter(Boolean))]
 
-    /** What each transcript shows, each process's status for the workspace session, the session's title, and the limits to show. */
+    /** What each transcript shows, and each process's status for the workspace session. */
     const [transcripts, statuses] = await Promise.all([readTranscripts(transcriptPaths), session ? readStatuses(configDirectory, session.id) : []])
+
+    lastFailures = { ...lastFailures, statuses: session ? readStatuses.reason() : null, transcripts: readTranscripts.reason() }
+
+    /** The workspace session's title, and the limits to show. */
     const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null
     const picked = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
 
@@ -195,7 +222,12 @@ function createClaudeReader() {
     }
   }
 
-  return readClaudeUsage
+  /**
+   * Give why each input failed in the last read.
+   * @returns {ClaudeFailures} Each input's reason code, or null for one that didn't fail.
+   */
+  const failures = () => ({ ...lastFailures })
+  return Object.assign(readClaudeUsage, { failures })
 }
 
 export { createClaudeReader, pruneClaudeSessions }

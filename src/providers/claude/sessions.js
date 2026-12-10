@@ -1,12 +1,13 @@
 /**
  * Claude Code session files.
  * @file Read the session files the Usage mod writes to `statumo/sessions/`, newest first, read each process's status for a session, and delete old files.
+ * A folder or file that can't be read keeps its last listing or reading.
  */
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createCachedJson } from '../../files/cached-json.js'
-import { listNames, statFile } from '../../files/files.js'
+import { listNames, listNamesOrNull, statFile } from '../../files/files.js'
 import { dateOrNull, finiteOrNull } from '../../usage/model.js'
 
 /**
@@ -92,6 +93,54 @@ async function listSessionFiles(folder) {
 }
 
 /**
+ * Create a lister of one folder's JSON files at a time that keeps the last listing of a folder that
+ * can't be listed.
+ * @returns {{ list: (folder: string) => Promise<string[]>, isKept: () => boolean }} Lists a folder's JSON files, and tells whether the last list was kept after the folder couldn't be listed.
+ */
+function createJsonLister() {
+  /** The folder last listed, its files, and whether that listing was kept after a failure. */
+  let last = { folder: null, filePaths: [] }
+  let isLastKept = false
+
+  /**
+   * List a folder's JSON files, or its last listing when it can't be listed.
+   * @param {string} folder - The folder.
+   * @returns {Promise<string[]>} The files' paths.
+   */
+  async function list(folder) {
+    /** The folder's names, or null when it can't be listed. */
+    const names = await listNamesOrNull(folder)
+
+    isLastKept = !names
+
+    if (!names) return last.folder === folder ? last.filePaths : []
+
+    last = { folder, filePaths: names.filter(name => name.endsWith('.json')).map(name => path.join(folder, name)) }
+    return last.filePaths
+  }
+
+  /**
+   * Whether the last list was kept after the folder couldn't be listed.
+   * @returns {boolean} True when the folder couldn't be listed.
+   */
+  const isKept = () => isLastKept
+  return { list, isKept }
+}
+
+/**
+ * Give why a read of some files failed: the listing, or the first file that failed.
+ * @param {boolean} isListingKept - Whether the folder couldn't be listed.
+ * @param {import('../../files/cached-json.js').CachedJsonReader<unknown>} reader - The files' reader.
+ * @param {readonly string[]} filePaths - The files read.
+ * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+ */
+function filesReason(isListingKept, reader, filePaths) {
+  if (isListingKept) return 'unreadable'
+
+  return filePaths.map(reader.reason).find(Boolean) ?? null
+}
+
+/**
  * The folder that holds each process's status file for a session.
  * @param {string} configDirectory - The Claude config folder.
  * @param {string} id - The session's id.
@@ -103,11 +152,13 @@ function statusFolder(configDirectory, id) {
 
 /**
  * Create a reader of the session files, reusing each file's reading while it's unchanged.
- * @returns {(configDirectory: string) => Promise<ClaudeSession[]>} Reads the valid session files, newest first.
+ * @returns {((configDirectory: string) => Promise<ClaudeSession[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the valid session files, newest first, and gives why its last read failed.
  */
 function createSessionReader() {
-  /** The session files' reader. */
+  /** The session files' reader, the folder's lister, and why the last read failed. */
   const reader = createCachedJson(toSession)
+  const lister = createJsonLister()
+  let lastReason = null
 
   /**
    * Read every valid session file, newest first.
@@ -116,12 +167,14 @@ function createSessionReader() {
    */
   async function readSessions(configDirectory) {
     /** The session files. */
-    const filePaths = await listSessionFiles(sessionsFolder(configDirectory))
+    const filePaths = await lister.list(sessionsFolder(configDirectory))
 
     reader.retain(filePaths)
 
     /** Each file's reading, or null for a file that's gone or invalid. */
     const readings = await Promise.all(filePaths.map(reader.read))
+
+    lastReason = filesReason(lister.isKept(), reader, filePaths)
 
     return readings
       .map((reading, index) => reading && { id: path.basename(filePaths[index], '.json'), reading })
@@ -130,17 +183,24 @@ function createSessionReader() {
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
   }
 
-  return readSessions
+  /**
+   * Give why the last read of the session files failed.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   */
+  const reason = () => lastReason
+  return Object.assign(readSessions, { reason })
 }
 
 /**
  * Create a reader of a session's status files, one from each Claude Code process that reports the
  * session, reusing each file's reading while it's unchanged.
- * @returns {(configDirectory: string, id: string) => Promise<ClaudeProcessStatus[]>} Reads the statuses of the processes that haven't ended.
+ * @returns {((configDirectory: string, id: string) => Promise<ClaudeProcessStatus[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the statuses of the processes that haven't ended, and gives why its last read failed.
  */
 function createStatusReader() {
-  /** The status files' reader. */
+  /** The status files' reader, the folder's lister, and why the last read failed. */
   const reader = createCachedJson(toStatus)
+  const lister = createJsonLister()
+  let lastReason = null
 
   /**
    * Read the session's status from each process that hasn't ended.
@@ -150,20 +210,26 @@ function createStatusReader() {
    */
   async function readStatuses(configDirectory, id) {
     /** The session's status files. */
-    const folder = statusFolder(configDirectory, id)
-    const filePaths = (await listNames(folder)).filter(name => name.endsWith('.json')).map(name => path.join(folder, name))
+    const filePaths = await lister.list(statusFolder(configDirectory, id))
 
     reader.retain(filePaths)
 
     /** Each file's reading, or null for a file that's gone, invalid, or from an ended process. */
     const readings = await Promise.all(filePaths.map(reader.read))
 
+    lastReason = filesReason(lister.isKept(), reader, filePaths)
+
     return readings
       .filter(reading => reading?.value)
       .map(({ value, mtimeMs }) => ({ waiting: value.waiting, statusAt: value.statusAt ?? new Date(mtimeMs) }))
   }
 
-  return readStatuses
+  /**
+   * Give why the last read of the status files failed.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   */
+  const reason = () => lastReason
+  return Object.assign(readStatuses, { reason })
 }
 
 /**

@@ -6,7 +6,8 @@
 import os from 'node:os'
 import path from 'node:path'
 import { createCachedJson } from '../../files/cached-json.js'
-import { dateOrNull, makeLimit } from '../../usage/model.js'
+import { dateOrNull, keepLimit, makeLimit } from '../../usage/model.js'
+import { recordShape } from '../../usage/reasons.js'
 
 /**
  * The rate limits Claude Code cached the last time it fetched the account's usage.
@@ -25,10 +26,21 @@ import { dateOrNull, makeLimit } from '../../usage/model.js'
  */
 
 /**
- * The account reading when the config file is missing or records no account.
- * @type {ClaudeAccount}
+ * The config file's account reading, and whether its usage cache had a shape Statumo can't read.
+ * @typedef {ClaudeAccount & { isUsageChanged: boolean }} AccountReading
  */
-const noAccount = Object.freeze({ accountUuid: null, plan: null, access: null, usage: null })
+
+/**
+ * The account reading when the config file is missing or records no account.
+ * @type {AccountReading}
+ */
+const noAccount = Object.freeze({ accountUuid: null, plan: null, access: null, usage: null, isUsageChanged: false })
+
+/**
+ * The fields of the usage cache's `utilization` that Statumo reads.
+ * @type {readonly string[]}
+ */
+const utilizationKeys = Object.freeze(['five_hour', 'seven_day', 'limits'])
 
 /**
  * Find Claude Code's global config file, which records the signed-in account.
@@ -123,10 +135,29 @@ function isFableWeekly(entry) {
 }
 
 /**
+ * Whether a dated usage cache's `utilization` has a shape Statumo can't read: an object with none of
+ * `five_hour`, `seven_day`, and `limits`, or a window that's an object without `utilization`.
+ * @param {unknown} utilization - The usage cache's `utilization` value.
+ * @returns {boolean} True when the shape changed.
+ */
+function isUtilizationChanged(utilization) {
+  /** Whether the record is empty, holds a known key, or changed shape. */
+  const shape = recordShape(utilization, utilizationKeys)
+
+  if (shape !== 'known') return shape === 'changed'
+
+  return ['five_hour', 'seven_day'].some(field => {
+    /** The window. */
+    const window = utilization[field]
+    return window !== null && typeof window === 'object' && !Object.hasOwn(window, 'utilization')
+  })
+}
+
+/**
  * Read the rate limits Claude Code cached from the account's usage, which it refreshes whenever it fetches
  * usage. A cache of a different account than the signed-in one is ignored.
  * @param {any} data - The config file's parsed JSON.
- * @returns {CachedUsage | null} The cached limits, or null when there are none for this account.
+ * @returns {{ usage: CachedUsage | null, isChanged: boolean }} The cached limits, or null when there are none for this account, and whether the cache's shape changed.
  */
 function readCachedUsage(data) {
   /** The usage cache, the account it belongs to, and when Claude Code fetched it. */
@@ -134,10 +165,12 @@ function readCachedUsage(data) {
   const owner = cache?.accountUuid
   const updatedAt = dateOrNull(cache?.fetchedAtMs)
 
-  if (!updatedAt || (typeof owner === 'string' && owner !== data?.oauthAccount?.accountUuid)) return null
+  if (!updatedAt || (typeof owner === 'string' && owner !== data?.oauthAccount?.accountUuid)) return { usage: null, isChanged: false }
 
   /** The cache's readings. */
   const utilization = cache.utilization
+
+  if (isUtilizationChanged(utilization)) return { usage: null, isChanged: true }
 
   /** The cached windows. */
   const limits = {
@@ -146,34 +179,70 @@ function readCachedUsage(data) {
     sevenDayFable: readCachedWindow(utilization, null, isFableWeekly),
   }
 
-  if (!limits.fiveHour && !limits.sevenDay && !limits.sevenDayFable) return null
+  if (!limits.fiveHour && !limits.sevenDay && !limits.sevenDayFable) return { usage: null, isChanged: false }
 
   // A plan without a 5-hour limit, such as Ultra, reports the window as null beside a weekly reading.
   // An idle 5-hour window on a plan that has one still reports its usage, with no reset time.
   if (!limits.fiveHour && limits.sevenDay && utilization?.five_hour === null) limits.noFiveHour = true
 
-  return { limits, updatedAt }
+  return { usage: { limits, updatedAt }, isChanged: false }
 }
 
 /**
  * Turn the config file's JSON into the account reading.
  * @param {any} data - The config file's parsed JSON.
- * @returns {ClaudeAccount} The account's plan, access, and cached rate limits.
+ * @returns {AccountReading} The account's plan, access, and cached rate limits, and whether the cache's shape changed.
  */
 function toAccount(data) {
-  /** The signed-in account details. */
+  /** The signed-in account details, and its usage cache. */
   const account = data?.oauthAccount
+  const { usage, isChanged } = readCachedUsage(data)
 
-  return { accountUuid: typeof account?.accountUuid === 'string' ? account.accountUuid : null, plan: formatClaudePlan(account), access: readClaudeAccess(data), usage: readCachedUsage(data) }
+  return { accountUuid: typeof account?.accountUuid === 'string' ? account.accountUuid : null, plan: formatClaudePlan(account), access: readClaudeAccess(data), usage, isUsageChanged: isChanged }
 }
 
 /**
+ * Mark a usage cache's limits as kept, with the time Claude Code fetched them.
+ * @param {CachedUsage | null} usage - The usage cache.
+ * @returns {CachedUsage | null} The kept usage cache.
+ */
+function keepUsage(usage) {
+  if (!usage) return null
+
+  /** The limits, each marked as kept. */
+  const limits = { ...usage.limits }
+
+  for (const key of ['fiveHour', 'sevenDay', 'sevenDayFable']) limits[key] = keepLimit(usage.limits[key], usage.updatedAt)
+
+  return { ...usage, limits }
+}
+
+/**
+ * Why the account reader's inputs failed in its last read.
+ * @typedef {object} AccountFailures
+ * @property {import('../../usage/reasons.js').ReasonCode | null} account - The config file as a whole: `unreadable`, `invalidResponse`, or null.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} usageCache - The usage cache in it: `invalidResponse` when its shape changed, or null.
+ */
+
+/**
  * Create a reader of the signed-in account, reusing the last reading while the config file is unchanged.
- * @returns {(configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>} Reads the account for a Claude config folder.
+ *
+ * A config file that can't be read keeps its last reading. A usage cache whose shape changed keeps
+ * the last cache reading for the same account, while the file's other fields are read fresh, so the
+ * account, plan, and access stay current.
+ * @returns {((configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>) & { reasons: () => AccountFailures }} Reads the account for a Claude config folder, and gives why its last read failed.
  */
 function createAccountReader() {
-  /** The config file's reader. */
+  /** The config file's reader, the file last read, and why its last read failed. */
   const reader = createCachedJson(toAccount)
+  let lastPath = null
+  let lastReasons = { account: null, usageCache: null }
+
+  /**
+   * The last usage cache read in a shape Statumo can read, and the account it belongs to.
+   * @type {{ accountUuid: string | null, usage: CachedUsage | null } | null}
+   */
+  let lastCache = null
 
   /**
    * Read the signed-in account's plan, how it signs in, and its cached rate limits.
@@ -182,10 +251,38 @@ function createAccountReader() {
    * @returns {Promise<ClaudeAccount>} The account's plan, access, and cached rate limits, each null when it isn't recorded.
    */
   async function readAccount(configDirectory, usesConfigDirVariable) {
-    return (await reader.read(globalConfigPath(configDirectory, usesConfigDirVariable)))?.value ?? noAccount
+    /** The config file. */
+    const filePath = globalConfigPath(configDirectory, usesConfigDirVariable)
+
+    if (filePath !== lastPath) lastCache = null
+
+    lastPath = filePath
+    reader.retain([filePath])
+
+    /** The file's reading, and why its read failed. */
+    const reading = await reader.read(filePath)
+    const fileReason = reader.reason(filePath)
+
+    /** The account reading, without whether its cache changed shape. */
+    const { isUsageChanged, ...account } = reading?.value ?? noAccount
+
+    lastReasons = { account: fileReason, usageCache: isUsageChanged ? 'invalidResponse' : null }
+
+    if (isUsageChanged) return { ...account, usage: lastCache?.accountUuid === account.accountUuid ? keepUsage(lastCache.usage) : null }
+
+    // A cache read fresh replaces the last one, and a missing file clears it.
+    if (!reading) lastCache = null
+    else if (!fileReason) lastCache = { accountUuid: account.accountUuid, usage: account.usage }
+
+    return fileReason && reading ? { ...account, usage: keepUsage(account.usage) } : account
   }
 
-  return readAccount
+  /**
+   * Give why the last read of the config file failed.
+   * @returns {AccountFailures} The reason for the file and for its usage cache.
+   */
+  const reasons = () => ({ ...lastReasons })
+  return Object.assign(readAccount, { reasons })
 }
 
 export { createAccountReader, globalConfigPath }

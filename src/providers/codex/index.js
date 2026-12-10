@@ -2,11 +2,12 @@
  * Codex usage reader.
  * @file Read Codex session logs for this workspace's context use and the account's latest rate limits,
  * preferring the app server's live limits when they were read more recently, and adding its usage resets.
+ * An input that can't be read keeps its last value, and the reader keeps why it failed.
  */
 
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
-import { emptyLimits } from '../../usage/model.js'
+import { emptyLimits, keepLimit } from '../../usage/model.js'
 import { createAccessReader } from './account.js'
 import { createHeadReader, createLogIndex } from './logs.js'
 import { createLogScanner } from './scan.js'
@@ -44,10 +45,28 @@ function limitsTime(scan) {
 }
 
 /**
+ * Why each of the Codex reader's inputs failed in its last read, or null for one that didn't.
+ * @typedef {object} CodexFailures
+ * @property {import('../../usage/reasons.js').ReasonCode | null} logs - The session folders and logs: `unreadable`, or `invalidResponse` for limits whose shape changed.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} titles - The session index.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} auth - The auth file.
+ */
+
+/**
+ * Mark a scan's limits as kept, with the time they were logged.
+ * @param {import('../../usage/model.js').Limits} limits - The limits.
+ * @param {Date | null} limitsAt - When they were logged.
+ * @returns {import('../../usage/model.js').Limits} The kept limits.
+ */
+function keepLimits(limits, limitsAt) {
+  return { ...limits, fiveHour: keepLimit(limits.fiveHour, limitsAt), sevenDay: keepLimit(limits.sevenDay, limitsAt) }
+}
+
+/**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
  * @param {object} [options] - How to read the file system.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
- * @returns {(options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>} The reader.
+ * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures }} The reader, and why each input failed in its last read.
  */
 function createCodexReader({ stat } = {}) {
   /** The log index, the log head reader, the log scanner, the title reader, and the access reader. */
@@ -56,6 +75,12 @@ function createCodexReader({ stat } = {}) {
   const scanner = createLogScanner()
   const readTitles = createTitleReader()
   const readAccess = createAccessReader()
+
+  /**
+   * Why each input failed in the last read.
+   * @type {CodexFailures}
+   */
+  let lastFailures = { logs: null, titles: null, auth: null }
 
   /**
    * Read Codex's usage for a workspace.
@@ -69,9 +94,14 @@ function createCodexReader({ stat } = {}) {
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
    */
   async function readCodexUsage({ homeDirectory, folders, now, live = null, getWaiting = () => null, full = false }) {
-    /** The recent logs, newest first, whether every recent log was stat-ed, and the logs' paths. */
-    const { logs, isFull } = await index.list(path.join(homeDirectory, 'sessions'), now, { full })
+    /** The recent logs, newest first, whether every recent log was stat-ed, why listing them failed, and the logs' paths. */
+    const { logs, isFull, reason: listReason } = await index.list(path.join(homeDirectory, 'sessions'), now, { full })
     const filePaths = logs.map(log => log.filePath)
+
+    /** Why the logs failed this read: the listing, a log that can't be read, or limits whose shape changed. */
+    let logsReason = listReason
+
+    lastFailures = { logs: listReason, titles: null, auth: null }
 
     heads.retain(filePaths)
     scanner.retain(filePaths)
@@ -81,14 +111,15 @@ function createCodexReader({ stat } = {}) {
       /** Each log's head. */
       const logHeads = await Promise.all(logs.map(log => heads.read(log.filePath, log.size)))
 
-      index.track(logs.filter((_, position) => isInWorkspace(logHeads[position].cwd, folders)).map(log => log.filePath))
+      index.track(logs.filter((_, position) => isInWorkspace(logHeads[position]?.cwd, folders)).map(log => log.filePath))
     }
 
     if (!logs.length && !live?.limits && !live?.resets) return null
 
-    /** The workspace's session, the scan with the newest limits, and the oldest modified time a log can have to hold limits worth showing. */
+    /** The workspace's session, the scan with the newest limits, whether its log failed, and the oldest modified time a log can have to hold limits worth showing. */
     let session = null
     let limitsScan = null
+    let isLimitsKept = false
     const limitsCutoff = now.getTime() - limitsMaxAgeMs
 
     for (const log of logs) {
@@ -101,18 +132,33 @@ function createCodexReader({ stat } = {}) {
 
       if (session && !canHoldNewerLimits) break
 
-      /** The log's head, and whether it's the newest log in the workspace. */
+      /** The log's head, or null when it can't be read and wasn't read before. */
       const head = await heads.read(log.filePath, log.size)
+
+      // A log that can't be read keeps its last reading, and one with none is skipped for this read.
+      if (!head) {
+        logsReason ??= 'unreadable'
+        continue
+      }
+
+      /** Whether it's the newest log in the workspace. */
       const isWorkspaceLog = !session && isInWorkspace(head.cwd, folders)
 
       if (!isWorkspaceLog && !canHoldNewerLimits) continue
 
-      /** The log's latest token counts. */
+      /** The log's latest token counts, and why its scan failed. */
       const scan = await scanner.scan(log.filePath, log)
+      const scanReason = scanner.reason(log.filePath) ?? scan.limitsReason
+
+      logsReason ??= scanReason
+
+      if (scanReason === 'unreadable' && !scanner.has(log.filePath)) continue
 
       if (isWorkspaceLog) {
         /** Session titles by id. */
         const titles = await readTitles(homeDirectory)
+
+        lastFailures.titles = readTitles.reason()
 
         /** Live activity for the selected rollout, when the wrapper confirms it. */
         const liveActivity = head.id ? getWaiting(homeDirectory, head.id, now) : null
@@ -128,24 +174,40 @@ function createCodexReader({ stat } = {}) {
         }
       }
 
-      if (canHoldNewerLimits && scan.limits && (!limitsScan || limitsTime(scan) > limitsTime(limitsScan))) limitsScan = scan
+      if (canHoldNewerLimits && scan.limits && (!limitsScan || limitsTime(scan) > limitsTime(limitsScan))) {
+        limitsScan = scan
+        isLimitsKept = Boolean(scanReason)
+      }
     }
 
     /** Whether the live limits are newer than the logs' latest limits. */
     const isLiveNewer = Boolean(live?.limits) && (!limitsScan?.limitsAt || live.readAt > limitsScan.limitsAt)
 
+    /** The logs' limits, marked as kept when their log couldn't be read or its latest limits changed shape. */
+    const logLimits = limitsScan?.limits && isLimitsKept ? keepLimits(limitsScan.limits, limitsScan.limitsAt) : limitsScan?.limits
+
+    /** How Codex signs in. */
+    const access = await readAccess(homeDirectory)
+
+    lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: readAccess.reason() }
+
     return {
       session,
-      limits: (isLiveNewer ? live.limits : limitsScan?.limits) ?? emptyLimits(),
+      limits: (isLiveNewer ? live.limits : logLimits) ?? emptyLimits(),
       limitsUpdatedAt: (isLiveNewer ? live.readAt : limitsScan?.limitsAt) ?? null,
       plan: limitsScan?.plan ?? null,
       // Only a ChatGPT sign-in reports a plan or live limits, so either stands in when the auth file doesn't say.
-      access: (await readAccess(homeDirectory)) ?? (limitsScan?.plan || live?.limits ? 'subscription' : null),
+      access: access ?? (limitsScan?.plan || live?.limits ? 'subscription' : null),
       resets: live?.resets ?? null,
     }
   }
 
-  return readCodexUsage
+  /**
+   * Give why each input failed in the last read.
+   * @returns {CodexFailures} Each input's reason code, or null for one that didn't fail.
+   */
+  const failures = () => ({ ...lastFailures })
+  return Object.assign(readCodexUsage, { failures })
 }
 
 export { createCodexReader }

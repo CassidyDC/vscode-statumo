@@ -1,6 +1,6 @@
 /**
  * Codex session titles.
- * @file Read session titles from the end of Codex's session index, then only what was appended.
+ * @file Read session titles from the end of Codex's session index, then only what was appended, keeping the last titles while the index can't be read.
  */
 
 import path from 'node:path'
@@ -37,7 +37,7 @@ function foldTitles(lines, titles) {
 
 /**
  * Create a reader of Codex's session titles.
- * @returns {(homeDirectory: string) => Promise<Map<string, string>>} Reads titles by session id from a Codex home folder.
+ * @returns {((homeDirectory: string) => Promise<Map<string, string>>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads titles by session id from a Codex home folder, and gives why its last read failed.
  */
 function createTitleReader() {
   /** The session index's scanner. */
@@ -54,20 +54,44 @@ function createTitleReader() {
     isSettled: () => true,
   })
 
+  /** The index file last read. */
+  let lastPath = null
+
   /**
-   * Read session titles from Codex's session index.
+   * Read session titles from Codex's session index, or the last titles when it can't be read.
    * @param {string} homeDirectory - The Codex home folder.
    * @returns {Promise<Map<string, string>>} Titles by session id.
    */
   async function readTitles(homeDirectory) {
-    /** The index file, and its stats. */
+    /** The index file. */
     const filePath = path.join(homeDirectory, 'session_index.jsonl')
-    const stats = await statFile(filePath)
-    if (!stats) return new Map()
+
+    lastPath = filePath
+    scanner.retain([filePath])
+
+    /** The index's stats. */
+    let stats
+
+    try {
+      stats = await statFile(filePath)
+    } catch {
+      return scanner.fail(filePath)
+    }
+
+    if (!stats) {
+      scanner.forget(filePath)
+      return new Map()
+    }
+
     return scanner.scan(filePath, stats)
   }
 
-  return readTitles
+  /**
+   * Give why the last read of the session index failed.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   */
+  const reason = () => (lastPath ? scanner.reason(lastPath) : null)
+  return Object.assign(readTitles, { reason })
 }
 
-export { createTitleReader }
+export { createTitleReader, foldTitles }

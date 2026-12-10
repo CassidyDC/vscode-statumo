@@ -9,6 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createClaudeReader, pruneClaudeSessions } from '../../src/providers/claude/index.js'
+import { emptyScan, foldTranscript } from '../../src/providers/claude/transcript.js'
+import { shownLimit } from '../../src/usage/levels.js'
 import { buildItemView } from '../../src/view/item-view.js'
 
 /**
@@ -703,4 +705,186 @@ test('Claude: prunes status files a day old, and status folders left empty', asy
   assert.equal(await pruneClaudeSessions({ configDirectory, maxAgeMs: 30 * 86_400_000, now: new Date() }), 2)
   assert.deepEqual(await fs.readdir(folder), ['live.json'])
   await assert.rejects(fs.stat(path.join(configDirectory, 'statumo', 'sessions', 'gone.status')), { code: 'ENOENT' })
+})
+
+/**
+ * Whether file permissions can make a file unreadable here: not on Windows, and not as root, who can read any file.
+ * @type {boolean}
+ */
+const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0
+
+test('Claude: folding transcript rows one at a time gives the same scan as folding them together', () => {
+  /** Transcript rows that cover each kind of row the fold reads. */
+  const lines = [
+    row({ type: 'ai-title', aiTitle: 'First AI title' }),
+    row({ type: 'user', message: { content: 'hello' } }),
+    limitRow('You\'ve hit your 5-hour limit · resets 12:40am (Asia/Bangkok)', '2026-11-22T15:30:00.000Z'),
+    row({ type: 'custom-title', customTitle: 'My title' }),
+    limitRow('You\'ve hit your weekly limit', '2026-11-22T16:00:00.000Z'),
+    row({ type: 'ai-title', aiTitle: 'Later AI title' }),
+  ].map(line => line.trimEnd())
+  assert.deepEqual(lines.reduce((scan, line) => foldTranscript([line], scan), emptyScan), foldTranscript(lines, emptyScan))
+})
+
+test('Claude: a session, limits, transcript, or account file that can\'t be read keeps its last value, and the rest still reads', { skip: !canDenyRead }, async () => {
+  /** The config folder, its files, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-unreadable')
+  const transcriptPath = path.join(configDirectory, 'projects', '-work-project', 'session.jsonl')
+  const sessionsFolder = path.join(configDirectory, 'statumo', 'sessions')
+  const limitsPath = path.join(configDirectory, 'statumo', 'limits.json')
+  const accountPath = path.join(configDirectory, '.claude.json')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage for the workspace.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  await writeSession(configDirectory, 'session', { cwd: '/work/project', transcriptPath, context: { tokens: 10_000, window: 1_000_000, percent: 1 } })
+  await writeFile(transcriptPath, row({ type: 'ai-title', aiTitle: 'First title' }))
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 40, resetsAt: '2026-11-22T12:00:00.000Z' }], new Date('2026-11-22T09:00:00.000Z'))
+  await writeUsageCache(configDirectory, { fetchedAt: '2026-11-22T08:00:00.000Z', utilization: { seven_day_fable: null, limits: [fableEntry(30)] } })
+
+  /** The first reading. */
+  const usage = await read()
+
+  assert.equal(usage.session.title, 'First title')
+  assert.equal(usage.limits.fiveHour.percentUsed, 40)
+  assert.equal(usage.limits.sevenDayFable.percentUsed, 30)
+  assert.equal(usage.plan, 'Max')
+
+  // Each file changes, and then can't be read.
+  await fs.appendFile(transcriptPath, row({ type: 'ai-title', aiTitle: 'Second title' }))
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 60, resetsAt: '2026-11-22T12:00:00.000Z' }], new Date('2026-11-22T10:00:00.000Z'))
+  await writeUsageCache(configDirectory, { fetchedAt: '2026-11-22T10:00:00.000Z', utilization: { seven_day_fable: null, limits: [fableEntry(50)] } })
+  await writeSession(configDirectory, 'session', { cwd: '/work/project', transcriptPath, context: { tokens: 20_000, window: 1_000_000, percent: 2 } })
+
+  for (const filePath of [transcriptPath, limitsPath, accountPath, sessionsFolder]) await fs.chmod(filePath, 0o000)
+
+  /** The reading while none of them can be read. */
+  let kept
+
+  try {
+    kept = await read()
+  } finally {
+    for (const filePath of [transcriptPath, limitsPath, accountPath]) await fs.chmod(filePath, 0o600)
+
+    await fs.chmod(sessionsFolder, 0o700)
+  }
+
+  assert.equal(kept.session.title, 'First title')
+  assert.equal(kept.session.context.tokens, 10_000)
+  assert.equal(kept.limits.fiveHour.percentUsed, 40)
+  assert.equal(kept.limits.fiveHour.isKept, true)
+  assert.equal(kept.limits.sevenDayFable.percentUsed, 30)
+  assert.equal(kept.limits.sevenDayFable.isKept, true)
+  assert.equal(kept.plan, 'Max')
+  assert.deepEqual(readClaudeUsage.failures(), { sessions: 'unreadable', statuses: 'unreadable', limits: 'unreadable', account: 'unreadable', usageCache: null, transcripts: 'unreadable' })
+
+  // A kept limit past its reset shows as not reported, not as 0%.
+  assert.equal(shownLimit(kept.limits.fiveHour, 'fiveHour', new Date('2026-11-22T12:00:01.000Z')), null)
+
+  /** The reading once they can be read again, though their modified times didn't change. */
+  const recovered = await read()
+
+  assert.equal(recovered.session.title, 'Second title')
+  assert.equal(recovered.session.context.tokens, 20_000)
+  assert.equal(recovered.limits.fiveHour.percentUsed, 60)
+  assert.equal(recovered.limits.fiveHour.isKept, undefined)
+  assert.equal(recovered.limits.sevenDayFable.percentUsed, 50)
+  assert.deepEqual(Object.values(readClaudeUsage.failures()), [null, null, null, null, null, null])
+
+  await fs.rm(limitsPath)
+
+  assert.equal((await read()).limits.fiveHour, null)
+})
+
+test('Claude: a usage cache whose shape changed keeps the last cache for the same account, with the other fields read fresh', async () => {
+  /** The config folder, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-cache-shape')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage for the workspace.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  /**
+   * Write the config file with an account, a plan, and a usage cache.
+   * @param {object} options - What the file holds.
+   * @param {any} options.utilization - The usage cache's `utilization` value.
+   * @param {string} [options.account] - The signed-in account, which also owns the cache.
+   * @param {string} [options.type] - The account's organization type.
+   * @returns {Promise<void>} Resolves once written.
+   */
+  const writeAccount = ({ utilization, account = 'account-a', type = 'claude_max' }) => writeFile(path.join(configDirectory, '.claude.json'), JSON.stringify({
+    oauthAccount: { accountUuid: account, organizationType: type },
+    cachedUsageUtilization: { fetchedAtMs: Date.parse('2026-11-22T08:00:00.000Z'), accountUuid: account, utilization },
+  }))
+
+  await writeAccount({ utilization: { five_hour: { utilization: 30, resets_at: '2026-11-22T12:00:00.000Z' }, seven_day: null } })
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 30)
+
+  await writeAccount({ utilization: { session_window: { percent: 50 } }, type: 'claude_pro' })
+
+  /** The reading after the cache changed shape. */
+  const changed = await read()
+
+  assert.equal(changed.plan, 'Pro')
+  assert.equal(changed.limits.fiveHour.percentUsed, 30)
+  assert.equal(changed.limits.fiveHour.isKept, true)
+  assert.equal(changed.limits.fiveHour.observedAt.toISOString(), '2026-11-22T08:00:00.000Z')
+  assert.equal(readClaudeUsage.failures().usageCache, 'invalidResponse')
+  assert.equal(readClaudeUsage.failures().account, null)
+
+  // A window that's an object without `utilization` changed shape too.
+  await writeAccount({ utilization: { five_hour: { percent: 50 }, seven_day: null } })
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 30)
+  assert.equal(readClaudeUsage.failures().usageCache, 'invalidResponse')
+
+  // Another account's cache is never kept for this one.
+  await writeAccount({ utilization: { session_window: { percent: 50 } }, account: 'account-b' })
+
+  assert.equal(await read(), null)
+
+  // A null record is an empty reading.
+  await writeAccount({ utilization: null })
+
+  assert.equal(await read(), null)
+  assert.equal(readClaudeUsage.failures().usageCache, null)
+})
+
+test('Claude: a limits entry of a known kind without a percentage keeps the last limits, while unknown kinds read as empty', async () => {
+  /** The config folder, and the reader under test. */
+  const configDirectory = path.join(root, 'claude-limits-shape')
+  const readClaudeUsage = createClaudeReader()
+
+  /**
+   * Read the usage for the workspace.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage | null>} The usage.
+   */
+  const read = () => readClaudeUsage({ configDirectory, folders: ['/work/project'] })
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 40 }, { kind: 'seven_day', percentUsed: 10 }], new Date('2026-11-22T09:00:00.000Z'))
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 40)
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', used: 50 }, { kind: 'seven_day', percentUsed: 12 }], new Date('2026-11-22T10:00:00.000Z'))
+
+  /** The reading after the file changed shape. */
+  const changed = await read()
+
+  assert.deepEqual([changed.limits.fiveHour.percentUsed, changed.limits.sevenDay.percentUsed], [40, 10])
+  assert.equal(changed.limits.fiveHour.isKept, true)
+  assert.equal(changed.limitsUpdatedAt.toISOString(), '2026-11-22T09:00:00.000Z')
+  assert.equal(readClaudeUsage.failures().limits, 'invalidResponse')
+
+  await writeLimits(configDirectory, [{ kind: 'spend_limit', percentUsed: 5 }], new Date('2026-11-22T11:00:00.000Z'))
+
+  assert.equal(await read(), null)
+  assert.equal(readClaudeUsage.failures().limits, null)
 })

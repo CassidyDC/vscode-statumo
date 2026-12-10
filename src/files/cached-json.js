@@ -1,6 +1,6 @@
 /**
  * Cached JSON file reader.
- * @file Read small JSON files, reusing each file's last reading while it's unchanged and keeping the last good one while it's broken.
+ * @file Read small JSON files, reusing each file's last reading while it's unchanged and keeping the last good one while it's broken or can't be read.
  */
 
 import fs from 'node:fs/promises'
@@ -19,6 +19,7 @@ import { parseJson, statFile } from './files.js'
  * @template T
  * @typedef {object} CachedJsonReader
  * @property {(filePath: string) => Promise<JsonReading<T> | null>} read - Reads a file, or resolves null when it's missing or has never held a valid value.
+ * @property {(filePath: string) => import('../usage/reasons.js').ReasonCode | null} reason - Gives why a file's last read failed, `unreadable` or `invalidResponse`, or null when it didn't.
  * @property {(filePaths: Iterable<string>) => void} retain - Forgets every cached file not in the list.
  * @property {(filePath: string) => void} forget - Forgets one cached file.
  */
@@ -27,18 +28,63 @@ import { parseJson, statFile } from './files.js'
  * Create a reader that turns JSON files into values, reusing a file's reading while its modified
  * time and size are unchanged.
  *
- * A file caught mid-write fails to parse. Then, or when the converter rejects the file by
- * returning undefined, the reader keeps the last good reading until the file settles.
+ * A file caught mid-write fails to parse. Then, or when the converter rejects the file by returning
+ * undefined or throws, the reader keeps the last good reading, with `invalidResponse`, until the file
+ * changes. A file that can't be stat-ed or read keeps it too, with `unreadable`, and is read again at
+ * the next call, since a fixed permission doesn't change the file's modified time. A missing file
+ * reads as null at once.
  * @template T
  * @param {(data: any) => T | undefined} convert - Turns the parsed JSON into a value, or returns undefined to reject it.
  * @returns {CachedJsonReader<T>} The reader.
  */
 function createCachedJson(convert) {
   /**
-   * Each file's size and modified time when last read, and the reading kept for it.
-   * @type {Map<string, { mtimeMs: number, size: number, reading: JsonReading<T> | null }>}
+   * Each file's size and modified time when last read, the reading kept for it, and why that read failed.
+   * @type {Map<string, { mtimeMs: number, size: number, reading: JsonReading<T> | null, reason: import('../usage/reasons.js').ReasonCode | null }>}
    */
   const cache = new Map()
+
+  /**
+   * The files whose last read couldn't stat or read them, which isn't cached against their stats.
+   * @type {Set<string>}
+   */
+  const unreadable = new Set()
+
+  /**
+   * Keep a file's last good reading after it couldn't be stat-ed or read.
+   * @param {string} filePath - The file.
+   * @returns {JsonReading<T> | null} The last good reading, or null when there's none.
+   */
+  function keep(filePath) {
+    unreadable.add(filePath)
+    return cache.get(filePath)?.reading ?? null
+  }
+
+  /**
+   * Forget a file that's gone, so it reads as null at once.
+   * @param {string} filePath - The file.
+   * @returns {null} Always null.
+   */
+  function clear(filePath) {
+    cache.delete(filePath)
+    unreadable.delete(filePath)
+    return null
+  }
+
+  /**
+   * Convert parsed JSON, counting a converter that throws as one that rejects the file.
+   * @param {any} data - The parsed JSON, or undefined when the file isn't valid JSON.
+   * @returns {T | undefined} The value, or undefined.
+   */
+  function convertSafely(data) {
+    if (data === undefined) return undefined
+
+    try {
+      return convert(data)
+    } catch {
+      return undefined
+    }
+  }
 
   /**
    * Read a file, reusing its cached reading while it's unchanged.
@@ -47,29 +93,52 @@ function createCachedJson(convert) {
    */
   async function read(filePath) {
     /** The file's current stats. */
-    const stats = await statFile(filePath)
+    let stats
 
-    if (!stats) {
-      cache.delete(filePath)
-      return null
+    try {
+      stats = await statFile(filePath)
+    } catch {
+      return keep(filePath)
     }
+
+    if (!stats) return clear(filePath)
 
     /** The file's cached entry. */
     const cached = cache.get(filePath)
 
-    if (cached?.mtimeMs === stats.mtimeMs && cached.size === stats.size) return cached.reading
+    if (cached?.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+      unreadable.delete(filePath)
+      return cached.reading
+    }
 
-    /** The file's text, its parsed JSON, and the converted value. */
-    const text = await fs.readFile(filePath, 'utf8').catch(() => undefined)
-    const data = text === undefined ? undefined : parseJson(text)
-    const value = data === undefined ? undefined : convert(data)
+    /** The file's text. */
+    let text
+
+    try {
+      text = await fs.readFile(filePath, 'utf8')
+    } catch (error) {
+      return error?.code === 'ENOENT' ? clear(filePath) : keep(filePath)
+    }
+
+    /** The converted value, or undefined when the file is broken or rejected. */
+    const value = convertSafely(parseJson(text))
 
     /** The new reading, or the last good one when the file is broken or rejected. */
     const reading = value === undefined ? (cached?.reading ?? null) : { value, mtimeMs: stats.mtimeMs }
 
-    cache.set(filePath, { mtimeMs: stats.mtimeMs, size: stats.size, reading })
+    cache.set(filePath, { mtimeMs: stats.mtimeMs, size: stats.size, reading, reason: value === undefined ? 'invalidResponse' : null })
+    unreadable.delete(filePath)
 
     return reading
+  }
+
+  /**
+   * Give why a file's last read failed.
+   * @param {string} filePath - The file.
+   * @returns {import('../usage/reasons.js').ReasonCode | null} `unreadable` for a file that couldn't be stat-ed or read, `invalidResponse` for one that's broken or rejected, or null.
+   */
+  function reason(filePath) {
+    return unreadable.has(filePath) ? 'unreadable' : (cache.get(filePath)?.reason ?? null)
   }
 
   /**
@@ -81,8 +150,8 @@ function createCachedJson(convert) {
     /** The files to keep. */
     const kept = new Set(filePaths)
 
-    for (const filePath of cache.keys()) {
-      if (!kept.has(filePath)) cache.delete(filePath)
+    for (const filePath of [...cache.keys(), ...unreadable]) {
+      if (!kept.has(filePath)) clear(filePath)
     }
   }
 
@@ -92,10 +161,10 @@ function createCachedJson(convert) {
    * @returns {void}
    */
   function forget(filePath) {
-    cache.delete(filePath)
+    clear(filePath)
   }
 
-  return { read, retain, forget }
+  return { read, reason, retain, forget }
 }
 
 export { createCachedJson }

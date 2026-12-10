@@ -177,11 +177,13 @@ function foldTranscript(lines, scan) {
  * @typedef {object} Transcript
  * @property {string | null} title - The latest title the user set, or else the latest one Claude generated.
  * @property {LimitHits} limitHits - The latest turns stopped at the 5-hour and weekly limits.
+ * @property {boolean} [isKept] - Whether this is the transcript's last reading, kept after it couldn't be read.
  */
 
 /**
- * Create a reader of session transcripts, which reads only what each transcript appended since the last read.
- * @returns {(transcriptPaths: readonly string[]) => Promise<Array<Transcript | null>>} Reads transcripts, forgetting any not listed.
+ * Create a reader of session transcripts, which reads only what each transcript appended since the
+ * last read, and keeps a transcript's last reading while it can't be read.
+ * @returns {((transcriptPaths: readonly string[]) => Promise<Array<Transcript | null>>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads transcripts, forgetting any not listed, and gives why its last read failed.
  */
 function createTranscriptReader() {
   /** The transcripts' scanner. */
@@ -199,19 +201,38 @@ function createTranscriptReader() {
     isSettled: scan => Boolean(scan.custom || scan.ai),
   })
 
+  /** The transcripts last read. */
+  let lastPaths = []
+
   /**
    * Read one transcript's title and latest stop at each limit.
    * @param {string} transcriptPath - The session's transcript.
-   * @returns {Promise<Transcript | null>} What the transcript shows, or null when it's missing.
+   * @returns {Promise<Transcript | null>} What the transcript shows, or null when it's missing, or can't be read and wasn't read before.
    */
   async function readTranscript(transcriptPath) {
-    /** The transcript's stats. */
-    const stats = await statFile(transcriptPath)
-    if (!stats) return null
+    /** The transcript's stats, and its scan. */
+    let stats
+    let scan
 
-    /** The transcript's scan. */
-    const scan = await scanner.scan(transcriptPath, stats)
-    return { title: scan.custom ?? scan.ai, limitHits: scan.limitHits }
+    try {
+      stats = await statFile(transcriptPath)
+    } catch {
+      scan = scanner.fail(transcriptPath)
+    }
+
+    if (!scan && !stats) {
+      scanner.forget(transcriptPath)
+      return null
+    }
+
+    scan ??= await scanner.scan(transcriptPath, stats)
+
+    /** Whether the scan is the last one, kept after the transcript couldn't be read. */
+    const isKept = scanner.reason(transcriptPath) === 'unreadable'
+
+    if (isKept && !scanner.has(transcriptPath)) return null
+
+    return { title: scan.custom ?? scan.ai, limitHits: scan.limitHits, ...(isKept && { isKept }) }
   }
 
   /**
@@ -220,11 +241,17 @@ function createTranscriptReader() {
    * @returns {Promise<Array<Transcript | null>>} What each transcript shows, in order, or null for each one that's missing.
    */
   async function readTranscripts(transcriptPaths) {
+    lastPaths = [...transcriptPaths]
     scanner.retain(transcriptPaths)
     return Promise.all(transcriptPaths.map(readTranscript))
   }
 
-  return readTranscripts
+  /**
+   * Give why the last read of the transcripts failed.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   */
+  const reason = () => lastPaths.map(scanner.reason).find(Boolean) ?? null
+  return Object.assign(readTranscripts, { reason })
 }
 
-export { createTranscriptReader }
+export { createTranscriptReader, emptyScan, foldTranscript }

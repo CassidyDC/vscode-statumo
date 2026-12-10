@@ -9,8 +9,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createCodexReader } from '../../src/providers/codex/index.js'
+import { emptyScan, foldTokenCounts } from '../../src/providers/codex/scan.js'
+import { foldTitles } from '../../src/providers/codex/titles.js'
 import { resolveActivity } from '../../src/usage/activity.js'
-import { isContextStale } from '../../src/usage/levels.js'
+import { isContextStale, shownLimit } from '../../src/usage/levels.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -33,9 +35,11 @@ after(async () => {
  * @param {number} [options.tokens] - Tokens in the context window; omitted for an event with no info.
  * @param {object | null} [options.primary] - The first rate-limit window.
  * @param {object | null} [options.secondary] - The second rate-limit window.
+ * @param {string} [options.limitId] - The limit bucket the event names, such as `codex` or `premium`; none by default.
+ * @param {any} [options.rateLimits] - The event's whole `rate_limits`, in place of one built from the other options.
  * @returns {string} The JSON line.
  */
-function tokenCount({ timestamp, tokens, primary = null, secondary = null }) {
+function tokenCount({ timestamp, tokens, primary = null, secondary = null, limitId, rateLimits }) {
   /** The event's token info, or null for an event with none. */
   const info = tokens === undefined
     ? null
@@ -44,9 +48,28 @@ function tokenCount({ timestamp, tokens, primary = null, secondary = null }) {
   return JSON.stringify({
     timestamp,
     type: 'event_msg',
-    payload: { type: 'token_count', info, rate_limits: { primary, secondary, plan_type: 'plus' } },
+    payload: { type: 'token_count', info, rate_limits: rateLimits === undefined ? { ...(limitId && { limit_id: limitId }), primary, secondary, plan_type: 'plus' } : rateLimits },
   })
 }
+
+/**
+ * Build a line for a turn Codex ended at a usage limit.
+ * @param {string} timestamp - When the error was logged.
+ * @returns {string} The JSON line.
+ */
+function usageLimitError(timestamp) {
+  return JSON.stringify({
+    timestamp,
+    type: 'event_msg',
+    payload: { type: 'task_complete', error: { message: 'You’ve hit your usage limit.', codex_error_info: 'usage_limit_exceeded' } },
+  })
+}
+
+/**
+ * Whether file permissions can make a file unreadable here: not on Windows, and not as root, who can read any file.
+ * @type {boolean}
+ */
+const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0
 
 /**
  * Find today's session log folder under a Codex home folder.
@@ -538,4 +561,351 @@ test('Codex: picks up a workspace log between full passes, and other logs at the
   assert.equal(between.session.context.tokens, 25_000)
   assert.equal(between.limits.fiveHour, null)
   assert.equal((await readCodexUsage({ homeDirectory, folders: ['/work/project'], now, full: true })).limits.fiveHour.percentUsed, 55)
+})
+
+test('Codex: folding log lines or session index rows one at a time gives the same state as folding them together', () => {
+  /** When the windows reset, in epoch seconds, and the two windows of a `codex` event. */
+  const resetsAt = 1_800_000_000
+  const primary = { used_percent: 40, window_minutes: 300, resets_at: resetsAt }
+  const secondary = { used_percent: 20, window_minutes: 10_080, resets_at: resetsAt + 86_400 }
+
+  /** Log lines that cover each kind of event the fold reads, including other buckets and changed shapes. */
+  const lines = [
+    JSON.stringify({ type: 'session_meta', payload: { id: 'a', cwd: '/work/project' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+    tokenCount({ timestamp: '2026-11-22T09:00:00.000Z', tokens: 10_000, primary, secondary, limitId: 'codex' }),
+    tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 12_000, limitId: 'premium' }),
+    usageLimitError('2026-11-22T09:01:01.000Z'),
+    tokenCount({ timestamp: '2026-11-22T09:02:00.000Z', tokens: 14_000, primary: { window_minutes: 300 }, secondary, limitId: 'codex' }),
+    tokenCount({ timestamp: '2026-11-22T09:03:00.000Z', rateLimits: { limit_id: 'codex', plan_type: 'plus' } }),
+    tokenCount({ timestamp: '2026-11-22T09:04:00.000Z', tokens: 15_000, primary: { ...primary, used_percent: 60 }, secondary }),
+    usageLimitError('2026-11-22T09:04:01.000Z'),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete' } }),
+    tokenCount({ timestamp: '2026-11-22T09:05:00.000Z', tokens: 16_000, primary: { ...primary, used_percent: 5 }, secondary, limitId: 'codex' }),
+    tokenCount({ timestamp: '2026-11-22T09:06:00.000Z', primary: { used_percent: 90, window_minutes: 300 }, limitId: 'premium' }),
+    usageLimitError('2026-11-22T09:06:01.000Z'),
+  ]
+
+  for (let count = 1; count <= lines.length; count += 1) {
+    /** The first lines, folded together and one at a time. */
+    const prefix = lines.slice(0, count)
+
+    assert.deepEqual(prefix.reduce((scan, line) => foldTokenCounts([line], scan), emptyScan), foldTokenCounts(prefix, emptyScan))
+  }
+
+  /** Session index rows, including ones without a title. */
+  const rows = [
+    JSON.stringify({ id: 'a', thread_name: 'First' }),
+    JSON.stringify({ id: 'b', thread_name: ' ' }),
+    JSON.stringify({ id: 'a', thread_name: 'Renamed' }),
+    JSON.stringify({ id: 'c' }),
+  ]
+  assert.deepEqual(rows.reduce((titles, line) => foldTitles([line], titles), new Map()), foldTitles(rows, new Map()))
+})
+
+test('Codex: reads only the codex bucket\'s limits, and infers a stop only after an event for that bucket', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's id. */
+  const homeDirectory = path.join(root, 'codex-buckets')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const id = '05e600e0-4500-7642-bd37-dc1c8bda390f'
+
+  /** The session's log, and when its windows reset in epoch seconds. */
+  const logPath = path.join(day, `rollout-2026-11-22T09-00-00-${id}.jsonl`)
+  const resetsAt = Math.floor(now.getTime() / 1000) + 3600
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Read the 5-hour and weekly percentages.
+   * @returns {Promise<Array<number | undefined>>} The two percentages.
+   */
+  const readPercents = async () => {
+    /** The usage. */
+    const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+    return [usage.limits.fiveHour?.percentUsed, usage.limits.sevenDay?.percentUsed]
+  }
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    tokenCount({
+      timestamp: '2026-11-22T09:01:00.000Z',
+      tokens: 40_000,
+      primary: { used_percent: 40, window_minutes: 300, resets_at: resetsAt },
+      secondary: { used_percent: 20, window_minutes: 10_080, resets_at: resetsAt + 86_400 },
+      limitId: 'codex',
+    }),
+    tokenCount({
+      timestamp: '2026-11-22T09:02:00.000Z',
+      tokens: 50_000,
+      primary: { used_percent: 95, window_minutes: 300, resets_at: resetsAt },
+      secondary: { used_percent: 80, window_minutes: 10_080, resets_at: resetsAt + 86_400 },
+      limitId: 'premium',
+    }),
+  ].join('\n')}\n`)
+
+  /** The first reading, whose context still comes from the other bucket's event. */
+  const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  assert.deepEqual([usage.limits.fiveHour.percentUsed, usage.limits.sevenDay.percentUsed], [40, 20])
+  assert.equal(usage.session.context.tokens, 50_000)
+
+  // The error arrives in a later batch than the other bucket's event before it.
+  await fs.appendFile(logPath, `${usageLimitError('2026-11-22T09:02:01.000Z')}\n`)
+
+  assert.deepEqual(await readPercents(), [40, 20])
+
+  // An error in the same batch as the other bucket's event.
+  await fs.appendFile(logPath, `${[
+    tokenCount({ timestamp: '2026-11-22T09:03:00.000Z', primary: null, secondary: null, limitId: 'premium' }),
+    usageLimitError('2026-11-22T09:03:01.000Z'),
+  ].join('\n')}\n`)
+
+  assert.deepEqual(await readPercents(), [40, 20])
+
+  // After an event for the codex bucket, in a batch before the error, the error marks the fullest window full.
+  await fs.appendFile(logPath, `${tokenCount({
+    timestamp: '2026-11-22T09:04:00.000Z',
+    primary: { used_percent: 97, window_minutes: 300, resets_at: resetsAt },
+    secondary: { used_percent: 30, window_minutes: 10_080, resets_at: resetsAt + 86_400 },
+    limitId: 'codex',
+  })}\n`)
+
+  assert.deepEqual(await readPercents(), [97, 30])
+
+  await fs.appendFile(logPath, `${usageLimitError('2026-11-22T09:04:01.000Z')}\n`)
+
+  assert.deepEqual(await readPercents(), [100, 30])
+  assert.deepEqual(readCodexUsage.failures(), { logs: null, titles: null, auth: null })
+})
+
+test('Codex: skips limits whose shape changed, keeping the earlier ones as kept, while null windows read as empty', async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's id. */
+  const homeDirectory = path.join(root, 'codex-changed-shape')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const id = '06f700f0-4500-7642-bd37-dc1c8bda390f'
+
+  /** The session's log, when its windows reset in epoch seconds, and its two windows. */
+  const logPath = path.join(day, `rollout-2026-11-22T09-00-00-${id}.jsonl`)
+  const resetsAt = Math.floor(now.getTime() / 1000) + 3600
+  const primary = { used_percent: 40, window_minutes: 300, resets_at: resetsAt }
+  const secondary = { used_percent: 20, window_minutes: 10_080, resets_at: resetsAt + 86_400 }
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Read the usage.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 40_000, primary, secondary }),
+    tokenCount({ timestamp: '2026-11-22T09:02:00.000Z', tokens: 41_000, primary: null, secondary: null }),
+  ].join('\n')}\n`)
+
+  /** The first reading, whose latest event has both windows null, an empty reading. */
+  const usage = await read()
+
+  assert.deepEqual(usage.limits.fiveHour, { percentUsed: 40, resetsAt: new Date(resetsAt * 1000) })
+  assert.equal(readCodexUsage.failures().logs, null)
+
+  // A window without `used_percent` skips the event's limits whole, so the weekly window stays too.
+  await fs.appendFile(logPath, `${tokenCount({ timestamp: '2026-11-22T09:03:00.000Z', primary: { window_minutes: 300, resets_at: resetsAt }, secondary: { ...secondary, used_percent: 90 } })}\n`)
+
+  /** The reading after the changed event. */
+  const changed = await read()
+
+  assert.deepEqual([changed.limits.fiveHour.percentUsed, changed.limits.sevenDay.percentUsed], [40, 20])
+  assert.equal(changed.limits.fiveHour.isKept, true)
+  assert.equal(changed.limits.fiveHour.observedAt.toISOString(), '2026-11-22T09:01:00.000Z')
+  assert.equal(readCodexUsage.failures().logs, 'invalidResponse')
+
+  // A kept limit past its reset shows as not reported, not as 0%.
+  assert.equal(shownLimit(changed.limits.fiveHour, 'fiveHour', new Date((resetsAt + 1) * 1000)), null)
+
+  // Rate limits with neither window key changed shape too.
+  await fs.appendFile(logPath, `${tokenCount({ timestamp: '2026-11-22T09:04:00.000Z', rateLimits: { limit_id: 'codex', plan_type: 'plus', windows: [] } })}\n`)
+
+  assert.equal((await read()).limits.fiveHour.percentUsed, 40)
+  assert.equal(readCodexUsage.failures().logs, 'invalidResponse')
+
+  await fs.appendFile(logPath, `${tokenCount({ timestamp: '2026-11-22T09:05:00.000Z', primary: { ...primary, used_percent: 50 }, secondary })}\n`)
+
+  /** The reading after a readable event. */
+  const recovered = await read()
+
+  assert.deepEqual(recovered.limits.fiveHour, { percentUsed: 50, resetsAt: new Date(resetsAt * 1000) })
+  assert.equal(readCodexUsage.failures().logs, null)
+})
+
+test('Codex: a session log that can\'t be read keeps its reading and the item stays on the same chat, and a removed log clears it', { skip: !canDenyRead }, async () => {
+  /** The Codex home folder, the current time, and today's log folder. */
+  const homeDirectory = path.join(root, 'codex-unreadable-log')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+
+  /** The workspace's newer and older chats, their logs, and when their windows reset in epoch seconds. */
+  const newerId = '07a800a0-4500-7642-bd37-dc1c8bda390f'
+  const olderId = '07a800a0-4500-7642-bd37-dc1c8bda3900'
+  const newerPath = path.join(day, `rollout-2026-11-22T10-00-00-${newerId}.jsonl`)
+  const olderPath = path.join(day, `rollout-2026-11-22T09-00-00-${olderId}.jsonl`)
+  const resetsAt = Math.floor(now.getTime() / 1000) + 3600
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Read the usage.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(olderPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id: olderId, cwd: '/work/project' } }),
+    tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 10_000 }),
+  ].join('\n')}\n`)
+
+  await fs.utimes(olderPath, new Date(now.getTime() - 60_000), new Date(now.getTime() - 60_000))
+  await fs.writeFile(newerPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id: newerId, cwd: '/work/project' } }),
+    tokenCount({ timestamp: '2026-11-22T10:01:00.000Z', tokens: 40_000, primary: { used_percent: 40, window_minutes: 300, resets_at: resetsAt } }),
+  ].join('\n')}\n`)
+
+  await fs.writeFile(path.join(homeDirectory, 'session_index.jsonl'), `${[
+    JSON.stringify({ id: olderId, thread_name: 'Older chat' }),
+    JSON.stringify({ id: newerId, thread_name: 'Newer chat' }),
+  ].join('\n')}\n`)
+
+  assert.equal((await read()).session.title, 'Newer chat')
+
+  await fs.appendFile(newerPath, `${tokenCount({ timestamp: '2026-11-22T10:02:00.000Z', tokens: 80_000 })}\n`)
+  await fs.chmod(newerPath, 0o000)
+
+  /** The reading while the newer chat's log can't be read. */
+  const kept = await read()
+
+  await fs.chmod(newerPath, 0o600)
+
+  assert.equal(kept.session.title, 'Newer chat')
+  assert.equal(kept.session.context.tokens, 40_000)
+  assert.equal(kept.limits.fiveHour.percentUsed, 40)
+  assert.equal(kept.limits.fiveHour.isKept, true)
+  assert.equal(readCodexUsage.failures().logs, 'unreadable')
+  assert.equal((await read()).session.context.tokens, 80_000)
+  assert.equal(readCodexUsage.failures().logs, null)
+
+  await fs.rm(newerPath)
+
+  assert.equal((await read()).session.title, 'Older chat')
+})
+
+test('Codex: a day folder that can\'t be listed keeps the logs already known in it', { skip: !canDenyRead }, async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's id. */
+  const homeDirectory = path.join(root, 'codex-unlisted')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const id = '08b900b0-4500-7642-bd37-dc1c8bda390f'
+
+  /** The session's log, and when its window resets in epoch seconds. */
+  const logPath = path.join(day, `rollout-2026-11-22T09-00-00-${id}.jsonl`)
+  const resetsAt = Math.floor(now.getTime() / 1000) + 3600
+
+  /** The reader under test. */
+  const readCodexUsage = createCodexReader()
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(logPath, `${[
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 40_000, primary: { used_percent: 40, window_minutes: 300, resets_at: resetsAt } }),
+  ].join('\n')}\n`)
+
+  await readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+  await fs.chmod(day, 0o000)
+
+  try {
+    /** A full pass while the day folder can't be listed. */
+    const usage = await readCodexUsage({ homeDirectory, folders: ['/work/project'], now, full: true })
+
+    assert.equal(usage.session.context.tokens, 40_000)
+    assert.equal(usage.limits.fiveHour.percentUsed, 40)
+    assert.equal(readCodexUsage.failures().logs, 'unreadable')
+  } finally {
+    await fs.chmod(day, 0o700)
+  }
+
+  await readCodexUsage({ homeDirectory, folders: ['/work/project'], now, full: true })
+
+  assert.equal(readCodexUsage.failures().logs, null)
+})
+
+test('Codex: an auth file or session index that can\'t be read keeps its last value, and a removed one clears it', { skip: !canDenyRead }, async () => {
+  /** The Codex home folder, the current time, today's log folder, and the session's id. */
+  const homeDirectory = path.join(root, 'codex-unreadable-inputs')
+  const now = new Date()
+  const day = dayFolder(homeDirectory, now)
+  const id = '09ca00c0-4500-7642-bd37-dc1c8bda390f'
+
+  /** The auth file, the session index, and the reader under test. */
+  const authPath = path.join(homeDirectory, 'auth.json')
+  const indexPath = path.join(homeDirectory, 'session_index.jsonl')
+  const readCodexUsage = createCodexReader()
+
+  /**
+   * Read the usage.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = () => readCodexUsage({ homeDirectory, folders: ['/work/project'], now })
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(path.join(day, `rollout-2026-11-22T09-00-00-${id}.jsonl`), `${[
+    JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/work/project' } }),
+    tokenCount({ timestamp: '2026-11-22T09:01:00.000Z', tokens: 40_000 }),
+  ].join('\n')}\n`)
+
+  await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'apikey' }))
+  await fs.writeFile(indexPath, `${JSON.stringify({ id, thread_name: 'First title' })}\n`)
+
+  /** The first reading. */
+  const usage = await read()
+
+  assert.equal(usage.access, 'api')
+  assert.equal(usage.session.title, 'First title')
+
+  await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'chatgpt' }))
+  await fs.appendFile(indexPath, `${JSON.stringify({ id, thread_name: 'Renamed' })}\n`)
+  await fs.chmod(authPath, 0o000)
+  await fs.chmod(indexPath, 0o000)
+
+  /** The reading while neither can be read. */
+  const kept = await read()
+
+  await fs.chmod(authPath, 0o600)
+  await fs.chmod(indexPath, 0o600)
+
+  assert.equal(kept.access, 'api')
+  assert.equal(kept.session.title, 'First title')
+  assert.deepEqual(readCodexUsage.failures(), { logs: null, titles: 'unreadable', auth: 'unreadable' })
+
+  /** The reading once both can be read again, though their modified times didn't change. */
+  const recovered = await read()
+
+  assert.equal(recovered.access, 'subscription')
+  assert.equal(recovered.session.title, 'Renamed')
+
+  await fs.rm(authPath)
+  await fs.rm(indexPath)
+
+  /** The reading after both are removed. */
+  const removed = await read()
+
+  assert.equal(removed.access, null)
+  assert.equal(removed.session.title, null)
 })

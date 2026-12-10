@@ -86,6 +86,20 @@ async function listNames(folder) {
 }
 
 /**
+ * List a folder's entry names, or an empty list when the folder is missing, or null when it's there
+ * but can't be listed, such as for a lack of permission, so the caller can keep its last listing.
+ * @param {string} folder - The folder to list.
+ * @returns {Promise<string[] | null>} The entry names, or null.
+ */
+async function listNamesOrNull(folder) {
+  try {
+    return await listNames(folder)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Stat a file, or return undefined when it's gone.
  * @param {string} filePath - The file to stat.
  * @returns {Promise<import('node:fs').Stats | undefined>} The file's stats, or undefined.
@@ -119,4 +133,4 @@ async function writeJsonAtomically(filePath, value) {
   }
 }
 
-export { listNames, parseJson, readLines, readRange, statFile, writeJsonAtomically }
+export { listNames, listNamesOrNull, parseJson, readLines, readRange, statFile, writeJsonAtomically }

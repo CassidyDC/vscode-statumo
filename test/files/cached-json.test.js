@@ -1,6 +1,6 @@
 /**
  * Cached JSON reader tests.
- * @file Check that unchanged files are reused, broken or rejected files keep the last good value, and missing files read as null.
+ * @file Check that unchanged files are reused, broken, rejected, or unreadable files keep the last good value with a reason, and missing files read as null.
  */
 
 import assert from 'node:assert/strict'
@@ -102,4 +102,90 @@ test('forgets files not retained', async () => {
   await reader.read(droppedPath)
 
   assert.equal(conversions, 3)
+})
+
+/**
+ * Whether file permissions can make a file unreadable here: not on Windows, and not as root, who can read any file.
+ * @type {boolean}
+ */
+const canDenyRead = process.platform !== 'win32' && process.getuid?.() !== 0
+
+test('keeps the last good value while a file can\'t be read, and reads it again once it can', { skip: !canDenyRead }, async () => {
+  /** The file, its modified time, and the reader under test. */
+  const filePath = path.join(root, 'unreadable.json')
+  const modifiedAt = new Date('2026-11-22T09:00:00.000Z')
+  const reader = createCachedJson(data => data.value)
+
+  await fs.writeFile(filePath, JSON.stringify({ value: 'good' }))
+
+  assert.equal((await reader.read(filePath)).value, 'good')
+
+  await fs.writeFile(filePath, JSON.stringify({ value: 'newer' }))
+  await fs.utimes(filePath, modifiedAt, modifiedAt)
+  await fs.chmod(filePath, 0o000)
+
+  assert.equal((await reader.read(filePath)).value, 'good')
+  assert.equal(reader.reason(filePath), 'unreadable')
+
+  // Fixing the permission leaves the modified time and size as they were.
+  await fs.chmod(filePath, 0o600)
+
+  assert.equal((await reader.read(filePath)).value, 'newer')
+  assert.equal(reader.reason(filePath), null)
+})
+
+test('reads a file again after a first read that failed, though its stats are unchanged', { skip: !canDenyRead }, async () => {
+  /** The file, and the reader under test. */
+  const filePath = path.join(root, 'first-unreadable.json')
+  const reader = createCachedJson(data => data.value)
+
+  await fs.writeFile(filePath, JSON.stringify({ value: 'good' }))
+  await fs.chmod(filePath, 0o000)
+
+  assert.equal(await reader.read(filePath), null)
+  assert.equal(reader.reason(filePath), 'unreadable')
+
+  await fs.chmod(filePath, 0o600)
+
+  assert.equal((await reader.read(filePath)).value, 'good')
+})
+
+test('keeps the last good value of a file in a folder that can\'t be opened', { skip: !canDenyRead }, async () => {
+  /** The folder, the file, and the reader under test. */
+  const folder = path.join(root, 'closed')
+  const filePath = path.join(folder, 'file.json')
+  const reader = createCachedJson(data => data.value)
+
+  await fs.mkdir(folder)
+  await fs.writeFile(filePath, JSON.stringify({ value: 'good' }))
+  await reader.read(filePath)
+  await fs.chmod(folder, 0o000)
+
+  try {
+    assert.equal((await reader.read(filePath)).value, 'good')
+    assert.equal(reader.reason(filePath), 'unreadable')
+  } finally {
+    await fs.chmod(folder, 0o700)
+  }
+})
+
+test('keeps the last good value, with invalidResponse, when the converter throws', async () => {
+  /** The file, and the reader under test, whose converter throws on a value that isn't a list. */
+  const filePath = path.join(root, 'throws.json')
+  const reader = createCachedJson(data => data.items.map(item => item * 2))
+
+  await fs.writeFile(filePath, JSON.stringify({ items: [1, 2] }))
+
+  assert.deepEqual((await reader.read(filePath)).value, [2, 4])
+  assert.equal(reader.reason(filePath), null)
+
+  await fs.writeFile(filePath, JSON.stringify({ items: 'changed' }))
+
+  assert.deepEqual((await reader.read(filePath)).value, [2, 4])
+  assert.equal(reader.reason(filePath), 'invalidResponse')
+
+  await fs.rm(filePath)
+
+  assert.equal(await reader.read(filePath), null)
+  assert.equal(reader.reason(filePath), null)
 })

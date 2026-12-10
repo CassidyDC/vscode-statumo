@@ -1,12 +1,13 @@
 /**
  * Codex log scanning.
- * @file Fold the token count events of a Codex session log into its latest context use and rate limits,
- * counting a usage-limit error after the latest limits as the fullest window running out.
+ * @file Fold the token count events of a Codex session log into its latest context use and the `codex`
+ * bucket's rate limits, counting a usage-limit error after the latest limits as the fullest window running out.
  */
 
 import { parseJson } from '../../files/files.js'
 import { createTailScanner } from '../../files/tail-scan.js'
 import { dateOrNull, emptyLimits, finiteOrNull, hasLimits, makeLimit } from '../../usage/model.js'
+import { recordShape } from '../../usage/reasons.js'
 
 /**
  * Bytes read from the end of a log on its first scan.
@@ -28,13 +29,60 @@ const maxTailLength = 4 * 1024 * 1024
  * @property {Date | null} limitsAt - When those limits were reported.
  * @property {string | null} plan - The plan those limits came with.
  * @property {'working' | 'idle' | null} activity - Whether the latest turn had started without ending, or null before any turn.
+ * @property {unknown} bucket - The limit bucket the latest token count names in `limit_id`, such as `codex`, or null when it names none or there's none yet.
+ * @property {'invalidResponse' | null} limitsReason - `invalidResponse` when the latest `codex` rate limits had a shape Statumo can't read, so the limits are the ones before them.
  */
 
 /**
  * A log's scan before any line is read.
  * @type {LogScan}
  */
-const emptyScan = Object.freeze({ context: null, limits: null, limitsAt: null, plan: null, activity: null })
+const emptyScan = Object.freeze({ context: null, limits: null, limitsAt: null, plan: null, activity: null, bucket: null, limitsReason: null })
+
+/**
+ * The keys a token count's `rate_limits` holds its windows in.
+ * @type {readonly string[]}
+ */
+const windowKeys = Object.freeze(['primary', 'secondary'])
+
+/**
+ * Read the limit bucket a token count's rate limits belong to.
+ * @param {any} rateLimits - The event's `rate_limits`.
+ * @returns {unknown} The bucket's `limit_id`, such as `codex` or `premium`, or null when it names none.
+ */
+function readBucket(rateLimits) {
+  return rateLimits && typeof rateLimits === 'object' ? (rateLimits.limit_id ?? null) : null
+}
+
+/**
+ * Whether a bucket is the one whose limits Codex shows: `codex`, or none named, as in logs from a
+ * Codex too old to name it. Another bucket, such as a per-model `premium` one, has its own limits.
+ * @param {unknown} bucket - The bucket's `limit_id`, or null.
+ * @returns {boolean} True for the `codex` bucket or none.
+ */
+function isCodexBucket(bucket) {
+  return bucket === null || bucket === 'codex'
+}
+
+/**
+ * Whether a token count's rate limits have a shape Statumo can't read: an object with neither a
+ * `primary` nor a `secondary` key, or with a window that has no `used_percent`. Both keys present and
+ * null is an empty reading, which a bucket without windows reports.
+ * @param {any} rateLimits - The event's `rate_limits`.
+ * @returns {boolean} True when the shape changed.
+ */
+function isChangedShape(rateLimits) {
+  /** Whether the record is empty, holds a known key, or changed shape. */
+  const shape = recordShape(rateLimits, windowKeys)
+
+  if (shape !== 'known') return shape === 'changed'
+
+  return windowKeys.some(key => {
+    /** The window. */
+    const window = rateLimits[key]
+    return window !== null && window !== undefined && (typeof window !== 'object' || !Object.hasOwn(window, 'used_percent'))
+  })
+}
 
 /**
  * Turn a token count event's rate limits into the 5-hour and 7-day windows, telling them apart
@@ -113,20 +161,34 @@ function formatPlan(plan) {
 }
 
 /**
- * Fold log lines into a scan, newer lines replacing older readings, including whether the latest turn is still running. A usage-limit error newer than
- * the latest limits marks the fullest window as fully used, dated by the error.
+ * Fold log lines into a scan, newer lines replacing older readings, including whether the latest turn
+ * is still running. Only the `codex` bucket's events, or events that name no bucket, give limits, and
+ * an event whose limits have a shape Statumo can't read is skipped, so the earlier limits stay. An
+ * event for another bucket still gives context.
+ *
+ * A usage-limit error newer than the latest limits marks the fullest window as fully used, dated by
+ * the error, when the token count just before the error is for the `codex` bucket or names none. Codex
+ * raises the same error for a per-model limit, after a token count for that model's bucket, and still
+ * works with another model then. The token count can be in an earlier batch of lines than the error,
+ * so the scan keeps the latest one's bucket.
  * @param {string[]} lines - Log lines, oldest first.
  * @param {LogScan} scan - The scan so far.
  * @returns {LogScan} The updated scan.
  */
 function foldTokenCounts(lines, scan) {
   /** The readings so far, and whether these lines replaced each. */
-  let { context, limits, limitsAt, plan, activity } = scan
+  let { context, limits, limitsAt, plan, activity, bucket, limitsReason } = scan
   let hasNewContext = false
   let hasNewLimits = false
   let hasNewActivity = false
+  let hasNewBucket = false
+  let hasNewShape = false
 
-  /** Whether Codex stopped a turn at a usage limit after the latest limits, and when. */
+  /**
+   * The newest usage-limit error whose token count before it hasn't been found yet, with its time, and
+   * whether Codex stopped a turn at the `codex` limit after the latest limits, and when.
+   */
+  let pendingHit = null
   let isLimitHit = false
   let limitHitAt = null
 
@@ -145,14 +207,11 @@ function foldTokenCounts(lines, scan) {
       }
     }
 
-    if (!hasNewLimits && !isLimitHit && line.includes('"usage_limit_exceeded"')) {
+    if (!hasNewLimits && !isLimitHit && !pendingHit && line.includes('"usage_limit_exceeded"')) {
       /** The line's event. */
       const event = parseJson(line)
 
-      if (isUsageLimitError(event)) {
-        isLimitHit = true
-        limitHitAt = dateOrNull(event.timestamp)
-      }
+      if (isUsageLimitError(event)) pendingHit = { at: dateOrNull(event.timestamp) }
 
       continue
     }
@@ -177,16 +236,49 @@ function foldTokenCounts(lines, scan) {
       hasNewContext = true
     }
 
-    /** When the event was logged, and its rate limits. */
-    const timestamp = dateOrNull(event.timestamp)
-    const eventLimits = toLimits(payload.rate_limits)
+    /** The event's rate limits, and the bucket they belong to. */
+    const rateLimits = payload.rate_limits
+    const eventBucket = readBucket(rateLimits)
+    const isCodex = isCodexBucket(eventBucket)
 
-    if (!hasNewLimits && hasLimits(eventLimits)) {
+    if (!hasNewBucket) {
+      bucket = eventBucket
+      hasNewBucket = true
+    }
+
+    // This is the token count just before the newest pending error, so its bucket says which limit the error was for.
+    if (pendingHit) {
+      if (isCodex) {
+        isLimitHit = true
+        limitHitAt = pendingHit.at
+      }
+
+      pendingHit = null
+    }
+
+    if (!isCodex || hasNewLimits) continue
+
+    /** Whether the event's limits changed shape, and its windows. */
+    const isChanged = isChangedShape(rateLimits)
+    const eventLimits = isChanged ? emptyLimits() : toLimits(rateLimits)
+
+    if (!hasNewShape && (isChanged || hasLimits(eventLimits))) {
+      limitsReason = isChanged ? 'invalidResponse' : null
+      hasNewShape = true
+    }
+
+    if (hasLimits(eventLimits)) {
       limits = eventLimits
-      limitsAt = timestamp
-      plan = formatPlan(payload.rate_limits?.plan_type)
+      limitsAt = dateOrNull(event.timestamp)
+      plan = formatPlan(rateLimits?.plan_type)
       hasNewLimits = true
     }
+  }
+
+  // An error with no token count before it in these lines follows the latest one in the scan so far.
+  if (pendingHit && isCodexBucket(scan.bucket)) {
+    isLimitHit = true
+    limitHitAt = pendingHit.at
   }
 
   if (isLimitHit && limits) {
@@ -194,7 +286,7 @@ function foldTokenCounts(lines, scan) {
     limitsAt = limitHitAt ?? limitsAt
   }
 
-  return { context, limits, limitsAt, plan, activity }
+  return { context, limits, limitsAt, plan, activity, bucket, limitsReason }
 }
 
 /**
@@ -218,4 +310,4 @@ function createLogScanner() {
   })
 }
 
-export { createLogScanner }
+export { createLogScanner, emptyScan, foldTokenCounts }
