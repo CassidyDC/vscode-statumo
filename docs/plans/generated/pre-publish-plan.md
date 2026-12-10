@@ -24,9 +24,11 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
   - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
   - running `codex app-server` every 5 minutes while a window has focus;
+  - running `agy usage` every 5 minutes while a window has focus, when `statumo.gemini.autoFetch` is on;
+  - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, and after an update, to check the mod (step 18 of the anti-fragility plan);
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
-  - pointing the `statumo` marketplace at the new copy of the mod after an update, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
+  - pointing the `statumo` marketplace at this build's copy of the mod, after an update, when the folder it names is gone or fails to load, or holds an older mod, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
   - rewriting the opt-in Codex and Gemini launchers after an update (step 6 of the anti-fragility plan);
   - keeping a Codex reset's ID and key in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
 
@@ -58,7 +60,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run every program Statumo starts in `os.tmpdir()`, these and any added later, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run every program Statumo starts, these and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
 - In a Restricted Mode window, VS Code then ignores a workspace's value for these six settings. An untrusted project can't pick the command a click on an item runs, or turn on a provider the user switched off, which would start its programs. Everything else stays on, since nothing runs in or loads from a workspace folder.
 - A trusted workspace can still set them, so a project can hide an item.
@@ -67,7 +69,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
  Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
-**Test.** Unit tests that each program runs in the temp folder, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
+**Test.** Unit tests that each program runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
 **Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict the click commands and the three `enabled` settings. `true` would let an untrusted project set the command a click runs, or turn a provider back on.
 
@@ -117,7 +119,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Fix.**
 
-- Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo` with the installed mod's `--scope`, and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
+- Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo` with the installed mod's `--scope`, and removes the `statumo` marketplace, after the user confirms. Run both commands in the private folder, like the others in step 1.
 - Confirm by listing the plugins and marketplaces again that both are gone, and say so when either is left. `claude plugin` commands can exit with 0 when they fail.
 - Save that the mod was removed, so step 18 of the anti-fragility plan makes no repair until the user installs it again.
 - After removing, set **Don't Ask Again**, so step 18 of the [anti-fragility plan](anti-fragile-plan.md) doesn't offer to install the mod again the next day. The install command still works.
@@ -153,7 +155,9 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Accounts (the user's).**
 
-- Create the `jacobcassidy` publisher on the VS Code Marketplace, and an Azure DevOps access token for `vsce`.
+- Create the `jacobcassidy` publisher on the VS Code Marketplace. Azure DevOps retired global access tokens on December 1, 2026, so `vsce` can't publish with one ([publishing-extension.md](https://github.com/microsoft/vscode-docs/blob/main/api/working-with-extensions/publishing-extension.md)). Publish with Trusted Publishing from GitHub Actions instead (the user's choice, 2026-12-10).
+- On the publisher's page, create a Trusted Publishing policy for `CassidyDC/vscode-statumo` and the workflow file `publish.yml`. While the repository is private, the workflow must run within 48 hours of creating the policy, so create it on release day.
+- For Open VSX (step 9), create an access token and save it as the repository secret `OVSX_PAT`. Open VSX has no Trusted Publishing.
 - Make `github.com/CassidyDC/vscode-statumo` public, so the manifest's homepage, repository and issue links work, and `vsce` can point the README's relative images at it.
 
 **Release.**
@@ -161,7 +165,10 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - Keep `package.json` at version `0.1.0`.
 - In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs once the repository is public.
 - Tag the release commit `v0.1.0`.
-- Publish with `vsce publish`, or package with a new `package:release` script, without `--no-rewrite-relative-links`. vsce then points the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)), and with it the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
+- Add `.github/workflows/publish.yml`, started by pushing a `v*` tag, with a pre-release input for step 20 of the anti-fragility plan. It runs `npm run lint` and `npm test`, then publishes with `npx @vscode/vsce publish --oidc --githubBranch <tag>` in a job with `id-token: write`. Name each action by its commit SHA, as step 21 of the anti-fragility plan says.
+  - Publishing without `--no-rewrite-relative-links` lets vsce point the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)). With it, the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
+  - `--githubBranch` points them at the release's tag. vsce uses the default branch otherwise, so a later rename on `main`, or a pre-release published before `dev` reaches `main`, would break the published page.
+  - Once step 9 is done, the same workflow runs `npx ovsx publish` with `OVSX_PAT`.
 
 ---
 
@@ -171,7 +178,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Status:** Not started.
 
-Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too with `npx ovsx publish`.
+Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too with `npx ovsx publish`, from step 8's release workflow.
 
 **Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show. Record the VS Code version Cursor reports, which step 21 of the anti-fragility plan needs before it raises the minimum.
 
@@ -181,6 +188,6 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window. In the Restricted Mode window, a workspace's click command and `enabled` value are ignored.
-- Before publishing: the release package, built without `--no-rewrite-relative-links`, has a README whose images and links point at the public repository and show the privacy summary, and `package.json` declares the workspace capabilities.
+- Before publishing: the release workflow's package, built without `--no-rewrite-relative-links`, has a README whose images and links point at the public repository and show the privacy summary, and `package.json` declares the workspace capabilities.
 - Before publishing, in the VM: record the VS Code version that Cursor, Windsurf and VSCodium report, which step 21 of the anti-fragility plan needs before it raises the minimum.
 - Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.
