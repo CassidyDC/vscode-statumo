@@ -642,7 +642,7 @@ The public repository carries the same kind of schema files, such as `codex-rs/a
 
 ### 12. Keep the Usage mod off Claude Code's critical path
 
-**Status:** Not started. Do this before publishing.
+**Status:** Done. Both checks in the VM wait for the user to sign in to Claude Code there, so what 2.1.326 offers (`after`, `waitUntil`, `next.budget`, `sessionId`) and what the session calls return during a `/clear`'s end are still unrecorded.
 
 **Problem.** Each of the mod's handlers finishes its own work before it passes the event on ([register.js:441-498](../../../claude-mod/hooks/register.js#L441-L498)). That work reads the session's details and its context use, then writes files. The handlers swallow errors, but not slowness. A slow disk, a full one, or a slow `$.session.usage()` holds up the start of every turn and session, and every measure event.
 
@@ -693,6 +693,8 @@ The mod API types that ship with Claude Code 2.1.337 say how long. An agent's fi
 - a held-up write or removal is never overtaken by a later one.
 
 **Changelog.** `Fixed`: the Usage mod no longer holds up Claude Code while it writes its files.
+
+**Outcome.** The mod keeps one queue, `work` in [register.js](../../../claude-mod/hooks/register.js), and every handler but `session.end`'s adds its work there and passes the event on at once. Each handler copies what it needs from the event first, and starts its reads of the session's ID, place and, where it writes the context, its live context as the event arrives (`readOnArrival`); the queued work waits for them. The state snapshot that seeds a session new to the process now comes from the same place read, dropped when a `session.state` event arrived during it. `session.end` queues the session's end behind the earlier work, takes the ID from `sessionId` or else from the ID read on arrival, writes to the place kept on the session's entry (`where`), and waits for the queue for half of `next.budget.remainingMs`, at most 500 milliseconds, or 500 where the budget is missing or not finite. Every read from the runtime other than a write or removal gives up after 10 seconds, on a timer from `$.clock.after`, or `$.clock.every` canceled at its first tick. A runtime without either has no limit and an end that waits for the queue. `turn.complete` and `session.measure` hand the queue to `$.session.waitUntil` where it exists. A heartbeat queues its write at once, and the write does nothing when its session has ended or started again by the time it runs. The per-session queues are gone: the one queue keeps every write and removal in order, so `enqueue` no longer drops anything, and the generation now only stops a heartbeat from before the end. The mod stays at 0.6.0, since step 17's bump to it hasn't been released, and the two steps ship together. `claude-mod/README.md` describes the timing. The line references in this step's Problem and Fix describe the mod as it stood before this step, at commit a6b5e28. The tests are in [register.test.js](../../../test/claude-mod/register.test.js): its fake runtime now records `after` timers so a test can fire them, can hold writes and removals, and can switch to another session, as a `/clear` does. Twelve of the new tests fail against the mod before this step; the one for a runtime without timers passes there too, as it should. No check ran in the VM, since both need a signed-in account.
 
 ### 13. Stop a program and everything it started
 
@@ -817,7 +819,7 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
 
 ### 17. Name the format of every file Statumo writes
 
-**Status:** Done. Nothing is left, though the `newerFormat` and `olderFormat` codes the readers now keep reach the hover and the report only with steps 7, 9 and 10, and step 12 bumps the mod's version again.
+**Status:** Done. Nothing is left, though the `newerFormat` and `olderFormat` codes the readers now keep reach the hover and the report only with steps 7, 9 and 10. Step 12 changed the mod within the same unreleased 0.6.0.
 
 **Problem.** Two versions of Statumo's parts often run at once:
 

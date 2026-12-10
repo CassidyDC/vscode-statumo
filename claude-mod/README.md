@@ -51,6 +51,12 @@ The mod writes it only after a turn that reported limits, so a session that has 
 
 The limits file holds no timestamp, so Statumo dates it by when it was last modified, as it does a session file from a mod older than 0.5.0. The formats are shared with Statumo's readers in [`src/providers/claude/sessions.js`](../src/providers/claude/sessions.js) and [`src/providers/claude/limits.js`](../src/providers/claude/limits.js). When you change a field, change both.
 
+## Timing
+
+The mod never holds Claude Code up while it writes. Each hook passes its event on at once and leaves its writes to one queue, which writes the files one at a time in the order the events arrived, so a slow or full disk holds up only the mod. The mod reads the session's id, folder, and context as each event arrives, so a write that runs late still describes the session the event was for, as after a `/clear`. It gives up on a read from Claude Code after 10 seconds: a context read keeps the last reading, a clock read uses the system clock, and a write whose session it can't tell is skipped. It never gives up on a file write, since a write that finished after a newer one would replace it.
+
+`session.end` is the one hook that waits, since Claude Code can exit as soon as the event is passed on. It waits for the queue for half of what's left of the end's time, at most 500 milliseconds, and passes the event on then even when a write hasn't finished. The ended session's last files go where its files were last written, by the id the event names. Where Claude Code offers `$.session.waitUntil`, the mod also hands it the queue after each turn and each measurement, so a `claude -p` run waits at its exit for the writes.
+
 ## Formats
 
 Each file names its format in `version`, which the mod sets from `fileFormat` in [`hooks/register.js`](hooks/register.js) and Statumo's readers check against `modFileFormats` in [`src/providers/claude/sessions.js`](../src/providers/claude/sessions.js). Files from a mod older than 0.6.0 have no `version`, which Statumo reads as format 0. Statumo's other files follow the same rule: the shared Codex status, the Codex waiting files, Gemini's status-line readings, and the Codex reset it remembers, each with its formats beside its reader. Two versions of Statumo and the mod often run at once: windows that haven't reloaded after an update, Claude Code sessions that started before the mod updated, and VS Code, VS Code Insiders, and Cursor sharing one Claude profile. The rule keeps each of them reading what the others write:

@@ -62,21 +62,81 @@ after(async () => {
 })
 
 /**
+ * Each fake runtime's wait for its calls to settle, by runtime.
+ * @type {WeakMap<object, () => Promise<void>>}
+ */
+const drains = new WeakMap()
+
+/**
+ * A timer the fake runtime records instead of starting.
+ * @typedef {{ ms: number, fn: () => void, isCancelled: boolean, cancel: () => boolean }} FakeTimer
+ */
+
+/**
+ * Record a timer instead of starting one.
+ * @param {FakeTimer[]} list - Where the timer is recorded.
+ * @param {number} ms - The timer's wait or period.
+ * @param {() => void} fn - What runs when it fires.
+ * @returns {FakeTimer} The recorded timer.
+ */
+function recordTimer(list, ms, fn) {
+  /** The recorded timer. */
+  const timer = {
+    ms,
+    fn,
+    isCancelled: false,
+
+    /**
+     * Mark the timer canceled.
+     * @returns {boolean} True.
+     */
+    cancel: () => (timer.isCancelled = true),
+  }
+
+  list.push(timer)
+
+  return timer
+}
+
+/**
  * Create a fake mod runtime for one session, which writes files to disk and records each path once
- * written, and keeps the repeating timers the mod starts so a test can run them.
+ * written, and keeps the timers the mod starts so a test can run them: repeating ones in `timers`, and
+ * one-off ones in `delays`.
  * @param {object} session - The session the runtime reports.
  * @param {string | undefined} session.transcriptPath - The session's transcript path.
  * @param {string | null} session.id - The session's id.
  * @param {string} [session.cwd] - The session's project root.
  * @param {object} [session.context] - The live context reading `$.session.usage()` returns.
  * @param {object} [session.state] - The state snapshot `$.session.info()` returns.
- * @returns {{ $: object, writes: string[], removes: string[], timers: Array<{ ms: number, fn: () => void, isCancelled: boolean }> }} The runtime, the paths it wrote and removed, in order, and its timers.
+ * @param {boolean} [session.canWaitUntil] - Whether the runtime offers `$.session.waitUntil`, which records what it's handed.
+ * @returns {{ $: object, session: object, writes: string[], removes: string[], timers: FakeTimer[], delays: FakeTimer[], handed: Array<Promise<unknown>> }} The runtime, the session it reports now, the paths it wrote and removed, in order, its timers, and the work handed to `waitUntil`.
  */
-function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {}, state }) {
-  /** The paths written and removed, in order, and the timers started. */
+function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {}, state, canWaitUntil = false }) {
+  /** The session the runtime reports now, which a test can switch to another, as a `/clear` does. */
+  const current = { transcriptPath, id, cwd, context, state }
+
+  /** The paths written and removed, in order, the timers started, the work handed on, and the calls in flight. */
   const writes = []
   const removes = []
   const timers = []
+  const delays = []
+  const handed = []
+  const pending = { count: 0 }
+
+  /**
+   * Count a call while it's in flight, so a test can wait for the runtime to go quiet.
+   * @param {(...args: any[]) => Promise<unknown>} call - The call.
+   * @returns {(...args: any[]) => Promise<unknown>} The counted call.
+   */
+  const counted = call => async (...args) => {
+    pending.count += 1
+
+    try {
+      return await call(...args)
+    } finally {
+      pending.count -= 1
+    }
+  }
 
   /** The runtime's API. */
   const $ = {
@@ -85,25 +145,25 @@ function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {}, 
        * Report the session's transcript path and state.
        * @returns {Promise<{ transcriptPath: string | undefined, state?: object }>} The session's info.
        */
-      info: async () => ({ transcriptPath, ...(state && { state }) }),
+      info: counted(async () => ({ transcriptPath: current.transcriptPath, ...(current.state && { state: current.state }) })),
 
       /**
        * Report the session's id.
        * @returns {Promise<string | null>} The id.
        */
-      id: async () => id,
+      id: counted(async () => current.id),
 
       /**
        * Report the session's project root.
        * @returns {Promise<string>} The project root.
        */
-      root: async () => cwd,
+      root: counted(async () => current.cwd),
 
       /**
        * Report the session's live usage.
        * @returns {Promise<{ context: object }>} The usage.
        */
-      usage: async () => ({ context }),
+      usage: counted(async () => ({ context: current.context })),
     },
     fs: {
       /**
@@ -113,56 +173,162 @@ function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {}, 
        * @param {string} text - The file's text.
        * @returns {Promise<void>} Resolves once written.
        */
-      write: async (filePath, text) => {
+      write: counted(async (filePath, text) => {
         await fs.mkdir(path.dirname(filePath), { recursive: true })
         await fs.writeFile(filePath, text)
         writes.push(filePath)
-      },
+      }),
 
       /**
        * Remove a file, and record its path.
        * @param {string} filePath - The file.
        * @returns {Promise<void>} Resolves once removed.
        */
-      remove: async filePath => {
+      remove: counted(async filePath => {
         await fs.rm(filePath)
         removes.push(filePath)
-      },
+      }),
     },
     clock: {
       /**
        * Report the current time.
        * @returns {Promise<number>} Milliseconds since the epoch.
        */
-      now: async () => Date.now(),
+      now: counted(async () => Date.now()),
+
+      /**
+       * Record a one-off timer instead of starting one.
+       * @param {number} ms - The wait.
+       * @param {() => void} fn - What runs once it has passed.
+       * @returns {FakeTimer} The timer.
+       */
+      after: (ms, fn) => recordTimer(delays, ms, fn),
 
       /**
        * Record a repeating timer instead of starting one.
        * @param {number} ms - The period.
        * @param {() => void} fn - What runs each period.
-       * @returns {{ cancel: () => void }} The timer.
+       * @returns {FakeTimer} The timer.
        */
-      every: (ms, fn) => {
-        /** The recorded timer. */
-        const timer = {
-          ms,
-          fn,
-          isCancelled: false,
-
-          /**
-           * Mark the timer cancelled.
-           * @returns {boolean} True.
-           */
-          cancel: () => (timer.isCancelled = true),
-        }
-
-        timers.push(timer)
-
-        return timer
-      },
+      every: (ms, fn) => recordTimer(timers, ms, fn),
     },
   }
-  return { $, writes, removes, timers }
+
+  if (canWaitUntil) {
+    /**
+     * Record the work a headless run would wait for at its exit.
+     * @param {Promise<unknown>} work - The work.
+     * @returns {void}
+     */
+    $.session.waitUntil = work => {
+      handed.push(work)
+    }
+  }
+
+  drains.set($, async () => {
+    for (let turn = 0, quiet = 0; quiet < 3; turn++) {
+      if (turn > 2000) throw new Error('The fake runtime never went quiet.')
+
+      await new Promise(resolve => setImmediate(resolve))
+      quiet = pending.count ? 0 : quiet + 1
+    }
+  })
+
+  return { $, session: current, writes, removes, timers, delays, handed }
+}
+
+/**
+ * Wait until none of the fake runtime's calls is in flight, so the mod's queued writes have landed.
+ * @param {object} $ - The fake runtime.
+ * @returns {Promise<void>} Resolves once the runtime is quiet.
+ */
+async function drain($) {
+  await drains.get($)()
+}
+
+/**
+ * Fire the fake runtime's one-off timers that wait `ms` milliseconds and haven't fired or been canceled.
+ * @param {FakeTimer[]} delays - The runtime's one-off timers.
+ * @param {number} ms - The wait of the timers to fire.
+ * @returns {number} How many fired.
+ */
+function fire(delays, ms) {
+  /** The timers that fire. */
+  const due = delays.filter(timer => timer.ms === ms && !timer.isCancelled)
+
+  for (const timer of due) {
+    timer.cancel()
+    timer.fn()
+  }
+
+  return due.length
+}
+
+/**
+ * Hold the fake runtime's file writes and removals until the test lets each go.
+ * @param {object} $ - The fake runtime.
+ * @returns {{ held: Array<{ kind: 'write' | 'remove', filePath: string, go: () => Promise<void> }>, release: () => Promise<void> }} The held operations, in the order they started, and a release that lets them all go, and every later one, until the runtime is quiet.
+ */
+function holdFiles($) {
+  /** The real write and removal, and the operations held. */
+  const { write, remove } = $.fs
+  const held = []
+
+  /**
+   * Hold a write.
+   * @param {string} filePath - The file.
+   * @param {string} text - The file's text.
+   * @returns {Promise<void>} Resolves once let go and written.
+   */
+  $.fs.write = (filePath, text) => new Promise((resolve, reject) => {
+    held.push({
+      kind: 'write',
+      filePath,
+
+      /**
+       * Let the write go.
+       * @returns {Promise<void>} Resolves once written or failed.
+       */
+      go: () => write(filePath, text).then(resolve, reject),
+    })
+  })
+
+  /**
+   * Hold a removal.
+   * @param {string} filePath - The file.
+   * @returns {Promise<void>} Resolves once let go and removed.
+   */
+  $.fs.remove = filePath => new Promise((resolve, reject) => {
+    held.push({
+      kind: 'remove',
+      filePath,
+
+      /**
+       * Let the removal go.
+       * @returns {Promise<void>} Resolves once removed or failed.
+       */
+      go: () => remove(filePath).then(resolve, reject),
+    })
+  })
+
+  return {
+    held,
+
+    /**
+     * Stop holding, and let every held operation go, one at a time, until none is left.
+     * @returns {Promise<void>} Resolves once the runtime is quiet.
+     */
+    release: async () => {
+      $.fs.write = write
+      $.fs.remove = remove
+
+      do {
+        while (held.length) await held.shift().go()
+
+        await drain($)
+      } while (held.length)
+    },
+  }
 }
 
 /**
@@ -172,9 +338,12 @@ function fakeRuntime({ transcriptPath, id, cwd = '/work/project', context = {}, 
  * @param {object} $ - The fake runtime.
  * @param {object} event - The event.
  * @param {Map<string, Function>} [from] - The hooks of the mod copy to run.
+ * @param {object} [options] - How the hook runs.
+ * @param {boolean} [options.isDrained] - Whether to wait for the mod's queued writes once the hook returns.
+ * @param {{ ms: number, remainingMs: number }} [options.budget] - The bound `next.budget` reads, when the runtime has one.
  * @returns {Promise<{ result: unknown, passed: object[] }>} What the hook returned, and the events it passed on.
  */
-async function runHook(name, $, event, from = hooks) {
+async function runHook(name, $, event, from = hooks, { isDrained = true, budget } = {}) {
   /** The events passed on, and the hook that hears the event. */
   const passed = []
   const hook = from.get(name.startsWith('session.') ? 'session.*' : name)
@@ -191,18 +360,51 @@ async function runHook(name, $, event, from = hooks) {
 
   next.event = name
 
+  if (budget) next.budget = budget
+
   /** What the hook returned. */
   const result = await hook($, event, next)
+
+  if (isDrained) await drain($)
+
   return { result, passed }
 }
 
 /**
- * Let pending promises and file writes settle.
- * @returns {Promise<void>} Resolves after a short wait and a few turns of the event loop.
+ * Start one of the mod's hooks without waiting for it, and record when it passes its event on.
+ * @param {string} name - The event's name.
+ * @param {object} $ - The fake runtime.
+ * @param {object} event - The event.
+ * @param {Map<string, Function>} from - The hooks of the mod copy to run.
+ * @param {{ ms: number, remainingMs: number }} [budget] - The bound `next.budget` reads, when the runtime has one.
+ * @returns {{ passed: object[], done: Promise<unknown> }} The events passed on so far, and the hook's run.
+ */
+function startHook(name, $, event, from, budget) {
+  /** The events passed on. */
+  const passed = []
+
+  /**
+   * Pass the event on, recording it.
+   * @param {object} nextEvent - The event passed on.
+   * @returns {Promise<string>} The next hook's result.
+   */
+  const next = async nextEvent => {
+    passed.push(nextEvent)
+    return 'next result'
+  }
+
+  next.event = name
+
+  if (budget) next.budget = budget
+
+  return { passed, done: from.get(name.startsWith('session.') ? 'session.*' : name)($, event, next) }
+}
+
+/**
+ * Let pending promises settle without waiting for the runtime to go quiet.
+ * @returns {Promise<void>} Resolves after a few turns of the event loop.
  */
 async function settle() {
-  await new Promise(resolve => setTimeout(resolve, 25))
-
   for (let index = 0; index < 20; index++) await new Promise(resolve => setImmediate(resolve))
 }
 
@@ -413,7 +615,7 @@ test('marks the session working while a main-loop turn runs, with a heartbeat, a
   const sessionWrites = writes.filter(filePath => filePath === sessionPath).length
 
   timers[0].fn()
-  await settle()
+  await drain($)
 
   assert.equal(writes.filter(filePath => filePath === sessionPath).length, sessionWrites + 1)
 
@@ -426,7 +628,7 @@ test('marks the session working while a main-loop turn runs, with a heartbeat, a
   const idleWrites = writes.filter(filePath => filePath === sessionPath).length
 
   timers[0].fn()
-  await settle()
+  await drain($)
 
   assert.equal(writes.filter(filePath => filePath === sessionPath).length, idleWrites)
   assert.equal(writes.at(-1), `${configDirectory}/statumo/sessions/session-i.status/${path.basename(writes.at(-1))}`)
@@ -539,7 +741,7 @@ test('rewrites a waiting session\'s status on each heartbeat without moving its 
 
   await new Promise(resolve => setTimeout(resolve, 5))
   timers[0].fn()
-  await settle()
+  await drain($)
 
   assert.equal(writes.length, before + 1)
   assert.notEqual(writes.at(-1), sessionPath)
@@ -583,12 +785,11 @@ test('seeds a wait from the state snapshot when it loads into a waiting session'
   const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-p'), id: 'session-p', state: { status: 'waiting', waitingFor: 'permission prompt' } })
 
   await runHook('session.measure', $, { context: {} }, fresh)
-  await settle()
 
   assert.deepEqual(await readWaits(configDirectory, 'session-p'), [{ waiting: 'approval' }])
 })
 
-test('takes a re-raised wait after a reload, and drops a snapshot that a newer event overtook', async () => {
+test('a state event that arrives while the state snapshot is read wins over the snapshot', async () => {
   /** A fresh copy of the mod, the config folder, and the runtime. */
   const fresh = await loadMod()
   const configDirectory = path.join(root, 'overtaken')
@@ -617,25 +818,21 @@ test('takes a re-raised wait after a reload, and drops a snapshot that a newer e
     })
   }
 
-  /** The measurement's run, which starts the snapshot read. */
-  const measuring = runHook('session.measure', $, { context: {} }, fresh)
+  await runHook('session.measure', $, { context: {} }, fresh, { isDrained: false })
 
-  await settle()
-
-  // The re-raised state arrives, then the person answers, and only then does the stale snapshot land.
-  await runHook('session.state', $, { status: 'waiting', waitingFor: 'input needed' }, fresh)
+  // The re-raised state arrives while the snapshot is read, and only then does the stale snapshot land.
+  await runHook('session.state', $, { status: 'waiting', waitingFor: 'input needed' }, fresh, { isDrained: false })
+  snapshot.resolve({ status: 'waiting', waitingFor: 'permission prompt' })
+  await drain($)
 
   assert.deepEqual(await readWaits(configDirectory, 'session-q'), [{ waiting: 'input' }])
 
   await runHook('session.state', $, { status: 'busy' }, fresh)
-  snapshot.resolve({ status: 'waiting', waitingFor: 'permission prompt' })
-  await measuring
-  await settle()
 
   assert.deepEqual(await readWaits(configDirectory, 'session-q'), [{ waiting: null }])
 })
 
-test('runs one session\'s writes in order, and drops queued writes once the session ends', async () => {
+test('runs one session\'s writes in order, so a held heartbeat\'s status write comes before the end removes it', async () => {
   /** A fresh copy of the mod, the config folder, and the runtime. */
   const fresh = await loadMod()
   const configDirectory = path.join(root, 'queue')
@@ -644,33 +841,18 @@ test('runs one session\'s writes in order, and drops queued writes once the sess
   await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh)
   await runHook('session.state', $, { status: 'waiting', waitingFor: 'permission prompt' }, fresh)
 
-  /** The real write, and the writes held until the test lets them go. */
-  const write = $.fs.write
-  const held = []
-
-  /**
-   * Hold each write until released.
-   * @param {string} filePath - The file.
-   * @param {string} text - The file's text.
-   * @returns {Promise<void>} Resolves once written.
-   */
-  $.fs.write = (filePath, text) => new Promise(resolve => held.push(() => resolve(write(filePath, text))))
+  /** The writes held until the test lets them go. */
+  const files = holdFiles($)
 
   timers[0].fn()
   await settle()
 
   /** The end, which waits behind the held heartbeat. */
-  const ending = runHook('session.end', $, { reason: 'clear' }, fresh)
+  const ending = runHook('session.end', $, { reason: 'clear', sessionId: 'session-r' }, fresh, { isDrained: false })
 
   await settle()
-
-  $.fs.write = write
-
-  // The heartbeat's first write was already running; its status write was queued and must be dropped.
-  while (held.length) held.shift()()
-
+  await files.release()
   await ending
-  await settle()
 
   assert.equal((await createSessionReader()(configDirectory))[0].activity, 'idle')
   assert.deepEqual(await readWaits(configDirectory, 'session-r'), [])
@@ -779,4 +961,492 @@ test('a mod that writes a newer format is read by a Statumo taught it, and skipp
   assert.equal(readSessions.reason(), 'newerFormat')
   assert.equal(await readLimits(configDirectory), null)
   assert.equal(readLimits.reason(), 'newerFormat')
+})
+
+/**
+ * Read one session's file as the mod wrote it.
+ * @param {string} configDirectory - The Claude config folder.
+ * @param {string} id - The session's id.
+ * @returns {Promise<{ cwd: string, transcriptPath: string, context: object, activity: string, chatAt: number }>} The file's contents.
+ */
+async function readSessionFile(configDirectory, id) {
+  return JSON.parse(await fs.readFile(path.join(configDirectory, 'statumo', 'sessions', `${id}.json`), 'utf8'))
+}
+
+test('every handler but session.end\'s passes its event on before its writes finish', async () => {
+  /** A fresh copy of the mod, the config folder, the fake runtime, and its held writes. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'pass-at-once')
+  const { $, writes } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x1'), id: 'session-x1' })
+  const files = holdFiles($)
+
+  /** Each event the mod handles, other than the end. */
+  const events = [
+    ['classic.SessionStart', { source: 'resume' }],
+    ['session.start', {}],
+    ['turn.start', { turnId: 't1', text: '' }],
+    ['session.state', { status: 'waiting', waitingFor: 'permission prompt' }],
+    ['session.measure', { context: { percent: 3 }, rateLimits: [{ kind: 'five_hour', percentUsed: 16 }] }],
+    ['turn.complete', { turnId: 't1' }],
+  ]
+
+  for (const [name, event] of events) {
+    /** The hook's result, and what it passed on, while its writes are held. */
+    const { result, passed } = await runHook(name, $, event, fresh, { isDrained: false })
+
+    assert.equal(result, 'next result', name)
+    assert.deepEqual(passed, [event], name)
+  }
+
+  await drain($)
+
+  assert.equal(files.held.length, 1)
+  assert.deepEqual(writes, [])
+
+  await files.release()
+
+  /** What Statumo reads once the writes land. */
+  const [session] = await createSessionReader()(configDirectory)
+
+  assert.equal(session.activity, 'idle')
+  assert.deepEqual(await readWaits(configDirectory, 'session-x1'), [{ waiting: 'approval' }])
+  assert.equal((await createLimitsReader()(configDirectory)).limits.fiveHour.percentUsed, 16)
+})
+
+test('session.end passes its event on once the queued writes finish, or after half its bound, at most 500 milliseconds', async () => {
+  /** A fresh copy of the mod, the config folder, and a runtime whose writes finish at once. */
+  const quick = await loadMod()
+  const configDirectory = path.join(root, 'end-bound')
+  const fast = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x2'), id: 'session-x2' })
+
+  await runHook('session.start', fast.$, {}, quick)
+
+  /** The end, which passes on once the queue finishes. */
+  const ended = await runHook('session.end', fast.$, { reason: 'exit', sessionId: 'session-x2' }, quick, { budget: { ms: 1500, remainingMs: 1500 } })
+
+  assert.equal(ended.passed.length, 1)
+  assert.equal(fast.delays.find(timer => timer.ms === 500).isCancelled, true)
+  assert.deepEqual(await readWaits(configDirectory, 'session-x2'), [])
+
+  /** Each bound `next.budget` reads, and how long the end then waits for a write that doesn't finish. */
+  const bounds = [
+    [{ ms: 1500, remainingMs: 600 }, 300],
+    [{ ms: 1500, remainingMs: 1500 }, 500],
+    [{ ms: 0, remainingMs: Infinity }, 500],
+    [undefined, 500],
+  ]
+
+  for (const [budget, waitMs] of bounds) {
+    /** A fresh copy of the mod, the session, its runtime, and its held writes. */
+    const fresh = await loadMod()
+    const id = `session-x2-${waitMs}-${budget?.remainingMs}`
+    const { $, delays } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, id), id })
+
+    await runHook('session.start', $, {}, fresh)
+
+    /** The held writes, and the end's run. */
+    const files = holdFiles($)
+    const ending = startHook('session.end', $, { reason: 'exit', sessionId: id }, fresh, budget)
+
+    await drain($)
+
+    assert.deepEqual(ending.passed, [], JSON.stringify(budget))
+    assert.equal(fire(delays, waitMs), 1, JSON.stringify(budget))
+
+    await ending.done
+
+    assert.equal(ending.passed.length, 1, JSON.stringify(budget))
+
+    await files.release()
+
+    assert.deepEqual(await readWaits(configDirectory, id), [])
+  }
+
+  /** A copy whose end finds no time left, which passes the event on at once. */
+  const late = await loadMod()
+  const spent = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x3'), id: 'session-x3' })
+
+  await runHook('session.start', spent.$, {}, late)
+  holdFiles(spent.$)
+
+  /** The end's run. */
+  const ending = startHook('session.end', spent.$, { reason: 'exit', sessionId: 'session-x3' }, late, { ms: 1500, remainingMs: 0 })
+
+  await ending.done
+
+  assert.equal(ending.passed.length, 1)
+})
+
+test('without timers, session.end passes its event on only once the queued writes finish', async () => {
+  /** A fresh copy of the mod, the config folder, and a runtime without timers. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'end-no-timers')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x4'), id: 'session-x4' })
+
+  delete $.clock.after
+  delete $.clock.every
+
+  await runHook('session.start', $, {}, fresh)
+
+  /** The held writes, and the end's run. */
+  const files = holdFiles($)
+  const ending = startHook('session.end', $, { reason: 'exit', sessionId: 'session-x4' }, fresh)
+
+  await drain($)
+
+  assert.deepEqual(ending.passed, [])
+
+  await files.release()
+  await ending.done
+
+  assert.equal(ending.passed.length, 1)
+  assert.deepEqual(await readWaits(configDirectory, 'session-x4'), [])
+})
+
+test('a read that runs out of time is skipped: an id read skips its write, and a context read writes the last context, in order', async () => {
+  /** A fresh copy of the mod, the config folder, the fake runtime, and the session's files. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'read-limit')
+  const { $, writes, delays } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x5'), id: 'session-x5' })
+  const sessionPath = `${configDirectory}/statumo/sessions/session-x5.json`
+
+  await runHook('session.measure', $, { context: { tokens: 500, window: 1000, percent: 50 } }, fresh)
+
+  /** How many writes there were before the context read hung. */
+  const before = writes.length
+
+  /**
+   * Never answer the live usage read.
+   * @returns {Promise<never>} Never settles.
+   */
+  $.session.usage = () => new Promise(() => {})
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh, { isDrained: false })
+  await runHook('session.state', $, { status: 'waiting', waitingFor: 'input needed' }, fresh, { isDrained: false })
+  await drain($)
+
+  assert.equal(writes.length, before)
+  assert.equal(fire(delays, 10_000), 1)
+
+  await drain($)
+
+  assert.deepEqual(writes.slice(before).map(filePath => (filePath === sessionPath ? 'session' : 'status')), ['session', 'status', 'status'])
+  assert.deepEqual((await readSessionFile(configDirectory, 'session-x5')).context, { tokens: 500, window: 1000, percent: 50 })
+  assert.equal((await readSessionFile(configDirectory, 'session-x5')).activity, 'working')
+  assert.deepEqual(await readWaits(configDirectory, 'session-x5'), [{ waiting: 'input' }])
+
+  /**
+   * Never answer the id read.
+   * @returns {Promise<never>} Never settles.
+   */
+  $.session.id = () => new Promise(() => {})
+
+  /** How many writes there were before the id read hung. */
+  const beforeId = writes.length
+
+  await runHook('session.measure', $, { context: { percent: 99 }, rateLimits: [{ kind: 'five_hour', percentUsed: 1 }] }, fresh, { isDrained: false })
+  await drain($)
+
+  assert.equal(fire(delays, 10_000), 1)
+
+  await drain($)
+
+  assert.equal(writes.length, beforeId)
+})
+
+test('a clock read that never finishes gives a write dated by the system clock', async () => {
+  /** A fresh copy of the mod, the config folder, and the fake runtime. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'clock-limit')
+  const { $, delays } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x6'), id: 'session-x6' })
+
+  /**
+   * Never answer the clock read.
+   * @returns {Promise<never>} Never settles.
+   */
+  $.clock.now = () => new Promise(() => {})
+
+  /** When the measurement ran. */
+  const before = Date.now()
+
+  await runHook('session.measure', $, { context: {} }, fresh, { isDrained: false })
+  await drain($)
+
+  assert.equal(fire(delays, 10_000), 1)
+
+  await drain($)
+
+  /** When the file says the chat changed. */
+  const { chatAt } = await readSessionFile(configDirectory, 'session-x6')
+
+  assert.ok(chatAt >= before && chatAt <= Date.now())
+})
+
+test('a measurement held up behind a slow write, then the end, still writes the limits', async () => {
+  /** A fresh copy of the mod, the config folder, and the fake runtime. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'measure-before-end')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x7'), id: 'session-x7' })
+
+  await runHook('session.start', $, {}, fresh)
+
+  /** The held writes. */
+  const files = holdFiles($)
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh, { isDrained: false })
+  await runHook('session.measure', $, { context: { percent: 8 }, rateLimits: [{ kind: 'seven_day', percentUsed: 41 }] }, fresh, { isDrained: false })
+
+  /** The end's run, as at the end of a `claude -p` run. */
+  const ending = startHook('session.end', $, { reason: 'other', sessionId: 'session-x7' }, fresh)
+
+  await files.release()
+  await ending.done
+
+  assert.equal((await createLimitsReader()(configDirectory)).limits.sevenDay.percentUsed, 41)
+  assert.equal((await readSessionFile(configDirectory, 'session-x7')).activity, 'idle')
+  assert.deepEqual(await readWaits(configDirectory, 'session-x7'), [])
+})
+
+test('hands the queue to $.session.waitUntil at a turn\'s end and each measurement, and works without it', async () => {
+  /** A fresh copy of the mod, the config folder, and a runtime with `waitUntil`. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'wait-until')
+  const { $, handed } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x8'), id: 'session-x8', canWaitUntil: true })
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh)
+
+  assert.equal(handed.length, 0)
+
+  /** The held writes, and whether the measurement's handed work has settled. */
+  const files = holdFiles($)
+  const measured = { isSettled: false }
+
+  await runHook('session.measure', $, { context: {}, rateLimits: [{ kind: 'five_hour', percentUsed: 2 }] }, fresh, { isDrained: false })
+
+  assert.equal(handed.length, 1)
+
+  handed[0].then(() => (measured.isSettled = true))
+  await drain($)
+
+  assert.equal(measured.isSettled, false)
+
+  await runHook('turn.complete', $, { turnId: 't1' }, fresh, { isDrained: false })
+
+  assert.equal(handed.length, 2)
+
+  await files.release()
+  await Promise.all(handed)
+
+  assert.equal(measured.isSettled, true)
+  assert.equal((await readSessionFile(configDirectory, 'session-x8')).activity, 'idle')
+
+  /** A runtime without `waitUntil`, whose events still pass on. */
+  const without = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-x9'), id: 'session-x9' })
+
+  assert.equal((await runHook('session.measure', without.$, { context: {} }, fresh)).result, 'next result')
+  assert.equal((await runHook('turn.complete', without.$, { turnId: 't2' }, fresh)).result, 'next result')
+})
+
+test('a heartbeat that runs after the session ended writes no status file', async () => {
+  /** A fresh copy of the mod, the config folder, and the fake runtime. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'late-heartbeat')
+  const { $, timers, delays } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y1'), id: 'session-y1' })
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh)
+
+  /** The heartbeat's context read, answered once the session has ended. */
+  const usage = { resolve: null }
+
+  /**
+   * Hold the live usage read until the test answers it.
+   * @returns {Promise<{ context: object }>} The usage.
+   */
+  $.session.usage = () => new Promise(resolve => (usage.resolve = resolve))
+
+  timers[0].fn()
+
+  /** The end, which passes on after its wait while the heartbeat's read is held. */
+  const ending = startHook('session.end', $, { reason: 'exit', sessionId: 'session-y1' }, fresh)
+
+  await drain($)
+
+  assert.equal(fire(delays, 500), 1)
+
+  await ending.done
+  usage.resolve({ context: { percent: 7 } })
+  await drain($)
+
+  assert.deepEqual(await readWaits(configDirectory, 'session-y1'), [])
+  assert.equal((await readSessionFile(configDirectory, 'session-y1')).activity, 'idle')
+
+  /** A second session, whose heartbeat fires after its end arrived but before the end ran. */
+  const second = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y2'), id: 'session-y2' })
+
+  await runHook('turn.start', second.$, { turnId: 't1', text: '' }, fresh)
+
+  /** The held writes, and the end's run. */
+  const files = holdFiles(second.$)
+  const secondEnding = startHook('session.end', second.$, { reason: 'exit', sessionId: 'session-y2' }, fresh)
+
+  second.timers[0].fn()
+  await files.release()
+  await secondEnding.done
+
+  assert.deepEqual(await readWaits(configDirectory, 'session-y2'), [])
+})
+
+test('a session.end after /clear writes the ended session\'s file with its own folder and transcript path', async () => {
+  /** A fresh copy of the mod, the config folders, and the fake runtime. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'clear-end')
+  const transcriptPath = transcriptIn(configDirectory, 'session-y3')
+  const { $, session, writes } = fakeRuntime({ transcriptPath, id: 'session-y3', cwd: '/work/first' })
+
+  await runHook('session.start', $, {}, fresh)
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh)
+
+  // The `/clear` has moved the runtime on to the next session, in another config folder and project.
+  Object.assign(session, { id: 'session-y4', transcriptPath: transcriptIn(path.join(root, 'clear-next'), 'session-y4'), cwd: '/work/next' })
+
+  /** How many writes there were before the end. */
+  const before = writes.length
+
+  await runHook('session.end', $, { reason: 'clear', sessionId: 'session-y3' }, fresh)
+
+  assert.deepEqual(writes.slice(before), [`${configDirectory}/statumo/sessions/session-y3.json`])
+  assert.deepEqual(await readSessionFile(configDirectory, 'session-y3'), { ...(await readSessionFile(configDirectory, 'session-y3')), cwd: '/work/first', transcriptPath, activity: 'idle' })
+  assert.deepEqual(await readWaits(configDirectory, 'session-y3'), [])
+})
+
+test('a session.end held up behind a /clear ends the session it names, and the next session keeps the files its own events wrote', async () => {
+  /** A fresh copy of the mod, the config folder, and the fake runtime. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'clear-held')
+  const { $, session, timers } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y5'), id: 'session-y5', context: { percent: 10 } })
+
+  await runHook('session.start', $, {}, fresh)
+
+  /** The held writes, and how many live context reads have started. */
+  const files = holdFiles($)
+  const usage = $.session.usage
+  const reads = { count: 0 }
+
+  /**
+   * Count each live usage read as it starts.
+   * @returns {Promise<{ context: object }>} The usage.
+   */
+  $.session.usage = () => {
+    reads.count += 1
+    return usage()
+  }
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh, { isDrained: false })
+
+  assert.equal(reads.count, 1)
+
+  // The `/clear`: the runtime moves on to the next session before the first one's end has run.
+  Object.assign(session, { id: 'session-y6', transcriptPath: transcriptIn(configDirectory, 'session-y6'), context: { percent: 1 } })
+
+  /** The end's run. */
+  const ending = startHook('session.end', $, { reason: 'clear', sessionId: 'session-y5' }, fresh)
+
+  await runHook('classic.SessionStart', $, { source: 'clear' }, fresh, { isDrained: false })
+  await runHook('session.state', $, { status: 'waiting', waitingFor: 'permission prompt' }, fresh, { isDrained: false })
+  await files.release()
+  await ending.done
+
+  /** Each session's file. */
+  const first = await readSessionFile(configDirectory, 'session-y5')
+  const next = await readSessionFile(configDirectory, 'session-y6')
+
+  assert.deepEqual([first.activity, first.context.percent], ['idle', 10])
+  assert.deepEqual(await readWaits(configDirectory, 'session-y5'), [])
+  assert.equal(timers[0].isCancelled, true)
+  assert.deepEqual([next.activity, next.context.percent], ['idle', 1])
+  assert.deepEqual(await readWaits(configDirectory, 'session-y6'), [{ waiting: 'approval' }])
+  assert.equal(timers[1].isCancelled, false)
+})
+
+test('a turn\'s start and end, both held up, still leave the session idle', async () => {
+  /** A fresh copy of the mod, the config folder, the fake runtime, and its held writes. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'turn-held')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y7'), id: 'session-y7' })
+  const files = holdFiles($)
+
+  await runHook('turn.start', $, { turnId: 't1', text: '' }, fresh, { isDrained: false })
+  await runHook('turn.complete', $, { turnId: 't1' }, fresh, { isDrained: false })
+  await files.release()
+
+  assert.equal((await readSessionFile(configDirectory, 'session-y7')).activity, 'idle')
+})
+
+test('writes what an event said when it arrived, though Claude Code changes the event after it\'s passed on', async () => {
+  /** A fresh copy of the mod, the config folder, the fake runtime, and its held writes. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'event-copied')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y8'), id: 'session-y8' })
+  const files = holdFiles($)
+
+  /** The state and measure events, which change once passed on. */
+  const state = { status: 'waiting', waitingFor: 'permission prompt' }
+  const measured = { context: { tokens: 20, window: 100, percent: 20 }, rateLimits: [{ kind: 'five_hour', percentUsed: 30 }] }
+
+  await runHook('session.state', $, state, fresh, { isDrained: false })
+  await runHook('session.measure', $, measured, fresh, { isDrained: false })
+  Object.assign(state, { status: 'busy', waitingFor: undefined })
+  measured.context.percent = 90
+  measured.rateLimits[0].percentUsed = 95
+  await files.release()
+
+  assert.deepEqual(await readWaits(configDirectory, 'session-y8'), [{ waiting: 'approval' }])
+  assert.equal((await readSessionFile(configDirectory, 'session-y8')).context.percent, 20)
+  assert.equal((await createLimitsReader()(configDirectory)).limits.fiveHour.percentUsed, 30)
+})
+
+test('a held write or removal is never overtaken by a later one', async () => {
+  /** A fresh copy of the mod, the config folder, the fake runtime, and its held writes. */
+  const fresh = await loadMod()
+  const configDirectory = path.join(root, 'never-overtaken')
+  const { $, session } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-y9'), id: 'session-y9' })
+  const files = holdFiles($)
+
+  await runHook('session.start', $, {}, fresh, { isDrained: false })
+  await runHook('session.state', $, { status: 'waiting', waitingFor: 'permission prompt' }, fresh, { isDrained: false })
+
+  /** The end's run. */
+  const ending = startHook('session.end', $, { reason: 'clear', sessionId: 'session-y9' }, fresh)
+
+  Object.assign(session, { id: 'session-z1', transcriptPath: transcriptIn(configDirectory, 'session-z1') })
+  await runHook('classic.SessionStart', $, { source: 'clear' }, fresh, { isDrained: false })
+
+  /** Each operation, in the order it started. */
+  const order = []
+
+  for (;;) {
+    await drain($)
+
+    if (!files.held.length) break
+
+    assert.equal(files.held.length, 1, order.join(', '))
+
+    /** The one operation in flight. */
+    const operation = files.held.shift()
+
+    order.push(`${operation.kind} ${path.basename(operation.filePath.includes('.status/') ? path.dirname(operation.filePath) : operation.filePath)}`)
+    await operation.go()
+  }
+
+  await ending.done
+
+  assert.deepEqual(order, [
+    'write session-y9.json',
+    'write session-y9.status',
+    'write session-y9.status',
+    'write session-y9.json',
+    'remove session-y9.status',
+    'write session-z1.json',
+    'write session-z1.status',
+  ])
 })
