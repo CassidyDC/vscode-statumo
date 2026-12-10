@@ -13,6 +13,13 @@ import { createWaitingProtocol } from './waiting-protocol.js'
 /** The largest frame to inspect and the maximum number of bytes queued away from the pipes. */
 const maxFrameBytes = 4 * 1024 * 1024
 
+/**
+ * The code the wrapper exits with when Codex can't be started, as a shell does for a missing command,
+ * so the Codex extension sees the failure.
+ * @type {number}
+ */
+const launchFailedCode = 127
+
 /** Newline in the app-server's JSONL transport. */
 const newline = 10
 
@@ -343,7 +350,19 @@ function run(executable, args) {
     process.stdout.on('error', () => child.kill())
   }
 
-  child.on('error', error => console.error(`Could not launch Codex: ${error.message}`))
+  /** Whether Codex couldn't be started, which ends the wrapper with a failure code. */
+  let launchFailed = false
+
+  child.on('error', error => {
+    if (child.pid !== undefined) {
+      console.error(`Codex failed: ${error.message}`)
+      return
+    }
+
+    launchFailed = true
+    process.exitCode = launchFailedCode
+    console.error(`Could not launch Codex: ${error.message}`)
+  })
 
   child.on('close', async (code, signal) => {
     if (observer) {
@@ -355,8 +374,9 @@ function run(executable, args) {
 
     for (const forwarded of signals) process.off(forwarded, relaySignal)
 
-    if (signal) process.kill(process.pid, signal)
-    else process.exitCode = Math.max(0, code ?? 1)
+    if (launchFailed) process.exitCode = launchFailedCode
+    else if (signal) process.kill(process.pid, signal)
+    else process.exitCode = code === null || code < 0 ? 1 : code
   })
 }
 

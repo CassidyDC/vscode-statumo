@@ -5,7 +5,7 @@
 
 /**
  * The ids of the commands Statumo contributes.
- * @type {{ openSettings: string, refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string }}
+ * @type {{ openSettings: string, refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string, setUpLaunchers: string }}
  */
 const commandIds = {
   openSettings: 'statumo.openSettings',
@@ -15,6 +15,7 @@ const commandIds = {
   fetchCodexUsage: 'statumo.fetchCodexUsage',
   fetchGeminiUsage: 'statumo.fetchGeminiUsage',
   installClaudeMod: 'statumo.installClaudeMod',
+  setUpLaunchers: 'statumo.setUpLaunchers',
 }
 
 /**

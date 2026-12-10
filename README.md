@@ -80,18 +80,11 @@ Statumo also asks the Codex app server for the account's current limits and usag
 
 This opt-in setup was verified with local VS Code on macOS arm64, Codex extension **26.1123.101703**, and its bundled `codex-cli` **0.173.0-alpha.4.1**. It uses the Codex extension's development-only executable setting. [VS Code developer settings](https://learn.chatgpt.com/docs/developer-settings#editor-settings-reference)
 
-1. Save this launcher at a stable path such as `~/.local/bin/statumo-codex`. Replace the example paths with the absolute paths to Node 22.15 or later, the installed Statumo extension folder, and the installed Codex extension folder. VS Code keeps both extensions under `~/.vscode/extensions/` by default.
+1. Run **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper** and enter the absolute path to Node 22.15 or later. Statumo writes a launcher named `statumo-codex` in its storage folder, such as `~/Library/Application Support/Code/User/globalStorage/jacobcassidy.statumo/launchers/statumo-codex` in VS Code on macOS, and shows its path, which **Copy Codex Path** copies. The launcher names the installed Statumo and Codex extensions, and Statumo rewrites it when either one updates.
+2. In VS Code User Settings, save any previous value of `chatgpt.cliExecutable`, then set it to the launcher's path and reload the window. The path has a space in it, which the setting keeps as it is. If you use a custom Codex home, point `statumo.codex.homeDirectory` at the same home the Codex extension uses.
+3. The Codex extension saves `chatgpt.cliExecutable` for every machine, so Settings Sync carries it to machines where the launcher doesn't exist, and Codex can't start there. Add `chatgpt.cliExecutable` to `settingsSync.ignoredSettings`, which the setup command offers to do.
 
-   ```sh
-   #!/bin/sh
-   exec "/path/to/node" \
-     "/path/to/jacobcassidy.statumo-0.1.0/src/providers/codex/waiting-wrapper.js" \
-     "/path/to/openai.chatgpt-26.1123.101703-darwin-arm64/bin/macos-aarch64/codex" \
-     "$@"
-   ```
-
-2. Make the launcher executable with `chmod 700 ~/.local/bin/statumo-codex`. In VS Code User Settings, save any previous value of `chatgpt.cliExecutable`, then set it to the absolute path to the launcher and reload the window. If you use a custom Codex home, point `statumo.codex.homeDirectory` at the same home the Codex extension uses.
-3. After either extension updates, check that the paths in the launcher still point to the currently installed versions. To remove the wrapper, restore the previous `chatgpt.cliExecutable` value or clear the setting, then reload VS Code. You can delete the launcher after restoring the setting.
+Each VS Code build and profile keeps its own storage folder, so run the command in each one you use. The launcher keeps Codex running even before Statumo rewrites it after an update. When the Codex CLI it names is missing, or a newer one is installed beside it, it runs the newest Codex CLI in the extensions folder, skipping the versions VS Code is about to delete, such as the newer one after **Install Specific Version** to an older Codex. When Node or the wrapper is missing, it runs the Codex CLI directly, without the waiting status. To remove the wrapper, restore the previous `chatgpt.cliExecutable` value or clear the setting, then reload VS Code. You can delete the launcher after restoring the setting.
 
 If the wrapper quits unexpectedly during a wait, the arrow clears when its status expires, within 15 seconds plus a refresh. Statumo falls back to the rollout when status is unavailable or two live writers report the same thread.
 
@@ -108,25 +101,28 @@ The hover's **Plan** row shows the plan exactly as Antigravity names it, such as
 The optional status-line helper follows the latest Antigravity CLI conversation in the workspace and reads quota for that conversation's account. Editor chat context is outside this integration. The helper uses Antigravity's [custom status line](https://antigravity.google/docs/cli/statusline/) and requires Node 22.15 or later and a POSIX filesystem. It was exercised on macOS arm64.
 
 1. In VS Code User Settings, set `statumo.gemini.statusLineDirectory` to `~/.gemini/antigravity-cli/statumo-v1`. This selects the terminal feed for both context and quota.
-2. Save any existing `statusLine` value from `~/.gemini/antigravity-cli/settings.json`. Add or update that entry using absolute paths to Node and the installed Statumo extension. VS Code normally stores extensions under `~/.vscode/extensions/`.
+2. Run **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper** and enter the absolute path to Node 22.15 or later. Statumo writes a launcher named `statumo-gemini-statusline` in its storage folder, beside the Codex launcher, and shows the command that runs it, which **Copy Gemini Command** copies. Statumo rewrites the launcher when it updates.
+3. Save any existing `statusLine` value from `~/.gemini/antigravity-cli/settings.json`. Add or update that entry with the launcher's path in single quotes, since the path has a space in it.
 
    ```json
    {
      "statusLine": {
        "type": "command",
-       "command": "'/path/to/node' '/path/to/statumo/src/providers/gemini/statusline.js'",
+       "command": "'/Users/you/Library/Application Support/Code/User/globalStorage/jacobcassidy.statumo/launchers/statumo-gemini-statusline'",
        "stack_with_default": true
      }
    }
    ```
 
-   If you already use a custom command, keep its other settings and pipe the helper into the existing command. Set `command` to `'/path/to/node' '/path/to/statumo/src/providers/gemini/statusline.js' --passthrough | (your-existing-command)`. The helper forwards the original input bytes to your formatter.
+   If you already use a custom command, keep its other settings and pipe the launcher into the existing command. Set `command` to `'/path/to/statumo-gemini-statusline' --passthrough | (your-existing-command)`. The helper forwards the original input bytes to your formatter.
 
-3. Restart the Antigravity terminal session in the workspace. Run `/usage` there for a fresh account reading. Statumo picks up the feed on its next scan and shows an estimated context token count based on the percentage and window size.
+4. Restart the Antigravity terminal session in the workspace. Run `/usage` there for a fresh account reading. Statumo picks up the feed on its next scan and shows an estimated context token count based on the percentage and window size.
+
+Antigravity's `statusLine` names the launcher of one VS Code build and profile, whose Statumo keeps it current. When Node or the helper is missing, the launcher prints nothing, or with `--passthrough` passes its input on unchanged, so your status line keeps working.
 
 To keep the quota from `agy usage` and add only the plan, skip step 1. The helper then needs to write to its default `~/.gemini/antigravity-cli/statumo-v1` folder. Statumo reads the plan there each time it runs `agy usage`. After you switch Antigravity accounts, delete the old account's readings from that folder, or the **Plan** row stays hidden.
 
-After Statumo updates, check that the helper's path points to the installed version. To remove the integration, restore the previous `statusLine` value or remove the added entry, clear `statumo.gemini.statusLineDirectory`, and restart the terminal session. You can then delete the helper's `statumo-v1` readings directory.
+To remove the integration, restore the previous `statusLine` value or remove the added entry, clear `statumo.gemini.statusLineDirectory`, and restart the terminal session. You can then delete the helper's `statumo-v1` readings directory.
 
 ## Settings
 
@@ -165,6 +161,7 @@ Statumo works in Restricted Mode windows. There it ignores a workspace's value f
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
 - **Statumo: Fetch Gemini Usage Now** runs Antigravity's account quota command. With the terminal feed selected, run `/usage` in the terminal that supplies the reading.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or updates an older one.
+- **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper** asks for the path to Node, writes the launchers that [Codex waiting status](#enable-codex-waiting-status) and the [Gemini status-line helper](#enable-gemini-terminal-context) run, and shows their paths. Statumo rewrites them when it or the Codex extension updates.
 
 ## Privacy
 
@@ -186,6 +183,7 @@ Statumo runs every program in a private folder that it creates in its own storag
 What waits for you:
 
 - Installing or updating the Usage mod, which Statumo offers and does only once you choose **Install** or **Update**.
+- Running **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper**. It writes two launchers, shell scripts readable only by you, in `launchers/` in Statumo's storage folder, and keeps the Node path you enter in the extension's profile storage. They name that Node, the installed Statumo and Codex extensions, and the extensions folder, and Statumo rewrites them, and only them, when it starts after an update. Statumo changes `settingsSync.ignoredSettings` only when you choose **Keep Out of Sync**.
 - Setting up the optional Codex wrapper. It forwards the IDE and CLI messages and writes the profile path, thread IDs, activity, waiting reasons, confirmation time, and format version to a private file under `statumo-waiting-v1/` in that Codex home. Each file name identifies its writer using a process ID and a random suffix. Chat text, prompt contents, and answers stay on the forwarded connection. Clean exits remove the writer's files, and a later wrapper start can prune expired files from dead writers.
 - Setting up the optional Gemini terminal feed. The helper writes the workspace folder, chat title, model, context, quota, plan, and reading times into a user-only directory. It fingerprints the account email and leaves credentials, prompts, and transcripts out of the snapshots.
 - Using a Codex usage reset, which Statumo does only once you confirm. Before it sends the request, Statumo saves the reset's ID, the request's key, the reset's expiry, and when each request went out and from which window, by a random ID, in a file in the Codex home readable only by you. The file is named `statumo-reset-` followed by a fingerprint of the Codex account ID, never the ID itself, and Statumo deletes it once the reset's outcome is known.

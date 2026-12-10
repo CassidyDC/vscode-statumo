@@ -213,6 +213,12 @@ const StatusBarAlignment = { Left: 1, Right: 2 }
 const ProgressLocation = { SourceControl: 1, Window: 10, Notification: 15 }
 
 /**
+ * Where a settings change is saved.
+ * @type {{ Global: number, Workspace: number, WorkspaceFolder: number }}
+ */
+const ConfigurationTarget = { Global: 1, Workspace: 2, WorkspaceFolder: 3 }
+
+/**
  * How the extension was started.
  * @type {{ Production: number, Development: number, Test: number }}
  */
@@ -401,6 +407,16 @@ const window = {
   },
 
   /**
+   * Ask for text, answering with the next queued answer.
+   * @param {object} options - The box's title, prompt, starting value and validation.
+   * @returns {Promise<string | undefined>} The answer, or undefined, as when the box is dismissed.
+   */
+  showInputBox: async options => {
+    record('showInputBox', [options])
+    return nextAnswer('showInputBox')
+  },
+
+  /**
    * Run a task with progress, recording the progress it reports.
    * @param {object} options - Where the progress shows, and its title.
    * @param {(progress: { report: (value: object) => void }) => Promise<unknown>} task - The task.
@@ -437,6 +453,20 @@ const workspace = {
      * @returns {unknown} The value.
      */
     get: (key, defaultValue) => (configuration.has(`${section}.${key}`) ? configuration.get(`${section}.${key}`) : defaultValue),
+
+    /**
+     * Change a setting, recording where, so later reads get the new value.
+     * @param {string} key - The key within the section.
+     * @param {unknown} value - The new value, or undefined to clear it.
+     * @param {number} [target] - Where it's saved, a `ConfigurationTarget`.
+     * @returns {Promise<void>} Resolves once it's changed.
+     */
+    update: async (key, value, target) => {
+      record('configuration.update', [`${section}.${key}`, value, target])
+
+      if (value === undefined) configuration.delete(`${section}.${key}`)
+      else configuration.set(`${section}.${key}`, value)
+    },
   }),
 
   /**
@@ -496,6 +526,16 @@ const env = {
 
   /** The machine's identifier. */
   machineId: 'test-machine',
+
+  /** The clipboard, which records what's written to it. */
+  clipboard: {
+    /**
+     * Record text written to the clipboard.
+     * @param {string} text - The text.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    writeText: async text => record('clipboard.writeText', [text]),
+  },
 }
 
 /**
@@ -515,9 +555,10 @@ const extensions = {
  * @param {object} [options] - The context's folders.
  * @param {string} [options.extensionPath] - The extension's folder.
  * @param {string} [options.globalStoragePath] - The extension's global storage folder.
+ * @param {number} [options.extensionMode] - How the extension was started, an `ExtensionMode`, by default `Test`.
  * @returns {{ extensionPath: string | undefined, extension: { id: string, extensionPath: string | undefined }, globalStorageUri: { fsPath: string } | undefined, extensionMode: number, subscriptions: Array<{ dispose: () => unknown }>, globalState: { values: Map<string, unknown>, get: (key: string, defaultValue?: unknown) => unknown, update: (key: string, value: unknown) => Promise<void> } }} The context.
  */
-function fakeContext({ extensionPath, globalStoragePath } = {}) {
+function fakeContext({ extensionPath, globalStoragePath, extensionMode = ExtensionMode.Test } = {}) {
   /** The stored values. */
   const values = new Map()
 
@@ -525,7 +566,7 @@ function fakeContext({ extensionPath, globalStoragePath } = {}) {
     extensionPath,
     extension: { id: 'jacobcassidy.statumo', extensionPath },
     globalStorageUri: globalStoragePath ? { fsPath: globalStoragePath } : undefined,
-    extensionMode: ExtensionMode.Test,
+    extensionMode,
     subscriptions: [],
     globalState: {
       values,
@@ -552,4 +593,4 @@ function fakeContext({ extensionPath, globalStoragePath } = {}) {
   }
 }
 
-export { ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, answerWith, calls, callsTo, commands, env, extensions, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, window, workspace }
+export { ConfigurationTarget, ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, answerWith, calls, callsTo, commands, env, extensions, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, window, workspace }

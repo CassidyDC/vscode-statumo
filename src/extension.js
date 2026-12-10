@@ -15,6 +15,7 @@ import { createCodexAccount } from './providers/codex/account.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
+import { repairLaunchers, setUpLaunchers } from './host/launchers.js'
 import { setProgramFolder, stopPrograms } from './programs.js'
 import { readSettings } from './settings.js'
 import { createStatusItem } from './view/status-item.js'
@@ -41,6 +42,11 @@ const programFolderName = 'run'
  * The factories `activate` sets up each provider's controllers with. Tests replace them.
  */
 const controllerFactories = { createClaudeUsage, createCodexResets, createCodexWaiting, createGeminiUsage }
+
+/**
+ * The work `activate` starts in the background besides the controllers. Tests wrap it to wait for it.
+ */
+const startupTasks = { repairLaunchers }
 
 /**
  * A controller that failed to set up, kept for the diagnostics that report it.
@@ -381,6 +387,7 @@ function activate(context) {
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchGeminiUsage, fetchGeminiUsage),
     vscode.commands.registerCommand(commandIds.installClaudeMod, () => installClaudeMod(context, log)),
+    vscode.commands.registerCommand(commandIds.setUpLaunchers, () => setUpLaunchers(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
@@ -405,6 +412,7 @@ function activate(context) {
   void loop.refresh()
   void codexResets.readIfOld()
   void offerClaudeMod(context, log)
+  void startupTasks.repairLaunchers(context, log).catch(error => log.warn(`Couldn't check the launchers: ${error instanceof Error ? error.message : String(error)}`))
 }
 
 /**
@@ -416,4 +424,4 @@ function deactivate() {
   return stopPrograms()
 }
 
-export { activate, controllerFactories, deactivate }
+export { activate, controllerFactories, deactivate, startupTasks }

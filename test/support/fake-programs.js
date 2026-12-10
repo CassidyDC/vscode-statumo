@@ -260,15 +260,16 @@ function writeFakeOrphaningProgram(filePath, { pidFolder }) {
  * @param {string} id - The extension's id, such as `openai.chatgpt`.
  * @param {string} programPath - Where the program goes, inside the extension's folder.
  * @param {(filePath: string) => Promise<unknown>} writeProgram - Writes the program.
+ * @param {string} [version] - The extension's version, which names its folder, such as `openai.chatgpt-1.2.3`.
  * @returns {Promise<string>} The extension's folder.
  */
-async function writeFakeExtension(extensionsFolder, id, programPath, writeProgram) {
+async function writeFakeExtension(extensionsFolder, id, programPath, writeProgram, version = '0.0.1') {
   /** The extension's publisher and name, and its folder. */
   const [publisher, name] = id.split('.')
-  const folder = path.join(extensionsFolder, `${id}-0.0.1`)
+  const folder = path.join(extensionsFolder, `${id}-${version}`)
 
   await fs.mkdir(path.dirname(path.join(folder, programPath)), { recursive: true })
-  await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ name, publisher, version: '0.0.1', engines: { vscode: '*' } }))
+  await fs.writeFile(path.join(folder, 'package.json'), JSON.stringify({ name, publisher, version, engines: { vscode: '*' } }))
   await writeProgram(path.join(folder, programPath))
 
   return folder

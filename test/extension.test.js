@@ -9,9 +9,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import { commandIds } from '../src/commands.js'
-import { activate, controllerFactories, deactivate } from '../src/extension.js'
+import { activate, controllerFactories, deactivate, startupTasks } from '../src/extension.js'
+import { isOwnLauncher, launcherPath, nodePathKey } from '../src/host/launchers.js'
 import { emptyLimits } from '../src/usage/model.js'
-import { callsTo, fakeContext, outputChannels, registeredCommands, reset, setConfiguration, statusBarItems } from './support/fake-vscode.js'
+import { codexPlatform, writeFakeExtension } from './support/fake-programs.js'
+import { ConfigurationTarget, ExtensionMode, answerWith, callsTo, fakeContext, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems } from './support/fake-vscode.js'
 
 /**
  * A temporary folder for the Claude and Codex profiles and Statumo's storage.
@@ -24,6 +26,12 @@ const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-activate-'))
  * @type {typeof controllerFactories}
  */
 const realFactories = { ...controllerFactories }
+
+/**
+ * The real startup tasks, put back after each test.
+ * @type {typeof startupTasks}
+ */
+const realStartupTasks = { ...startupTasks }
 
 /**
  * The contexts activated in the current test, whose subscriptions are disposed after it.
@@ -206,17 +214,25 @@ afterEach(async () => {
 
   await deactivate()
   Object.assign(controllerFactories, realFactories)
+  Object.assign(startupTasks, realStartupTasks)
 })
 
 after(() => fs.rm(root, { recursive: true, force: true }))
 
 /**
  * Activate Statumo with a fresh context that never offers the Usage mod, so no Claude Code runs.
+ * @param {object} [options] - Where Statumo runs from, and how it was started.
+ * @param {string} [options.extensionPath] - Statumo's folder.
+ * @param {string} [options.globalStoragePath] - Its global storage folder.
+ * @param {number} [options.extensionMode] - How it was started, an `ExtensionMode`.
+ * @param {Record<string, unknown>} [options.state] - What its global state holds from before.
  * @returns {Promise<ReturnType<typeof fakeContext>>} The context, once the first refresh has drawn.
  */
-async function activateStatumo() {
+async function activateStatumo({ extensionPath = root, globalStoragePath = path.join(root, 'storage'), extensionMode, state = {} } = {}) {
   /** The context. */
-  const context = fakeContext({ extensionPath: root, globalStoragePath: path.join(root, 'storage') })
+  const context = fakeContext({ extensionPath, globalStoragePath, extensionMode })
+
+  for (const [key, value] of Object.entries(state)) await context.globalState.update(key, value)
 
   await context.globalState.update('statumo.claudeMod.dontAsk', true)
   contexts.push(context)
@@ -319,4 +335,107 @@ test('says a manual Gemini fetch failed when an earlier quota still shows, and t
     ['Couldn’t refresh the Gemini quota. The quota shown is from an earlier reading.'],
     ['Gemini quota is unavailable. Sign in to Antigravity CLI 1.5.22 or later and check its executable path.'],
   ])
+})
+
+/**
+ * Install a fake Codex extension of a version, whose CLI is an empty script.
+ * @param {string} extensionsFolder - The extensions folder.
+ * @param {string} version - The version.
+ * @returns {Promise<string>} The extension's folder.
+ */
+async function installCodex(extensionsFolder, version) {
+  /** The extension's folder. */
+  const folder = await writeFakeExtension(extensionsFolder, 'openai.chatgpt', path.join('bin', codexPlatform, 'codex'), filePath => fs.writeFile(filePath, '#!/bin/sh\n', { mode: 0o755 }), version)
+
+  setExtension('openai.chatgpt', folder)
+
+  return folder
+}
+
+/**
+ * Activate Statumo and wait for its launcher check to finish.
+ * @param {Parameters<typeof activateStatumo>[0]} options - Where Statumo runs from, and how it was started.
+ * @returns {Promise<void>} Resolves once the launchers are checked.
+ */
+async function activateAndRepair(options) {
+  /** The launcher checks started. */
+  const repairs = []
+
+  /**
+   * Run the real check, keeping its promise.
+   * @param {...unknown} args - The check's arguments.
+   * @returns {Promise<void>} The check.
+   */
+  startupTasks.repairLaunchers = (...args) => {
+    /** The check. */
+    const repair = realStartupTasks.repairLaunchers(...args)
+
+    repairs.push(repair)
+
+    return repair
+  }
+
+  await activateStatumo(options)
+  await Promise.all(repairs)
+}
+
+test('writes both launchers, and rewrites only those it wrote once Statumo or the Codex extension updates, except from a development folder', { skip: process.platform === 'win32' }, async () => {
+  /** The extensions folder, the two Statumo versions, the storage folder, and each launcher's path. */
+  const extensionsFolder = path.join(root, 'launcher-extensions')
+  const [statumoOld, statumoNew, statumoDev] = ['0.1.0', '0.2.0', 'dev'].map(version => path.join(extensionsFolder, `jacobcassidy.statumo-${version}`))
+  const globalStoragePath = path.join(root, 'launcher-storage')
+  const paths = { codex: launcherPath(globalStoragePath, 'codex'), gemini: launcherPath(globalStoragePath, 'gemini') }
+
+  await installCodex(extensionsFolder, '1.0.0')
+  await activateAndRepair({ extensionPath: statumoOld, globalStoragePath })
+  answerWith('showInputBox', process.execPath)
+  answerWith('showInformationMessage', 'Keep Out of Sync', 'Copy Codex Path')
+  await registeredCommands.get(commandIds.setUpLaunchers)()
+
+  /** The launchers the command wrote. */
+  const written = { codex: await fs.readFile(paths.codex, 'utf8'), gemini: await fs.readFile(paths.gemini, 'utf8') }
+
+  assert.ok(isOwnLauncher(written.codex, 'codex') && isOwnLauncher(written.gemini, 'gemini'))
+  assert.match(written.codex, /openai\.chatgpt-1\.0\.0/)
+  assert.ok(written.codex.includes(path.join(statumoOld, 'src', 'providers', 'codex', 'waiting-wrapper.js')))
+  assert.ok(written.gemini.includes(path.join(statumoOld, 'src', 'providers', 'gemini', 'statusline.js')))
+  assert.equal((await fs.stat(paths.codex)).mode & 0o777, 0o700)
+  assert.deepEqual(callsTo('configuration.update'), [['settingsSync.ignoredSettings', ['chatgpt.cliExecutable'], ConfigurationTarget.Global]])
+  assert.deepEqual(callsTo('clipboard.writeText'), [[paths.codex]])
+
+  /** The Node path the command saved, which a later activation reads. */
+  const state = { [nodePathKey]: process.execPath }
+
+  /** A file of the user's own at the Gemini launcher's path. */
+  const ownFile = '#!/bin/sh\necho mine\n'
+
+  await fs.writeFile(paths.gemini, ownFile)
+  await installCodex(extensionsFolder, '1.1.0')
+  await activateAndRepair({ extensionPath: statumoDev, globalStoragePath, extensionMode: ExtensionMode.Development, state })
+
+  assert.equal(await fs.readFile(paths.codex, 'utf8'), written.codex, 'a development folder leaves the launchers alone')
+
+  await activateAndRepair({ extensionPath: statumoNew, globalStoragePath, state })
+
+  /** The Codex launcher after the update. */
+  const rewritten = await fs.readFile(paths.codex, 'utf8')
+
+  assert.match(rewritten, /openai\.chatgpt-1\.1\.0/)
+  assert.ok(rewritten.includes(path.join(statumoNew, 'src', 'providers', 'codex', 'waiting-wrapper.js')))
+  assert.equal(await fs.readFile(paths.gemini, 'utf8'), ownFile, 'a file Statumo didn\'t write is left alone')
+  assert.deepEqual((await fs.readdir(path.dirname(paths.codex))).sort(), ['statumo-codex', 'statumo-gemini-statusline'])
+})
+
+test('the launcher setup refuses a Node older than 22.15 and writes nothing', { skip: process.platform === 'win32' }, async () => {
+  /** A fake Node that reports an old version, and the storage folder. */
+  const oldNode = path.join(root, 'old-node')
+  const globalStoragePath = path.join(root, 'old-node-storage')
+
+  await fs.writeFile(oldNode, '#!/bin/sh\necho v20.11.0\n', { mode: 0o755 })
+  await activateStatumo({ globalStoragePath })
+  answerWith('showInputBox', oldNode)
+  await registeredCommands.get(commandIds.setUpLaunchers)()
+
+  assert.deepEqual(callsTo('showErrorMessage'), [[`The Codex wrapper and the Gemini status-line helper need Node 22.15 or later, and ${oldNode} is v20.11.0.`]])
+  assert.equal(await fs.stat(path.join(globalStoragePath, 'launchers')).catch(() => null), null)
 })
