@@ -20,6 +20,62 @@ const requestTimeoutMs = 30_000
 const requestIds = { initialize: 1, request: 2 }
 
 /**
+ * A request to the Codex app server that failed, with its reason code and, when the server answered
+ * with an error, that error's JSON-RPC code and `data`. The message keeps the server's own text, which
+ * can run to several kilobytes, for the log.
+ */
+class AppServerError extends Error {
+  /**
+   * Why the request failed: `notFound` when the program couldn't start, `timeout` when no answer came
+   * by the deadline, and `refused` when the server answered with an error or stopped before it answered.
+   * @type {import('../../usage/reasons.js').ReasonCode}
+   */
+  reason
+
+  /**
+   * The error's JSON-RPC code, such as `-32600`, or null when the server sent no error.
+   * @type {number | null}
+   */
+  code
+
+  /**
+   * The error's `data`, such as `{ reason: 'usageUnavailable' }`, or null when it has none.
+   * @type {unknown}
+   */
+  data
+
+  /**
+   * Describe a failed request.
+   * @param {import('../../usage/reasons.js').ReasonCode} reason - Why it failed.
+   * @param {string} message - What happened, with the server's own text when it sent an error.
+   * @param {object} [details] - The server's error, when it sent one.
+   * @param {number | null} [details.code] - The error's JSON-RPC code.
+   * @param {unknown} [details.data] - The error's `data`.
+   */
+  constructor(reason, message, { code = null, data = null } = {}) {
+    super(message)
+
+    this.name = 'AppServerError'
+    this.reason = reason
+    this.code = code
+    this.data = data
+  }
+}
+
+/**
+ * Turn the server's error answer into a failure that keeps its code and `data`.
+ * @param {any} error - The answer's `error`.
+ * @param {string} fallback - The message when the error has none.
+ * @returns {AppServerError} The failure, with `refused`.
+ */
+function refusal(error, fallback) {
+  return new AppServerError('refused', typeof error?.message === 'string' ? error.message : fallback, {
+    code: Number.isInteger(error?.code) ? error.code : null,
+    data: error?.data ?? null,
+  })
+}
+
+/**
  * The first part of the Codex extension's folder name for each of Node's platform names.
  * @type {Record<string, string>}
  */
@@ -78,7 +134,7 @@ function findCodexProgram(extensionPath, { platform = process.platform, arch = p
  * @param {object} options.params - The request's parameters.
  * @param {number} [options.timeoutMs] - How long to wait for the answer.
  * @returns {Promise<any>} The request's result.
- * @throws {Error} When the program can't start, the server answers with an error, or the request times out.
+ * @throws {AppServerError} When the program can't start, the server answers with an error, or the request times out.
  */
 async function requestAppServer({ program, codexHome, method, params, timeoutMs = requestTimeoutMs }) {
   /** The app server, and what stops it. */
@@ -94,7 +150,7 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
 
     /**
      * Settle the request once and stop the server.
-     * @param {Error | null} error - The failure, or null on success.
+     * @param {AppServerError | null} error - The failure, or null on success.
      * @param {any} [result] - The result on success.
      * @returns {void}
      */
@@ -135,7 +191,7 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
 
       if (message?.id === requestIds.initialize) {
         if (message.error) {
-          settle(new Error(message.error.message ?? 'The Codex app server refused to start'))
+          settle(refusal(message.error, 'The Codex app server refused to start'))
           return
         }
 
@@ -147,15 +203,15 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
 
       if (message?.id !== requestIds.request) return
 
-      if (message.error) settle(new Error(message.error.message ?? `${method} failed`))
+      if (message.error) settle(refusal(message.error, `${method} failed`))
       else settle(null, message.result)
     }
 
     /** The timer that gives up on a request the server doesn't answer. */
-    const timer = setTimeout(() => settle(new Error(`The Codex app server didn't answer ${method} in time`)), timeoutMs)
+    const timer = setTimeout(() => settle(new AppServerError('timeout', `The Codex app server didn't answer ${method} in time`)), timeoutMs)
 
-    child.on('error', error => settle(error))
-    child.on('exit', () => settle(new Error('The Codex app server stopped before it answered')))
+    child.on('error', error => settle(new AppServerError('notFound', `Couldn't start the Codex app server: ${error.message}`)))
+    child.on('exit', () => settle(new AppServerError('refused', 'The Codex app server stopped before it answered')))
     child.stdin.on('error', () => {})
 
     child.stdout.setEncoding('utf8')
@@ -176,4 +232,4 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
   })
 }
 
-export { findCodexProgram, requestAppServer }
+export { AppServerError, findCodexProgram, requestAppServer }

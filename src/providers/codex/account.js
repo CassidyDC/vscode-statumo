@@ -1,8 +1,9 @@
 /**
  * Codex account.
- * @file Read whether Codex signs in with a ChatGPT subscription or an API key.
+ * @file Read how Codex signs in, with a ChatGPT subscription or an API key, and which account is signed in.
  */
 
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { createCachedJson } from '../../files/cached-json.js'
 
@@ -13,46 +14,80 @@ import { createCachedJson } from '../../files/cached-json.js'
 const accessModes = { chatgpt: 'subscription', apikey: 'api' }
 
 /**
- * Read how Codex signs in from its auth file's `auth_mode` field: `chatgpt` or `apikey`. The
- * file also holds sign-in tokens, and only that field is kept.
- * @param {any} data - The auth file's parsed JSON.
- * @returns {'subscription' | 'api' | null} How Codex signs in, or null when the file doesn't say.
+ * What Codex's sign-in file says about the account.
+ * @typedef {object} CodexAccount
+ * @property {'subscription' | 'api' | null} access - How Codex signs in, from `auth_mode`, or null when the file doesn't say.
+ * @property {string | null} accountId - The signed-in account's ID, from `tokens.account_id`, kept in memory only.
+ * @property {string | null} fingerprint - A fingerprint of the account ID, which names the account without holding its ID.
  */
-function toAccess(data) {
-  /** The file's sign-in mode. */
-  const mode = data?.auth_mode
-  return typeof mode === 'string' && Object.hasOwn(accessModes, mode) ? accessModes[mode] : null
+
+/**
+ * An account that the sign-in file says nothing about, as when the file is missing.
+ * @type {Readonly<CodexAccount>}
+ */
+const unknownAccount = Object.freeze({ access: null, accountId: null, fingerprint: null })
+
+/**
+ * Fingerprint a Codex account ID, so files and saved state can name the account without holding its ID.
+ * @param {string} accountId - The account ID.
+ * @returns {string} The fingerprint, 64 hexadecimal digits.
+ */
+function fingerprintAccount(accountId) {
+  return createHash('sha256').update(accountId).digest('hex')
 }
 
 /**
- * Create a reader of how Codex signs in, reusing the last reading while the auth file is unchanged,
- * and keeping it while the file can't be read.
- * @returns {((homeDirectory: string) => Promise<'subscription' | 'api' | null>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the access from a Codex home folder, and gives why its last read failed.
+ * Read the account from Codex's sign-in file: its `auth_mode`, `chatgpt` or `apikey`, and its
+ * `tokens.account_id`. The file also holds sign-in tokens and an API key, which aren't kept.
+ * @param {any} data - The sign-in file's parsed JSON.
+ * @returns {CodexAccount} The account, with null for what the file doesn't say.
  */
-function createAccessReader() {
-  /** The auth file's reader. */
-  const reader = createCachedJson(toAccess)
+function toAccount(data) {
+  /** The file's sign-in mode and account ID. */
+  const mode = data?.auth_mode
+  const accountId = data?.tokens?.account_id
 
-  /** The auth file last read. */
+  /** The account ID, when it's a non-empty string. */
+  const id = typeof accountId === 'string' && accountId ? accountId : null
+
+  return {
+    access: typeof mode === 'string' && Object.hasOwn(accessModes, mode) ? accessModes[mode] : null,
+    accountId: id,
+    fingerprint: id && fingerprintAccount(id),
+  }
+}
+
+/**
+ * Create the Codex account tracker, which the usage reader and the live status share. It reuses the
+ * last reading while the sign-in file is unchanged, and keeps the last good one while the file can't
+ * be read or parsed, with the reason code beside it, so a caller that needs a sure account can tell
+ * a kept one apart.
+ * @returns {{ read: (homeDirectory: string) => Promise<CodexAccount>, reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the account from a Codex home folder, and gives why the last read of its sign-in file failed.
+ */
+function createCodexAccount() {
+  /** The sign-in file's reader. */
+  const reader = createCachedJson(toAccount)
+
+  /** The sign-in file last read. */
   let lastPath = null
 
   /**
-   * Read how Codex signs in.
+   * Read the signed-in account.
    * @param {string} homeDirectory - The Codex home folder.
-   * @returns {Promise<'subscription' | 'api' | null>} How Codex signs in, or null when the file is missing or doesn't say.
+   * @returns {Promise<CodexAccount>} The account, or one with every field null when the file is missing.
    */
-  async function readAccess(homeDirectory) {
+  async function read(homeDirectory) {
     lastPath = path.join(homeDirectory, 'auth.json')
     reader.retain([lastPath])
-    return (await reader.read(lastPath))?.value ?? null
+    return (await reader.read(lastPath))?.value ?? unknownAccount
   }
 
   /**
-   * Give why the last read of the auth file failed.
+   * Give why the last read of the sign-in file failed.
    * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
    */
   const reason = () => (lastPath ? reader.reason(lastPath) : null)
-  return Object.assign(readAccess, { reason })
+  return { read, reason }
 }
 
-export { createAccessReader }
+export { createCodexAccount, fingerprintAccount }

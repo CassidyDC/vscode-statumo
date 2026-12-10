@@ -26,18 +26,22 @@ const codexPlatform = `${{ darwin: 'macos', linux: 'linux', win32: 'windows' }[p
 /**
  * Write a fake Codex program. Its `app-server` answers `initialize`, ignores notifications, and
  * answers each other request with the reply for its method, or the `*` reply, echoing the request
- * and `CODEX_HOME` back. With a log file, it appends each request it answers there as a JSON line,
+ * and `CODEX_HOME` back. With a file of answers, each request instead takes the next reply from it,
+ * whatever its method, and a reply of `{ hangs: true }` leaves the request unanswered until the
+ * program is stopped. With a log file, it appends each request it receives there as a JSON line,
  * with its arguments and working folder.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - How the program answers.
- * @param {Record<string, object>} options.answers - The reply for each method, such as `{ result }` or `{ error }`, with `*` for any other.
+ * @param {Record<string, object>} [options.answers] - The reply for each method, such as `{ result }` or `{ error }`, with `*` for any other.
+ * @param {string} [options.answersPath] - A file of replies, written with `writeFakeAnswers`, that each request takes the next one from instead.
  * @param {string} [options.logPath] - The file the program logs requests to.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeCodex(filePath, { answers, logPath }) {
+async function writeFakeCodex(filePath, { answers = {}, answersPath, logPath }) {
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
 const readline = require('node:readline')
+${answersPath ? takeAnswerCode(answersPath) : ''}
 const answers = ${JSON.stringify(answers)}
 const logPath = ${JSON.stringify(logPath ?? null)}
 const lines = readline.createInterface({ input: process.stdin })
@@ -47,7 +51,9 @@ lines.on('line', line => {
   if (message.id === undefined) return
   const echo = { method: message.method, params: message.params, home: process.env.CODEX_HOME }
   if (logPath) fs.appendFileSync(logPath, JSON.stringify({ ...echo, args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
-  console.log(JSON.stringify({ id: message.id, ...(answers[message.method] ?? answers['*'] ?? { result: null }), echo }))
+  const reply = ${answersPath ? 'takeAnswer()' : "answers[message.method] ?? answers['*'] ?? { result: null }"}
+  if (reply.hangs) return setInterval(() => {}, 60_000)
+  console.log(JSON.stringify({ id: message.id, ...reply, echo }))
 })
 `)
 

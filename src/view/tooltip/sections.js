@@ -86,8 +86,16 @@ function shortResetTitle(title) {
 }
 
 /**
+ * How old Codex's resets may be before the hover says when they were read, in milliseconds: two of
+ * the live status's 5-minute reads.
+ * @type {number}
+ */
+const resetsAgeNoteMs = 10 * 60_000
+
+/**
  * Build the tooltip section for the account's usage resets: what the next one resets and when it
  * expires across from the label, then how many there are, with a link that uses one at the right edge across from the count.
+ * Codex's resets also say when they were read, once that's more than 10 minutes ago.
  * @param {NonNullable<import('../../usage/model.js').ToolUsage['resets']>} resets - The account's resets.
  * @param {Date} now - The current time.
  * @returns {string} The section's HTML.
@@ -107,9 +115,10 @@ function resetSection(resets, now) {
   const next = resets.credits?.[0] ?? null
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 
-  /** What the next reset resets, and when it expires. */
+  /** What the next reset resets and when it expires, and when the resets were read, once that's a while ago. */
   const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
-  return countSection(label, detail, countAmount(resets.availableCount, 'available'), link)
+  const age = resets.readAt && now.getTime() - resets.readAt.getTime() > resetsAgeNoteMs ? `Read ${formatAge(resets.readAt, now)}` : null
+  return countSection(label, [detail, age].filter(Boolean).join(' · ') || null, countAmount(resets.availableCount, 'available'), link)
 }
 
 /**

@@ -59,7 +59,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:178](../../../src/providers/claude/cli.js#L178));
 - the Keychain read with `security` ([src/providers/claude/resets.js:65](../../../src/providers/claude/resets.js#L65));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
-- `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
+- `codex app-server` ([src/providers/codex/app-server.js:141](../../../src/providers/codex/app-server.js#L141)).
 
 **Fix.** Run every program the extension host starts, these, `claude -p /usage`, `agy usage` and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
@@ -108,13 +108,15 @@ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in 
 
 ### 4. Quiet failure when the Codex app server changes
 
-**Status:** Not started. Step 4 of the [anti-fragility plan](anti-fragile-plan.md) runs this check and also limits how long the last reading is kept. Do it there, and record the outcome here.
+**Status:** Done. Step 4 of the [anti-fragility plan](anti-fragile-plan.md) ran this check and fixed what it found, and only the VM look at the hover waits for that plan's later batch of VM checks.
 
 **Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
 
 **Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` in the four ways step 4 of the anti-fragility plan lists: an unknown-method error, a renamed `usedPercent`, no `rateLimits`, and no answer by the deadline. Check what that step expects: the Codex item still shows the logs' limits; **Usage Resets** still shows the answer's resets when only the limits changed shape, and hides when no read has succeeded; the output channel has at most one line for each distinct failure; and there are no error pop-ups.
 
 **Fix.** Whatever the check turns up.
+
+**Outcome.** The check ran with the fake Codex program in [codex-resets.test.js](../../../test/host/codex-resets.test.js), which keeps it as tests. In all four cases the Codex item shows the logs' limits, no pop-up opens, and the output channel gets one line. **Usage Resets** shows the answer's resets for the renamed `usedPercent` and the missing `rateLimits`, and hides for the unknown method and the timeout when no read has worked. Before the fix, the two shape changes silently replaced a good kept status's limits with none. Now only the part that can't be read keeps its last value, with its own read time, and the anti-fragility plan's step 4 records the rest, including the unknown-method message that ran several kilobytes into one log line and is now cut short.
 
 ### 5. Remove the Usage mod
 

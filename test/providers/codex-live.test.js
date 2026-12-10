@@ -1,6 +1,6 @@
 /**
  * Codex live status tests.
- * @file Check the app server client, the live limits and resets, using a reset, the poller, and the reader's preference for newer live limits.
+ * @file Check the app server client, the live limits and resets, each judged apart, using a reset, the poller, and the reader's preference for newer live limits.
  */
 
 import assert from 'node:assert/strict'
@@ -8,11 +8,12 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
-import { findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
+import { AppServerError, findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
-import { consumeReset, createLivePoller, readLiveStatus } from '../../src/providers/codex/live.js'
+import { consumeReset, createLivePoller, currentResets, readLiveStatus } from '../../src/providers/codex/live.js'
+import { createTools } from '../../src/providers/index.js'
 import { setProgramFolder } from '../../src/programs.js'
-import { writeFakeCodex } from '../support/fake-programs.js'
+import { readFakeLog, writeFakeAnswers, writeFakeCodex } from '../support/fake-programs.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -41,9 +42,9 @@ const rateLimitsResult = {
   rateLimitResetCredits: {
     availableCount: 2,
     credits: [
-      { id: 'later', resetType: 'codexRateLimits', status: 'available', expiresAt: 1_797_112_314, title: 'Full reset (Weekly + 5 hr)' },
+      { id: 'later', resetType: 'codexRateLimits', status: 'available', expiresAt: 1_897_112_314, title: 'Full reset (Weekly + 5 hr)' },
       { id: 'used', status: 'redeemed', expiresAt: 1_790_000_000, title: 'Full reset (Weekly + 5 hr)' },
-      { id: 'sooner', status: 'available', expiresAt: 1_796_158_754 },
+      { id: 'sooner', status: 'available', expiresAt: 1_896_158_754 },
     ],
   },
 }
@@ -126,11 +127,13 @@ test('Codex live: reads the limits and the resets that can be used, soonest to e
 
   assert.deepEqual(countOnly.resets, { availableCount: 3, credits: null })
 
-  /** A status with neither window nor resets. */
+  /** A status with neither view of the limits, nor resets. */
   const empty = await readLiveStatus(async () => ({}))
 
   assert.equal(empty.limits, null)
+  assert.equal(empty.limitsReadAt, null)
   assert.equal(empty.resets, null)
+  assert.ok(empty.resetsReadAt)
 })
 
 test('Codex live: uses a reset with a fresh request key, and names each outcome', async () => {
@@ -163,11 +166,11 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
 
 /**
  * Build a poller over a fake app server whose home folder, answers, and failures the test controls.
- * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, requests: number, changes: number, warnings: string[], fetching: boolean[] } }} The poller, and the state it reads.
+ * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, error: Error | null, access: string | null, requests: number, changes: number, warnings: string[], fetching: boolean[] } }} The poller, and the state it reads.
  */
 function fakePoller() {
-  /** The home folder, or null while Codex is off, the next answer, whether requests fail, and counters. */
-  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, requests: 0, changes: 0, warnings: [], fetching: [] }
+  /** The home folder, or null while Codex is off, the next answer, whether requests fail and with what, how Codex signs in, and counters. */
+  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, error: null, access: 'subscription', requests: 0, changes: 0, warnings: [], fetching: [] }
 
   /**
    * Count a request, then answer it or fail.
@@ -175,7 +178,7 @@ function fakePoller() {
    */
   const request = async () => {
     state.requests += 1
-    if (state.isFailing) throw new Error('offline')
+    if (state.isFailing) throw state.error ?? new Error('offline')
     return state.answer
   }
 
@@ -185,7 +188,16 @@ function fakePoller() {
      * Give the target while Codex is on.
      * @returns {{ request: () => Promise<object>, home: string } | null} The target, or null.
      */
-    getTarget: () => (state.home ? { request, home: state.home } : null),
+    getTarget: () => (state.home ? {
+      request,
+      home: state.home,
+
+      /**
+       * Give how Codex signs in.
+       * @returns {Promise<string>} The sign-in mode.
+       */
+      readAccess: async () => state.access,
+    } : null),
 
     /**
      * Never read on the timer.
@@ -372,4 +384,296 @@ test('Codex live: the reader shows live limits and resets before Codex has writt
   assert.equal(usage.resets.availableCount, 1)
   assert.equal(usage.access, 'subscription')
   assert.equal(await readCodexUsage({ homeDirectory, folders: [], now: new Date() }), null)
+})
+
+/**
+ * Write a session log for today that reports the 5-hour limit, in a Codex home folder.
+ * @param {string} homeDirectory - The Codex home folder.
+ * @param {Date} loggedAt - When the limit was logged.
+ * @param {number} percent - The percent used.
+ * @returns {Promise<void>} Resolves once the log is written.
+ */
+async function writeLimitsLog(homeDirectory, loggedAt, percent) {
+  /** Today's log folder. */
+  const day = path.join(homeDirectory, 'sessions', String(loggedAt.getFullYear()), String(loggedAt.getMonth() + 1).padStart(2, '0'), String(loggedAt.getDate()).padStart(2, '0'))
+
+  await fs.mkdir(day, { recursive: true })
+  await fs.writeFile(path.join(day, 'rollout-2026-12-01T07-00-00-04d500d0-4500-7642-bd37-dc1c8bda3900.jsonl'), `${JSON.stringify({
+    timestamp: loggedAt.toISOString(),
+    type: 'event_msg',
+    payload: { type: 'token_count', info: null, rate_limits: { primary: { used_percent: percent, window_minutes: 300, resets_at: 1_895_694_178 }, plan_type: 'plus' } },
+  })}\n`)
+}
+
+/**
+ * The message Codex's app server answers a method it doesn't know with: serde's unknown variant
+ * error, which lists every method the server knows and runs to several kilobytes.
+ * @type {string}
+ */
+const unknownMethodMessage = `Invalid request: unknown variant \`account/rateLimits/read\`, expected one of ${Array.from({ length: 120 }, (_, index) => `\`method/number${index}\``).join(', ')}`
+
+test('Codex live: the client keeps the server error\'s code and data, and names why a request failed', async () => {
+  /** A program that refuses with a code and data, one that never answers, and the file of its answers. */
+  const refusing = await writeFakeProgram('codex-refuses.cjs', { error: { code: -32600, message: 'usage is unavailable for model provider `custom`', data: { reason: 'usageUnavailable' } } })
+  const answersPath = await writeFakeAnswers(path.join(root, 'hanging-answers.json'), [{ hangs: true }])
+  const logPath = path.join(root, 'hanging-requests.jsonl')
+  const hanging = await writeFakeCodex(path.join(root, 'codex-hangs.cjs'), { answersPath, logPath })
+
+  /** What each request threw. */
+  const refused = await requestAppServer({ program: refusing, codexHome: '/home/codex', method: 'x', params: {} }).catch(error => error)
+  const missing = await requestAppServer({ program: path.join(root, 'missing'), codexHome: '/home/codex', method: 'x', params: {} }).catch(error => error)
+  const timedOut = await requestAppServer({ program: hanging, codexHome: '/home/codex', method: 'account/rateLimits/read', params: {}, timeoutMs: 2000 }).catch(error => error)
+
+  assert.ok(refused instanceof AppServerError)
+  assert.equal(refused.reason, 'refused')
+  assert.equal(refused.code, -32600)
+  assert.deepEqual(refused.data, { reason: 'usageUnavailable' })
+  assert.equal(missing.reason, 'notFound')
+  assert.equal(timedOut.reason, 'timeout')
+  assert.equal(timedOut.code, null)
+  assert.deepEqual((await readFakeLog(logPath)).map(request => request.method), ['account/rateLimits/read'])
+})
+
+test('Codex live: judges the limits and the resets apart, failing only a part that lacks a field the schema requires', async () => {
+  /** The time the reads are dated by. */
+  const now = new Date(0)
+
+  /**
+   * Read a status from a fixed answer.
+   * @param {unknown} answer - The app server's answer.
+   * @returns {Promise<import('../../src/providers/codex/live.js').LiveStatus>} The status.
+   */
+  const read = answer => readLiveStatus(async () => answer, now)
+
+  /** Resets that read well. */
+  const resets = { availableCount: 1, credits: [] }
+
+  /** An answer whose window renamed `usedPercent`, and one with no `rateLimits`. */
+  const renamed = await read({ rateLimits: { primary: { used_percent: 40, windowDurationMins: 300 } }, rateLimitResetCredits: resets })
+  const noLimits = await read({ rateLimitResetCredits: resets })
+
+  for (const status of [renamed, noLimits]) {
+    assert.equal(status.limits, null)
+    assert.equal(status.limitsReadAt, null)
+    assert.deepEqual(status.resets, resets)
+    assert.equal(status.resetsReadAt, now)
+  }
+
+  /** An answer whose resets lack their count. */
+  const noCount = await read({ rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } }, rateLimitResetCredits: { count: 1 } })
+
+  assert.equal(noCount.limits.fiveHour.percentUsed, 40)
+  assert.equal(noCount.limitsReadAt, now)
+  assert.equal(noCount.resets, null)
+  assert.equal(noCount.resetsReadAt, null)
+
+  /** An answer that isn't an object fails both parts. */
+  const broken = await read('nonsense')
+
+  assert.equal(broken.limitsReadAt, null)
+  assert.equal(broken.resetsReadAt, null)
+})
+
+test('Codex live: reads the codex bucket first, skips another bucket and a window without a length, and reads null parts as empty', async () => {
+  /** The time the reads are dated by. */
+  const now = new Date(0)
+
+  /**
+   * Read a status from a fixed answer.
+   * @param {unknown} answer - The app server's answer.
+   * @returns {Promise<import('../../src/providers/codex/live.js').LiveStatus>} The status.
+   */
+  const read = answer => readLiveStatus(async () => answer, now)
+
+  /** An answer with only the multi-bucket view, and one with both views. */
+  const byIdOnly = await read({ rateLimitsByLimitId: { codex: { limitId: 'codex', primary: { usedPercent: 12, windowDurationMins: 300 } } } })
+  const both = await read({ rateLimits: { primary: { usedPercent: 90, windowDurationMins: 300 } }, rateLimitsByLimitId: { codex: { secondary: { usedPercent: 33, windowDurationMins: 10_080 } } } })
+
+  assert.equal(byIdOnly.limits.fiveHour.percentUsed, 12)
+  assert.equal(byIdOnly.limitsReadAt, now)
+  assert.equal(both.limits.fiveHour, null)
+  assert.equal(both.limits.sevenDay.percentUsed, 33)
+
+  /** The single-bucket view filled from another bucket, a window without a length, and the empty parts the schema allows. */
+  const premium = await read({ rateLimits: { limitId: 'premium', primary: { usedPercent: 70, windowDurationMins: 300 } }, rateLimitsByLimitId: { premium: {} } })
+  const noLength = await read({ rateLimits: { limitId: 'codex', primary: { usedPercent: 70 }, secondary: null } })
+  const empty = await read({ rateLimits: { primary: null, secondary: null }, rateLimitResetCredits: null })
+
+  for (const status of [premium, noLength, empty]) {
+    assert.equal(status.limits, null)
+    assert.equal(status.limitsReadAt, now)
+  }
+
+  assert.equal(empty.resets, null)
+  assert.equal(empty.resetsReadAt, now)
+})
+
+test('Codex live: an API-key refusal or unavailable usage is an answer with no limits, and any other -32600 is refused', async () => {
+  /** The poller under test, refusing as Codex does for an API-key sign-in. */
+  const { poller, state } = fakePoller()
+
+  await poller.read()
+  state.isFailing = true
+  state.error = new AppServerError('refused', 'chatgpt authentication required to read rate limits', { code: -32600 })
+  state.access = 'api'
+
+  /** The answer for the API-key sign-in. */
+  const apiKey = await poller.read()
+
+  assert.equal(apiKey.limits, null)
+  assert.equal(apiKey.resets, null)
+  assert.ok(apiKey.limitsReadAt && apiKey.resetsReadAt)
+  assert.equal(poller.latest().limits, null)
+  assert.equal(poller.latest().resets, null)
+  assert.deepEqual(poller.failures(), { limits: null, resets: null })
+  assert.deepEqual(state.warnings, [])
+
+  state.access = 'subscription'
+  state.error = new AppServerError('refused', 'usage is unavailable for model provider `custom`', { code: -32600, data: { reason: 'usageUnavailable' } })
+
+  assert.ok(await poller.read())
+  assert.deepEqual(poller.failures(), { limits: null, resets: null })
+
+  state.error = new AppServerError('refused', unknownMethodMessage, { code: -32600 })
+
+  assert.equal(await poller.read(), null)
+  assert.equal(await poller.read(), null)
+  assert.deepEqual(poller.failures(), { limits: 'refused', resets: 'refused' })
+  assert.equal(state.warnings.length, 1)
+  assert.ok(state.warnings[0].length < 400)
+  assert.match(state.warnings[0], /unknown variant `account\/rateLimits\/read`.*…$/)
+  poller.dispose()
+})
+
+test('Codex live: a part that can\'t be read keeps its last value, marked as kept with its first read time, while the other part replaces its own', async () => {
+  /** The poller under test. */
+  const { poller, state } = fakePoller()
+
+  await poller.read()
+
+  /** When the good limits were read. */
+  const firstReadAt = poller.latest().limitsReadAt
+
+  state.answer = { rateLimits: { primary: { used_percent: 10, windowDurationMins: 300 } }, rateLimitResetCredits: { availableCount: 5, credits: [] } }
+  await poller.read()
+  await poller.read()
+
+  /** The status after two answers whose limits changed shape. */
+  const kept = poller.latest()
+
+  assert.equal(kept.limits.fiveHour.percentUsed, 100)
+  assert.equal(kept.limits.fiveHour.isKept, true)
+  assert.equal(kept.limits.fiveHour.observedAt, firstReadAt)
+  assert.equal(kept.limitsReadAt, firstReadAt)
+  assert.equal(kept.resets.availableCount, 5)
+  assert.ok(kept.resetsReadAt > firstReadAt || kept.resetsReadAt.getTime() === firstReadAt.getTime())
+  assert.deepEqual(poller.failures(), { limits: 'invalidResponse', resets: null })
+  assert.equal(state.warnings.length, 1)
+  assert.match(state.warnings[0], /limits in a shape Statumo can't read/)
+
+  state.answer = { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300 } }, rateLimitResetCredits: { available: 5 } }
+  await poller.read()
+
+  /** The status after an answer whose resets changed shape. */
+  const keptResets = poller.latest()
+
+  assert.equal(keptResets.limits.fiveHour.percentUsed, 20)
+  assert.equal(keptResets.limits.fiveHour.isKept, undefined)
+  assert.equal(keptResets.resets.availableCount, 5)
+  assert.equal(keptResets.resets.isKept, true)
+  assert.deepEqual(poller.failures(), { limits: null, resets: 'invalidResponse' })
+  assert.equal(state.warnings.length, 2)
+  poller.dispose()
+})
+
+test('Codex live: after a week of answers whose limits fail, the kept limits keep their first read time and drop at 7 days, and the logs\' limits show', async () => {
+  /** The Codex home folder with a log from a minute ago, the current time, and when the good limits were read. */
+  const homeDirectory = path.join(root, 'codex-week')
+  const now = new Date()
+  const firstReadAt = new Date(now.getTime() - 8 * 86_400_000)
+
+  await writeLimitsLog(homeDirectory, new Date(now.getTime() - 60_000), 98)
+
+  /** The poller under test, fed answers dated a day apart. */
+  const { poller } = fakePoller()
+
+  poller.accept(await readLiveStatus(async () => rateLimitsResult, firstReadAt), '/home/a')
+
+  for (let day = 1; day <= 7; day += 1) {
+    /** An answer a day later whose limits changed shape. */
+    const answer = await readLiveStatus(async () => ({ ...rateLimitsResult, rateLimits: { primary: { used: 1 } } }), new Date(firstReadAt.getTime() + day * 86_400_000))
+
+    poller.accept(answer, '/home/a')
+  }
+
+  /** The status kept through the week. */
+  const status = poller.latest()
+
+  assert.equal(status.limitsReadAt, firstReadAt)
+  assert.deepEqual(status.limits.fiveHour.observedAt, firstReadAt)
+
+  /** The reader under test, and what it shows a day before the cut-off and after it. */
+  const readCodexUsage = createCodexReader()
+  const before = await createCodexReader()({ homeDirectory: path.join(root, 'codex-week-empty'), folders: [], now: new Date(firstReadAt.getTime() + 6 * 86_400_000), live: status })
+  const usage = await readCodexUsage({ homeDirectory, folders: [], now, live: status })
+
+  assert.equal(before.limits.fiveHour.percentUsed, 100)
+  assert.equal(before.limits.fiveHour.isKept, true)
+  assert.equal(usage.limits.fiveHour.percentUsed, 98)
+  assert.equal(usage.limits.fiveHour.isKept, undefined)
+  assert.equal(usage.resets.availableCount, 2)
+  poller.dispose()
+})
+
+test('Codex live: the reader shows the logs\' limits alone when there\'s no live reading', async () => {
+  /** The Codex home folder, and when its log reported the limits. */
+  const homeDirectory = path.join(root, 'codex-logs-alone')
+  const loggedAt = new Date(Date.now() - 60_000)
+
+  await writeLimitsLog(homeDirectory, loggedAt, 61)
+
+  /** The reading with no live status. */
+  const usage = await createCodexReader()({ homeDirectory, folders: [], now: new Date() })
+
+  assert.equal(usage.limits.fiveHour.percentUsed, 61)
+  assert.equal(usage.limits.sevenDay, null)
+  assert.equal(usage.limitsUpdatedAt.getTime(), loggedAt.getTime())
+  assert.equal(usage.resets, null)
+})
+
+test('Codex live: leaves out a reset that has expired, lowering the count, and every part read more than 7 days ago', async () => {
+  /** The current time. */
+  const now = new Date()
+
+  /** Resets with one expired, one to come, and one without an expiry. */
+  const resets = {
+    availableCount: 4,
+    credits: [
+      { id: 'expired', title: 'Full reset', expiresAt: new Date(now.getTime() - 1000) },
+      { id: 'later', title: 'Full reset', expiresAt: new Date(now.getTime() + 86_400_000) },
+      { id: 'forever', title: 'Full reset', expiresAt: null },
+    ],
+  }
+
+  /** The resets shown now, with their read time. */
+  const shown = currentResets(resets, now, now)
+
+  assert.equal(shown.availableCount, 3)
+  assert.deepEqual(shown.credits.map(credit => credit.id), ['later', 'forever'])
+  assert.equal(shown.readAt, now)
+  assert.equal(currentResets(resets, new Date(now.getTime() - 8 * 86_400_000), now), null)
+  assert.deepEqual(currentResets({ availableCount: 2, credits: null }, now, now), { availableCount: 2, credits: null, readAt: now })
+
+  /** A live status whose limits and resets were read 8 days ago, and the reader under test. */
+  const old = new Date(now.getTime() - 8 * 86_400_000)
+  const live = { limits: { fiveHour: { percentUsed: 5, resetsAt: null }, sevenDay: null, sevenDayFable: null }, limitsReadAt: old, resets, resetsReadAt: old, readAt: old }
+
+  assert.equal(await createCodexReader()({ homeDirectory: path.join(root, 'codex-old'), folders: [], now, live }), null)
+
+  /** The Codex tool, and kept usage whose reset expires an hour later. */
+  const codex = createTools().find(tool => tool.id === 'codex')
+  const kept = { session: null, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, limitsUpdatedAt: null, plan: null, access: null, resets: currentResets({ availableCount: 1, credits: [resets.credits[1]] }, now, now) }
+
+  assert.equal(codex.age(kept, new Date(now.getTime() + 2 * 86_400_000)).resets.availableCount, 0)
+  assert.equal(codex.age(kept, new Date(now.getTime() + 8 * 86_400_000)).resets, null)
 })

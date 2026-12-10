@@ -1,13 +1,15 @@
 /**
  * Codex reader tests.
- * @file Check the Codex reader against session logs, a session index, and an auth file in a temporary folder.
+ * @file Check the Codex reader and the Codex account tracker against session logs, a session index, and an auth file in a temporary folder.
  */
 
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { createCodexAccount, fingerprintAccount } from '../../src/providers/codex/account.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { emptyScan, foldTokenCounts } from '../../src/providers/codex/scan.js'
 import { foldTitles } from '../../src/providers/codex/titles.js'
@@ -908,4 +910,33 @@ test('Codex: an auth file or session index that can\'t be read keeps its last va
 
   assert.equal(removed.access, null)
   assert.equal(removed.session.title, null)
+})
+
+test('Codex: the account tracker reads the sign-in mode and account ID, fingerprints the ID, and keeps the last good reading with its reason', async () => {
+  /** A Codex home folder, its sign-in file, and the tracker under test. */
+  const homeDirectory = path.join(root, 'codex-account')
+  const authPath = path.join(homeDirectory, 'auth.json')
+  const account = createCodexAccount()
+
+  assert.deepEqual(await account.read(homeDirectory), { access: null, accountId: null, fingerprint: null })
+
+  await fs.mkdir(homeDirectory, { recursive: true })
+  await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: 'acct-1', id_token: 'secret', access_token: 'secret' } }))
+
+  /** The first reading. */
+  const first = await account.read(homeDirectory)
+
+  assert.deepEqual(first, { access: 'subscription', accountId: 'acct-1', fingerprint: createHash('sha256').update('acct-1').digest('hex') })
+  assert.equal(fingerprintAccount('acct-1'), first.fingerprint)
+  assert.equal(account.reason(), null)
+
+  await fs.writeFile(authPath, '{"auth_mode": "apikey", ')
+
+  assert.deepEqual(await account.read(homeDirectory), first)
+  assert.equal(account.reason(), 'invalidResponse')
+
+  await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'sk-test', tokens: null }))
+
+  assert.deepEqual(await account.read(homeDirectory), { access: 'api', accountId: null, fingerprint: null })
+  assert.equal(account.reason(), null)
 })

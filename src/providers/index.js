@@ -5,7 +5,9 @@
 
 import { globalConfigPath } from './claude/account.js'
 import { createClaudeReader } from './claude/index.js'
+import { createCodexAccount } from './codex/account.js'
 import { createCodexReader } from './codex/index.js'
+import { currentResets } from './codex/live.js'
 import { statusExpiryMs } from './codex/waiting-files.js'
 import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
 
@@ -26,16 +28,20 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * Drop a Codex session's live status from the wrapper once it's too old to count, along with
  * `isActivityLive`, and put back the activity the session's log shows. The reader drops such a status
  * when it reads, so kept usage needs the same rule, or a kept session marked live would never go idle.
+ * Usage resets that have expired, or were read more than 7 days ago, are dropped the same way.
  * @param {import('../usage/model.js').ToolUsage} usage - The kept usage.
  * @param {Date} now - The current time.
  * @returns {import('../usage/model.js').ToolUsage} The usage without a live status that's too old.
  */
 function ageCodexUsage(usage, now) {
+  /** The usage with the resets that still show. */
+  const current = usage.resets && 'credits' in usage.resets ? { ...usage, resets: currentResets(usage.resets, usage.resets.readAt, now) } : usage
+
   /** The session, and when the wrapper last confirmed its status. */
-  const session = usage.session
+  const session = current.session
   const statusAt = session?.isActivityLive ? session.statuses?.[0]?.statusAt : null
 
-  if (!statusAt || now.getTime() - statusAt.getTime() <= statusExpiryMs) return usage
+  if (!statusAt || now.getTime() - statusAt.getTime() <= statusExpiryMs) return current
 
   /** The session with the log's activity in place of the wrapper's. */
   const aged = { ...session, activity: session.rolloutActivity ?? null }
@@ -43,7 +49,7 @@ function ageCodexUsage(usage, now) {
   delete aged.isActivityLive
   delete aged.rolloutActivity
   delete aged.statuses
-  return { ...usage, session: aged }
+  return { ...current, session: aged }
 }
 
 /**
@@ -54,12 +60,13 @@ function ageCodexUsage(usage, now) {
  * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid: string | null) => (import('./claude/resets.js').ClaudeResets | null)} [options.readClaudeResets] - Reads the account's reset summary and can trigger a refresh.
  * @param {(owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('./claude/resets.js').ClaudeResets | null)} [options.summarizeClaudeResets] - Works out the reset summary from the grants last read for an account and config file, without starting a fetch.
  * @param {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => import('../usage/model.js').ToolUsage | null} [options.readGeminiUsage] - Reads the last Gemini observation.
+ * @param {ReturnType<typeof createCodexAccount>} [options.codexAccount] - The Codex account tracker, which the live status shares.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null, codexAccount = createCodexAccount() } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
-  const readCodexUsage = createCodexReader()
+  const readCodexUsage = createCodexReader({ account: codexAccount })
 
   return [
     {

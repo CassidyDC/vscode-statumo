@@ -7,22 +7,27 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { createCachedJson } from '../files/cached-json.js'
 import { writeJsonAtomically } from '../files/files.js'
+import { mergeLiveStatus } from '../providers/codex/live.js'
 import { dateOrNull } from '../usage/model.js'
 
 /**
- * Restore the dates in a saved status.
+ * Restore the dates in a saved status. A status saved by an older Statumo has one `readAt` for the
+ * whole answer, which both parts take.
  * @param {any} data - The stored status.
  * @returns {import('../providers/codex/live.js').LiveStatus | undefined} The status, if valid.
  */
 function restoreStatus(data) {
-  /** When the status was read. */
+  /** When the latest answer came. */
   const readAt = dateOrNull(data?.readAt)
 
   if (!readAt) return undefined
 
+  /** Whether the status dates each part, as this version writes it. */
+  const datesParts = Object.hasOwn(data, 'limitsReadAt') || Object.hasOwn(data, 'resetsReadAt')
+
   /** The limits and reset credits, with their dates restored. */
   const limits = data.limits && Object.fromEntries(Object.entries(data.limits).map(([id, limit]) => [
-    id, limit && { ...limit, resetsAt: dateOrNull(limit.resetsAt) },
+    id, limit && typeof limit === 'object' ? { ...limit, resetsAt: dateOrNull(limit.resetsAt), ...(limit.observedAt !== undefined && { observedAt: dateOrNull(limit.observedAt) }) } : limit,
   ]))
 
   /** The reset credits, with their expiration dates restored. */
@@ -30,7 +35,14 @@ function restoreStatus(data) {
     ...data.resets,
     credits: data.resets.credits?.map(credit => ({ ...credit, expiresAt: dateOrNull(credit.expiresAt) })) ?? null,
   }
-  return { readAt, limits, resets }
+
+  return {
+    limits: limits ?? null,
+    limitsReadAt: datesParts ? dateOrNull(data.limitsReadAt) : readAt,
+    resets: resets ?? null,
+    resetsReadAt: datesParts ? dateOrNull(data.resetsReadAt) : readAt,
+    readAt,
+  }
 }
 
 /**
@@ -59,16 +71,21 @@ function createSharedCodexStatus(directory) {
   }
 
   /**
-   * Publish a reading atomically so other windows never read a partial file.
+   * Publish a reading atomically so other windows never read a partial file. Each part keeps the
+   * newer of this reading and the one another window may already have published, by its own read time.
    * @param {string} home - The Codex home folder.
    * @param {import('../providers/codex/live.js').LiveStatus} status - The reading.
    * @returns {Promise<void>} Resolves once the reading is available.
    */
   async function write(home, status) {
-    /** The reading another window may already have published. */
+    /** The reading another window may already have published, and the two merged. */
     const previous = await read(home)
+    const merged = mergeLiveStatus(previous, status)
 
-    if (!previous || status.readAt >= previous.readAt) await writeJsonAtomically(file(home), status)
+    /** Whether the merged reading adds nothing to the published one. */
+    const isUnchanged = previous && ['limitsReadAt', 'resetsReadAt', 'readAt'].every(key => merged[key]?.getTime() === previous[key]?.getTime())
+
+    if (!isUnchanged) await writeJsonAtomically(file(home), merged)
   }
 
   return { read, write }

@@ -5,7 +5,8 @@
 
 import * as vscode from 'vscode'
 import { findCodexProgram, requestAppServer } from '../providers/codex/app-server.js'
-import { consumeReset, createLivePoller, readLiveStatus } from '../providers/codex/live.js'
+import { createCodexAccount } from '../providers/codex/account.js'
+import { consumeReset, createLivePoller, mergeLiveStatus, readLiveStatus } from '../providers/codex/live.js'
 import { formatReset } from '../view/format.js'
 import { createSharedCodexStatus } from './shared-codex-status.js'
 
@@ -36,9 +37,11 @@ const detailReadAttempts = 3
  * @param {() => void} options.onChange - Called after each live read, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a live read starts or finishes.
  * @param {{ warn: (message: string) => void, info: (message: string) => void }} options.log - Where failures and resets are logged.
+ * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker the usage reader shares.
+ * @param {number} [options.requestTimeoutMs] - How long each app server request may take, which tests shorten.
  * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, dispose: () => void }} The poller and commands.
  */
-function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, onFetchingChange, log }) {
+function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, onFetchingChange, log, account = createCodexAccount(), requestTimeoutMs }) {
   /**
    * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
    * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
@@ -66,7 +69,14 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
         codexHome: home,
         method,
         params,
+        timeoutMs: requestTimeoutMs,
       }),
+
+      /**
+       * Read how Codex signs in for this home folder.
+       * @returns {Promise<'subscription' | 'api' | null>} How Codex signs in, or null when its sign-in file doesn't say.
+       */
+      readAccess: async () => (await account.read(home)).access,
     }
   }
 
@@ -105,7 +115,8 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   })
 
   /**
-   * Give the newest reading from this window or another window in the profile.
+   * Give the newest reading from this window or another window in the profile, each part the newer
+   * of the two by its own read time.
    * @param {string} home - The Codex home folder.
    * @returns {Promise<import('../providers/codex/live.js').LiveStatus | null>} The newest reading.
    */
@@ -118,7 +129,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
 
     if (getTarget()?.home !== home) return null
 
-    return saved && (!local || saved.readAt >= local.readAt) ? saved : local
+    return mergeLiveStatus(local, saved ?? null)
   }
 
   /**
@@ -158,7 +169,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
 
         for (let attempt = 0; attempt < detailReadAttempts; attempt += 1) {
           try {
-            latest = await readLiveStatus(target.request)
+            latest = await readLiveStatus(target.request, new Date(), target.readAccess)
           } catch (error) {
             poller.fail(error)
             return null

@@ -333,3 +333,18 @@ test('right-aligns the Statumo label with the refresh control or spinner in its 
   assert.ok(refreshing.includes(`Gemini Usage</h2></td><td align="right" width="1">${label}</td><td width="1"><span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span></td></tr></table>`))
   assert.ok(without.includes(`Codex Usage</h2></td><td align="right">${label}</td></tr></table>`))
 })
+
+test('says when Codex\'s resets were read once that\'s more than 10 minutes ago', () => {
+  /**
+   * Build the Codex tooltip for resets read some minutes ago.
+   * @param {number} minutes - How many minutes ago they were read.
+   * @returns {string} The tooltip.
+   */
+  const readAgo = minutes => buildTooltip('Codex', makeUsage({
+    resets: { availableCount: 1, credits: [{ id: 'one', title: 'Full reset', expiresAt: new Date(2026, 11, 2, 3, 59) }], readAt: new Date(now.getTime() - minutes * 60_000) },
+  }), thresholds, now)
+
+  assert.doesNotMatch(readAgo(10), /Read /)
+  assert.match(readAgo(25), />Next: Full reset, expires Dec 2 · Read 25m ago</)
+  assert.match(buildTooltip('Codex', makeUsage({ resets: { availableCount: 2, credits: null, readAt: new Date(now.getTime() - 3_600_000) } }), thresholds, now), />Read 1h ago</)
+})

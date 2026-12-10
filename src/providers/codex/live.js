@@ -4,7 +4,9 @@
  */
 
 import crypto from 'node:crypto'
-import { emptyLimits, finiteOrNull, makeLimit } from '../../usage/model.js'
+import { emptyLimits, finiteOrNull, keepLimit, makeLimit } from '../../usage/model.js'
+import { programReason } from '../../usage/reasons.js'
+import { AppServerError } from './app-server.js'
 
 /**
  * One usage reset the account can use.
@@ -19,14 +21,20 @@ import { emptyLimits, finiteOrNull, makeLimit } from '../../usage/model.js'
  * @typedef {object} ResetCredits
  * @property {number} availableCount - How many resets the account has.
  * @property {ResetCredit[] | null} credits - The resets, soonest to expire first, or null when the app server left out their details.
+ * @property {boolean} [isKept] - Whether the resets were kept after an answer whose resets couldn't be read.
+ * @property {Date | null} [readAt] - When the resets were read, on the copy a usage reading shows.
  */
 
 /**
- * What the Codex app server says about the account right now.
+ * What the Codex app server says about the account. The limits and the resets come in one answer
+ * but are judged apart, so each has its own read time: a part that can't be read keeps its last
+ * value and that value's time, while a part that reads well replaces it.
  * @typedef {object} LiveStatus
  * @property {import('../../usage/model.js').Limits | null} limits - The current rate limits, or null when not reported.
+ * @property {Date | null} limitsReadAt - When the limits were read, or null when no answer has given limits Statumo can read.
  * @property {ResetCredits | null} resets - The usage resets, or null when not reported.
- * @property {Date} readAt - When the status was read.
+ * @property {Date | null} resetsReadAt - When the resets were read, or null when no answer has given resets Statumo can read.
+ * @property {Date} readAt - When the latest answer came.
  */
 
 /**
@@ -49,17 +57,38 @@ const consumeMessages = {
 }
 
 /**
- * Turn the app server's rate limits into the 5-hour and 7-day windows, telling them apart by length.
- * @param {any} rateLimits - The result's `rateLimits`.
- * @returns {import('../../usage/model.js').Limits | null} The windows, or null when neither is reported.
+ * The JSON-RPC code the app server refuses a request with before it forwards anything: an API-key
+ * sign-in, a provider with no ChatGPT usage, no sign-in at all, or a method it doesn't know.
+ * @type {number}
  */
-function toLiveLimits(rateLimits) {
+const invalidRequestCode = -32600
+
+/**
+ * How old a live reading's part may be and still show, in milliseconds: the longest window, the
+ * cut-off the logs' limits use too.
+ * @type {number}
+ */
+const liveMaxAgeMs = 7 * 86_400_000
+
+/**
+ * Turn one bucket's rate limits into the 5-hour and 7-day windows, telling them apart by length. A
+ * window without a length is skipped, as the schema allows, but one without `usedPercent`, which the
+ * schema requires, means the answer changed shape.
+ * @param {any} snapshot - The bucket's rate limits.
+ * @returns {import('../../usage/model.js').Limits | null | undefined} The windows, null when neither is reported, or undefined when they can't be read.
+ */
+function toWindows(snapshot) {
+  if (typeof snapshot !== 'object' || Array.isArray(snapshot)) return undefined
+
   /** The windows found so far. */
   const limits = emptyLimits()
 
-  for (const window of [rateLimits?.primary, rateLimits?.secondary]) {
+  for (const window of [snapshot.primary, snapshot.secondary]) {
+    if (window === undefined || window === null) continue
+    if (finiteOrNull(window?.usedPercent) === null) return undefined
+
     /** The window's length in minutes. */
-    const minutes = finiteOrNull(window?.windowDurationMins)
+    const minutes = finiteOrNull(window.windowDurationMins)
     if (minutes === null) continue
 
     /** When the window resets, from epoch seconds. */
@@ -71,16 +100,42 @@ function toLiveLimits(rateLimits) {
 }
 
 /**
+ * Read Codex's own rate limits from an answer: the `codex` bucket of `rateLimitsByLimitId` first,
+ * then `rateLimits`, the schema's backward-compatible single-bucket view. The app server fills that
+ * view from the first bucket when none is named `codex`, so one naming another bucket is an empty
+ * reading.
+ * @param {any} result - The app server's answer.
+ * @returns {import('../../usage/model.js').Limits | null | undefined} The windows, null when none is reported, or undefined when the answer has neither view or a window can't be read.
+ */
+function toLiveLimits(result) {
+  /** The `codex` bucket of the multi-bucket view. */
+  const bucket = result.rateLimitsByLimitId?.codex
+
+  if (bucket !== undefined && bucket !== null) return toWindows(bucket)
+
+  /** The single-bucket view. */
+  const single = result.rateLimits
+
+  if (single === undefined || single === null) return undefined
+
+  if (single.limitId !== undefined && single.limitId !== null && single.limitId !== 'codex') return null
+
+  return toWindows(single)
+}
+
+/**
  * Turn the app server's reset credits into the resets that can be used, soonest to expire first.
  * The app server sends only the count when it couldn't fetch the details, such as on a slow connection.
  * @param {any} summary - The result's `rateLimitResetCredits`.
- * @returns {ResetCredits | null} The resets, or null when not reported.
+ * @returns {ResetCredits | null | undefined} The resets, null when not reported, or undefined when the summary lacks its count.
  */
 function toResetCredits(summary) {
+  if (summary === undefined || summary === null) return null
+
   /** How many resets the account has. */
   const availableCount = finiteOrNull(summary?.availableCount)
 
-  if (availableCount === null) return null
+  if (availableCount === null) return undefined
 
   if (!Array.isArray(summary.credits)) return { availableCount, credits: null }
 
@@ -97,20 +152,118 @@ function toResetCredits(summary) {
 }
 
 /**
- * Read the account's current rate limits and usage resets.
+ * Whether a refusal comes from an account that has no ChatGPT limits at all: an API-key sign-in, or a
+ * provider whose usage the app server can't read. Codex refuses those with the same code as no
+ * sign-in and an unknown method, so the code alone never decides.
+ * @param {unknown} error - What the request threw.
+ * @param {(() => Promise<'subscription' | 'api' | null>) | null} readAccess - Reads how Codex signs in, from its sign-in file.
+ * @returns {Promise<boolean>} True for an account with no limits to report.
+ */
+async function hasNoLimits(error, readAccess) {
+  if (!(error instanceof AppServerError) || error.code !== invalidRequestCode) return false
+
+  if (error.data?.reason === 'usageUnavailable') return true
+
+  return (await readAccess?.().catch(() => null)) === 'api'
+}
+
+/**
+ * Read the account's current rate limits and usage resets. A part whose shape can't be read comes
+ * back as null with no read time, so the poller keeps its last value. An account with no ChatGPT
+ * limits comes back as an answer with neither part.
  * @param {AppServerRequest} request - Sends a request to the app server.
  * @param {Date} [now] - The time the status is dated by.
+ * @param {(() => Promise<'subscription' | 'api' | null>) | null} [readAccess] - Reads how Codex signs in, to tell an API-key sign-in's refusal from a failure.
  * @returns {Promise<LiveStatus>} The status.
+ * @throws {unknown} What the request threw, when it failed for any other reason.
  */
-async function readLiveStatus(request, now = new Date()) {
+async function readLiveStatus(request, now = new Date(), readAccess = null) {
   /** The app server's answer. */
-  const result = await request('account/rateLimits/read', { excludeResetCreditDetails: false })
+  let result
+
+  try {
+    result = await request('account/rateLimits/read', { excludeResetCreditDetails: false })
+  } catch (error) {
+    if (await hasNoLimits(error, readAccess)) return { limits: null, limitsReadAt: now, resets: null, resetsReadAt: now, readAt: now }
+
+    throw error
+  }
+
+  /** Whether the answer is an object at all, and its two parts. */
+  const isObject = typeof result === 'object' && result !== null && !Array.isArray(result)
+  const limits = isObject ? toLiveLimits(result) : undefined
+  const resets = isObject ? toResetCredits(result.rateLimitResetCredits) : undefined
 
   return {
-    limits: toLiveLimits(result?.rateLimits),
-    resets: toResetCredits(result?.rateLimitResetCredits),
+    limits: limits ?? null,
+    limitsReadAt: limits === undefined ? null : now,
+    resets: resets ?? null,
+    resetsReadAt: resets === undefined ? null : now,
     readAt: now,
   }
+}
+
+/**
+ * Give a time to compare, counting a missing one as never.
+ * @param {Date | null | undefined} time - A time.
+ * @returns {number} The time in epoch milliseconds, or -Infinity when there's none.
+ */
+function timeOf(time) {
+  return time?.getTime() ?? -Infinity
+}
+
+/**
+ * Merge two statuses part by part, each part taking the newer of the two by its own read time, so
+ * one window's kept, older limits never replace another window's newer ones because its resets are
+ * newer.
+ * @param {LiveStatus | null} first - One status.
+ * @param {LiveStatus | null} second - The other, which wins a tie.
+ * @returns {LiveStatus | null} The merged status, or null when there's neither.
+ */
+function mergeLiveStatus(first, second) {
+  if (!first || !second) return second ?? first ?? null
+
+  /** Which status each part comes from. */
+  const limitsFrom = timeOf(second.limitsReadAt) >= timeOf(first.limitsReadAt) ? second : first
+  const resetsFrom = timeOf(second.resetsReadAt) >= timeOf(first.resetsReadAt) ? second : first
+
+  return {
+    limits: limitsFrom.limits,
+    limitsReadAt: limitsFrom.limitsReadAt,
+    resets: resetsFrom.resets,
+    resetsReadAt: resetsFrom.resetsReadAt,
+    readAt: timeOf(second.readAt) >= timeOf(first.readAt) ? second.readAt : first.readAt,
+  }
+}
+
+/**
+ * Whether a part's read time is recent enough to show: no older than the 7-day cut-off.
+ * @param {Date | null | undefined} readAt - When the part was read.
+ * @param {Date} now - The current time.
+ * @returns {boolean} True when the part can show.
+ */
+function isLiveRecent(readAt, now) {
+  return Boolean(readAt) && now.getTime() - readAt.getTime() <= liveMaxAgeMs
+}
+
+/**
+ * Give the resets a usage reading shows: none once their reading is older than the 7-day cut-off,
+ * and without a reset whose expiry has passed, with the count lowered to match. The copy carries
+ * when the resets were read.
+ * @param {ResetCredits | null | undefined} resets - The resets.
+ * @param {Date | null | undefined} readAt - When they were read.
+ * @param {Date} now - The current time.
+ * @returns {ResetCredits | null} The resets to show, or null.
+ */
+function currentResets(resets, readAt, now) {
+  if (!resets || !isLiveRecent(readAt, now)) return null
+
+  if (!resets.credits) return { ...resets, readAt }
+
+  /** The resets that haven't expired. */
+  const credits = resets.credits.filter(credit => !credit.expiresAt || credit.expiresAt.getTime() > now.getTime())
+
+  return { ...resets, availableCount: Math.max(0, resets.availableCount - (resets.credits.length - credits.length)), credits, readAt }
 }
 
 /**
@@ -133,29 +286,72 @@ async function consumeReset(request, creditId) {
  * @typedef {object} LiveTarget
  * @property {AppServerRequest} request - Sends a request to the app server.
  * @property {string} home - The Codex home folder, which names the account the status belongs to.
+ * @property {() => Promise<'subscription' | 'api' | null>} [readAccess] - Reads how Codex signs in, from the home folder's sign-in file.
  */
+
+/**
+ * Why each part of the live status failed in the last read, or null for one that didn't.
+ * @typedef {object} LiveFailures
+ * @property {import('../../usage/reasons.js').ReasonCode | null} limits - The rate limits.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} resets - The usage resets.
+ */
+
+/**
+ * The longest part of a failure's text the log keeps, since an app server error can run to several
+ * kilobytes, as the one for an unknown method, which lists every method the server knows.
+ * @type {number}
+ */
+const loggedTextLength = 300
+
+/**
+ * Shorten a failure's text to one line the log can show.
+ * @param {string} text - The text.
+ * @returns {string} The text on one line, cut short with an ellipsis when it's long.
+ */
+function logText(text) {
+  /** The text on one line. */
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > loggedTextLength ? `${line.slice(0, loggedTextLength)}…` : line
+}
+
+/**
+ * Give the reason code for a failed read.
+ * @param {unknown} error - What the read threw.
+ * @returns {import('../../usage/reasons.js').ReasonCode} The app server client's reason, or the launcher's, or `unexpected`.
+ */
+function liveReason(error) {
+  return error instanceof AppServerError ? error.reason : programReason(error)
+}
 
 /**
  * Keep the latest live status for display, reading it again every few minutes while it's wanted.
  *
  * The status belongs to the Codex home folder it was read from, and is dropped when the folder changes.
+ * A part of an answer that can't be read keeps the last value of that part, marked as kept, with its
+ * own read time, while the other part still replaces its value.
  * A read without the reset details keeps the last ones on display while the folder and the count are unchanged.
  * The kept details are for display only: using a reset reads its own status first.
  * @param {object} options - How to read, and what to tell.
  * @param {() => LiveTarget | null} options.getTarget - Gives the current target, or null while Codex is off.
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
- * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that succeeds.
+ * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that the app server answers.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a read starts or finishes.
- * @param {(message: string) => void} options.warn - Logs a new failure message once.
+ * @param {(message: string) => void} options.warn - Logs a new failure once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
- * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, dispose: () => void }} The poller.
+ * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown) => void, failures: () => LiveFailures, dispose: () => void }} The poller.
  */
 function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000 }) {
-  /** The status on display, the home folder it belongs to, the last failure message, and the read in flight. */
+  /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
   let status = null
   let statusHome = null
   let lastError = null
   let inFlight = null
+
+  /**
+   * Why each part failed in the last read.
+   * @type {LiveFailures}
+   */
+  let lastFailures = { limits: null, resets: null }
 
   /**
    * Drop the status on display when it belongs to another home folder.
@@ -170,7 +366,19 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
   }
 
   /**
-   * Show a status read for a home folder, unless the folder has changed since.
+   * Log a failure once, until a different failure or a good read.
+   * @param {string | null} key - What tells the failure apart from others, or null after a good read.
+   * @param {string} [message] - The line to log.
+   * @returns {void}
+   */
+  function report(key, message) {
+    if (key !== null && key !== lastError) warn(message)
+    lastError = key
+  }
+
+  /**
+   * Show a status read for a home folder, unless the folder has changed since. A part the answer
+   * couldn't give keeps its last value, marked as kept.
    * @param {LiveStatus} next - The status read.
    * @param {string} home - The home folder it was read from.
    * @returns {void}
@@ -180,27 +388,50 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     syncHome(home)
 
-    /** The resets on display. */
+    /** The resets on display, and whether each part of the answer could be read. */
     const last = status?.resets ?? null
+    const hasLimits = Boolean(next.limitsReadAt)
+    const hasResets = Boolean(next.resetsReadAt)
 
     /** Whether the read left out the details, and the ones on display still describe the same resets. */
-    const keepsDetails = Boolean(next.resets && !next.resets.credits && next.resets.availableCount > 0 && last?.credits && last.availableCount === next.resets.availableCount)
+    const keepsDetails = Boolean(hasResets && next.resets && !next.resets.credits && next.resets.availableCount > 0 && last?.credits && last.availableCount === next.resets.availableCount)
 
-    status = keepsDetails ? { ...next, resets: { ...next.resets, credits: last.credits } } : next
-    lastError = null
+    /** The limits kept from the last status, marked as kept with the time they were read. */
+    const keptLimits = status?.limits && {
+      ...status.limits,
+      fiveHour: keepLimit(status.limits.fiveHour, status.limitsReadAt),
+      sevenDay: keepLimit(status.limits.sevenDay, status.limitsReadAt),
+    }
+
+    status = {
+      limits: hasLimits ? next.limits : (keptLimits ?? null),
+      limitsReadAt: hasLimits ? next.limitsReadAt : (status?.limitsReadAt ?? null),
+      resets: hasResets ? (keepsDetails ? { ...next.resets, credits: last.credits } : next.resets) : (last && { ...last, isKept: true }),
+      resetsReadAt: hasResets ? next.resetsReadAt : (status?.resetsReadAt ?? null),
+      readAt: next.readAt,
+    }
+
+    lastFailures = { limits: hasLimits ? null : 'invalidResponse', resets: hasResets ? null : 'invalidResponse' }
+
+    /** Which parts couldn't be read. */
+    const unread = [!hasLimits && 'limits', !hasResets && 'usage resets'].filter(Boolean)
+
+    report(unread.length ? `shape:${unread.join()}` : null, `Codex answered with ${unread.join(' and ')} in a shape Statumo can't read, so it keeps the last ones it read.`)
     onChange(status, home)
   }
 
   /**
-   * Log a failed read, once for each new message.
+   * Log a failed read, once for each new failure, and keep its reason code for both parts.
    * @param {unknown} error - The failure.
    * @returns {void}
    */
   function fail(error) {
-    /** The failure's message. */
-    const message = error instanceof Error ? error.message : String(error)
-    if (message !== lastError) warn(`Couldn't read Codex usage resets: ${message}`)
-    lastError = message
+    /** The failure's reason code and text. */
+    const reason = liveReason(error)
+    const text = error instanceof Error ? error.message : String(error)
+
+    lastFailures = { limits: reason, resets: reason }
+    report(`${reason}:${text}`, `Couldn't read Codex's live usage: ${logText(text)}`)
   }
 
   /**
@@ -221,7 +452,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     const promise = (async () => {
       try {
         /** The new status. */
-        const next = await readLiveStatus(target.request)
+        const next = await readLiveStatus(target.request, new Date(), target.readAccess)
 
         accept(next, target.home)
 
@@ -259,6 +490,12 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     fail,
 
     /**
+     * Give why each part failed in the last read.
+     * @returns {LiveFailures} Each part's reason code, or null for one that didn't fail.
+     */
+    failures: () => ({ ...lastFailures }),
+
+    /**
      * Stop reading.
      * @returns {void}
      */
@@ -266,4 +503,4 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
   }
 }
 
-export { consumeReset, createLivePoller, readLiveStatus }
+export { consumeReset, createLivePoller, currentResets, isLiveRecent, liveMaxAgeMs, mergeLiveStatus, readLiveStatus }

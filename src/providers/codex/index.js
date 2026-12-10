@@ -8,7 +8,8 @@
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
 import { emptyLimits, keepLimit } from '../../usage/model.js'
-import { createAccessReader } from './account.js'
+import { createCodexAccount } from './account.js'
+import { currentResets, isLiveRecent } from './live.js'
 import { createHeadReader, createLogIndex } from './logs.js'
 import { createLogScanner } from './scan.js'
 import { createTitleReader } from './titles.js'
@@ -64,17 +65,17 @@ function keepLimits(limits, limitsAt) {
 
 /**
  * Create a Codex usage reader, which keeps what it has read of each log between calls.
- * @param {object} [options] - How to read the file system.
+ * @param {object} [options] - How to read the file system, and the account tracker to share.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
+ * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker, which the live status shares.
  * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures }} The reader, and why each input failed in its last read.
  */
-function createCodexReader({ stat } = {}) {
-  /** The log index, the log head reader, the log scanner, the title reader, and the access reader. */
+function createCodexReader({ stat, account = createCodexAccount() } = {}) {
+  /** The log index, the log head reader, the log scanner, and the title reader. */
   const index = createLogIndex({ stat })
   const heads = createHeadReader()
   const scanner = createLogScanner()
   const readTitles = createTitleReader()
-  const readAccess = createAccessReader()
 
   /**
    * Why each input failed in the last read.
@@ -88,7 +89,7 @@ function createCodexReader({ stat } = {}) {
    * @param {string} options.homeDirectory - The Codex home folder.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {Date} options.now - The current time.
-   * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read.
+   * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read. Each part shows only while it's no older than 7 days.
    * @param {(home: string, threadId: string, now: Date) => import('./waiting.js').WaitingReading | null} [options.getWaiting] - Read cached live activity for this profile and thread.
    * @param {boolean} [options.full] - Whether to stat every recent log, not only the ones likely to have changed.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
@@ -114,7 +115,11 @@ function createCodexReader({ stat } = {}) {
       index.track(logs.filter((_, position) => isInWorkspace(logHeads[position]?.cwd, folders)).map(log => log.filePath))
     }
 
-    if (!logs.length && !live?.limits && !live?.resets) return null
+    /** The live limits and resets recent enough to show. */
+    const liveLimits = live?.limits && isLiveRecent(live.limitsReadAt, now) ? live.limits : null
+    const resets = currentResets(live?.resets, live?.resetsReadAt, now)
+
+    if (!logs.length && !liveLimits && !resets) return null
 
     /** The workspace's session, the scan with the newest limits, whether its log failed, and the oldest modified time a log can have to hold limits worth showing. */
     let session = null
@@ -181,24 +186,24 @@ function createCodexReader({ stat } = {}) {
     }
 
     /** Whether the live limits are newer than the logs' latest limits. */
-    const isLiveNewer = Boolean(live?.limits) && (!limitsScan?.limitsAt || live.readAt > limitsScan.limitsAt)
+    const isLiveNewer = Boolean(liveLimits) && (!limitsScan?.limitsAt || live.limitsReadAt > limitsScan.limitsAt)
 
     /** The logs' limits, marked as kept when their log couldn't be read or its latest limits changed shape. */
     const logLimits = limitsScan?.limits && isLimitsKept ? keepLimits(limitsScan.limits, limitsScan.limitsAt) : limitsScan?.limits
 
     /** How Codex signs in. */
-    const access = await readAccess(homeDirectory)
+    const { access } = await account.read(homeDirectory)
 
-    lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: readAccess.reason() }
+    lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: account.reason() }
 
     return {
       session,
-      limits: (isLiveNewer ? live.limits : logLimits) ?? emptyLimits(),
-      limitsUpdatedAt: (isLiveNewer ? live.readAt : limitsScan?.limitsAt) ?? null,
+      limits: (isLiveNewer ? liveLimits : logLimits) ?? emptyLimits(),
+      limitsUpdatedAt: (isLiveNewer ? live.limitsReadAt : limitsScan?.limitsAt) ?? null,
       plan: limitsScan?.plan ?? null,
       // Only a ChatGPT sign-in reports a plan or live limits, so either stands in when the auth file doesn't say.
-      access: access ?? (limitsScan?.plan || live?.limits ? 'subscription' : null),
-      resets: live?.resets ?? null,
+      access: access ?? (limitsScan?.plan || liveLimits ? 'subscription' : null),
+      resets,
     }
   }
 

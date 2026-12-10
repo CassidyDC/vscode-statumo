@@ -11,6 +11,7 @@ import { createGeminiUsage } from './host/gemini-usage.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
 import { pruneClaudeSessions } from './providers/claude/index.js'
+import { createCodexAccount } from './providers/codex/account.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
 import { startRefreshLoop } from './refresh.js'
 import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
@@ -198,9 +199,13 @@ function activate(context) {
     }
   }
 
+  /** The Codex account tracker, which the live status and the usage reader share. */
+  const codexAccount = createCodexAccount()
+
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
   const codexResets = setUp('codexResets', 'the Codex live usage reader', () => controllerFactories.createCodexResets({
     readSettings,
+    account: codexAccount,
     storageDirectory: context.globalStorageUri.fsPath,
 
     /**
@@ -269,6 +274,7 @@ function activate(context) {
     readClaudeResets: claudeUsage.readResets,
     summarizeClaudeResets: claudeUsage.summarizeResets,
     readGeminiUsage: geminiUsage.latest,
+    codexAccount,
   })
 
   /** Each tool's status bar item. */
