@@ -1,6 +1,6 @@
 /**
  * Fake programs.
- * @file Write fake Claude Code, Codex, Antigravity and Keychain programs, and fake extensions that hold them, so tests never run the real ones. Each logs its arguments and working folder.
+ * @file Write fake Claude Code, Codex, Antigravity and Keychain programs, programs that leave a child behind that ignores `SIGTERM`, and fake extensions that hold them, so tests never run the real ones. Each fake of a real program logs its arguments and working folder.
  */
 
 import fs from 'node:fs/promises'
@@ -139,6 +139,58 @@ console.log(password)
 }
 
 /**
+ * Write a fake program that starts a child that ignores `SIGTERM`, and runs until it's stopped. Once
+ * the child is ready, it writes a file named for its process ID to a folder, holding JSON
+ * `{ program, child, args }`: both process IDs and the program's arguments.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - Where it writes and how it stops.
+ * @param {string} options.pidFolder - The folder the process IDs go in, which is created.
+ * @param {boolean} options.ignoresTerm - Whether the program, too, ignores `SIGTERM`, or exits on it.
+ * @returns {Promise<string>} The program's path.
+ */
+async function writeProgramWithStubbornChild(filePath, { pidFolder, ignoresTerm }) {
+  /** The child's code: ignore `SIGTERM`, write both process IDs and the program's arguments, and wait. */
+  const childCode = `process.on('SIGTERM', () => {})
+require('node:fs').writeFileSync(require('node:path').join(${JSON.stringify(pidFolder)}, process.pid + '.json'), JSON.stringify({ program: process.ppid, child: process.pid, args: JSON.parse(process.argv[1]) }))
+setInterval(() => {}, 60_000)`
+
+  await fs.mkdir(pidFolder, { recursive: true })
+  await fs.writeFile(filePath, `#!/usr/bin/env node
+${ignoresTerm ? "process.on('SIGTERM', () => {})" : ''}
+require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(childCode)}, JSON.stringify(process.argv.slice(2))], { stdio: 'ignore' })
+setInterval(() => {}, 60_000)
+`)
+
+  await fs.chmod(filePath, 0o755)
+
+  return filePath
+}
+
+/**
+ * Write a fake program that ignores `SIGTERM` and starts a child that ignores it too. Each run's
+ * child writes both process IDs and the program's arguments to a file in a folder once it's ready.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - Where it writes.
+ * @param {string} options.pidFolder - The folder the process IDs go in, one JSON file `{ program, child, args }` a run.
+ * @returns {Promise<string>} The program's path.
+ */
+function writeFakeStubbornProgram(filePath, { pidFolder }) {
+  return writeProgramWithStubbornChild(filePath, { pidFolder, ignoresTerm: true })
+}
+
+/**
+ * Write a fake program that exits on `SIGTERM` and leaves behind a child that ignores it. Each run's
+ * child writes both process IDs and the program's arguments to a file in a folder once it's ready.
+ * @param {string} filePath - Where to write the program.
+ * @param {object} options - Where it writes.
+ * @param {string} options.pidFolder - The folder the process IDs go in, one JSON file `{ program, child, args }` a run.
+ * @returns {Promise<string>} The program's path.
+ */
+function writeFakeOrphaningProgram(filePath, { pidFolder }) {
+  return writeProgramWithStubbornChild(filePath, { pidFolder, ignoresTerm: false })
+}
+
+/**
  * Write a fake extension: a manifest with no code, and a program inside it.
  * @param {string} extensionsFolder - The extensions folder.
  * @param {string} id - The extension's id, such as `openai.chatgpt`.
@@ -170,4 +222,4 @@ async function readFakeLog(logPath) {
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeSecurity }
+export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }

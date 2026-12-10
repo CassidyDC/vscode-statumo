@@ -1,6 +1,6 @@
 /**
  * Program launcher tests.
- * @file Check that every program Statumo starts runs in its private folder, created with mode 0700, and that a run reports which way it failed and is stopped at its deadline, on its signal, and when the extension stops, with fake programs.
+ * @file Check that every program Statumo starts runs in its private folder, created with mode 0700, and that a run reports which way it failed and is stopped, with everything it started, at its deadline, on its signal, and when the extension stops, with fake programs.
  */
 
 import assert from 'node:assert/strict'
@@ -8,12 +8,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { deactivate } from '../src/extension.js'
 import { fetchClaudeUsage, findClaudeCli, readClaudeVersion, runClaudeJson } from '../src/providers/claude/cli.js'
 import { readAccessToken } from '../src/providers/claude/resets.js'
 import { requestAppServer } from '../src/providers/codex/app-server.js'
 import { fetchGeminiLimits } from '../src/providers/gemini/cli.js'
 import { runProgram, setProgramFolder, startProgram, stopPrograms } from '../src/programs.js'
-import { readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeSecurity } from './support/fake-programs.js'
+import { readFakeLog, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram } from './support/fake-programs.js'
 
 /**
  * A temporary folder for the fake programs, their logs, and the private folder.
@@ -75,6 +76,202 @@ function isRunning(pid) {
     return true
   } catch {
     return false
+  }
+}
+
+/**
+ * Wait until a check passes, polling it.
+ * @param {() => Promise<boolean> | boolean} check - The check.
+ * @param {number} timeoutMs - How long to wait before failing.
+ * @param {string} what - What's awaited, for the failure's message.
+ * @returns {Promise<void>} Resolves once the check passes.
+ * @throws {Error} When the check still fails after the wait.
+ */
+async function waitFor(check, timeoutMs, what) {
+  /** When to give up. */
+  const giveUpAt = Date.now() + timeoutMs
+
+  while (!await check()) {
+    if (Date.now() > giveUpAt) throw new Error(`Gave up waiting for ${what}.`)
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+/**
+ * Read the process IDs each run of a fake program with a stubborn child wrote, waiting until every run has written them.
+ * @param {string} pidFolder - The folder the runs write them to.
+ * @param {number} count - How many runs there are.
+ * @returns {Promise<{ program: number, child: number, args: string[] }[]>} Each run's process IDs and arguments.
+ */
+async function readPids(pidFolder, count) {
+  /** What the runs wrote so far. */
+  let written = []
+
+  await waitFor(async () => {
+    written = await Promise.all((await fs.readdir(pidFolder)).map(async name => {
+      try {
+        return JSON.parse(await fs.readFile(path.join(pidFolder, name), 'utf8'))
+      } catch {
+        // The child is still writing.
+        return null
+      }
+    }))
+
+    return written.length === count && written.every(Boolean)
+  }, 10_000, `${count} runs to write their process IDs to ${pidFolder}`)
+
+  return written
+}
+
+/**
+ * Each place Statumo starts a program, run with a fake one in its place. The fake is named `claude`,
+ * so the search on the PATH finds it in its folder.
+ * @type {{ name: string, run: (program: string, options: { timeoutMs: number, signal?: AbortSignal }) => Promise<unknown> }[]}
+ */
+const launchSites = [
+  {
+    name: 'the Claude Code usage fetch',
+
+    /**
+     * Fetch the usage through the program.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => fetchClaudeUsage(program, env, { timeoutMs }),
+  },
+  {
+    name: 'a Claude Code plugin command',
+
+    /**
+     * List the plugins through the program, which a signal can cancel.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @param {AbortSignal} [options.signal] - Stops it early.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, options) => runClaudeJson(program, ['plugin', 'list'], env, options),
+  },
+  {
+    name: 'the Claude Code version read',
+
+    /**
+     * Read the program's version.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => readClaudeVersion(program, env, { timeoutMs }),
+  },
+  {
+    name: 'the search for `claude` on the PATH',
+
+    /**
+     * Search for `claude` on a PATH that starts with the program's folder.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => findClaudeCli({ extensionPath: undefined, env: { ...env, PATH: `${path.dirname(program)}${path.delimiter}${env.PATH}` }, timeoutMs }),
+  },
+  {
+    name: 'the Antigravity quota command',
+
+    /**
+     * Read the Gemini quotas through the program.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => fetchGeminiLimits(program, new AbortController().signal, { timeoutMs }),
+  },
+  {
+    name: 'the Codex app server',
+
+    /**
+     * Send the program a request as the Codex app server.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => requestAppServer({ program, codexHome: root, method: 'account/rateLimits/read', params: {}, timeoutMs }),
+  },
+  {
+    name: 'the Keychain read',
+
+    /**
+     * Read the Keychain through the program as `security`.
+     * @param {string} program - The fake program.
+     * @param {object} options - How to run it.
+     * @param {number} options.timeoutMs - Its deadline.
+     * @returns {Promise<unknown>} What the site returns.
+     */
+    run: (program, { timeoutMs }) => readAccessToken({ configDirectory: root }, {}, { platform: 'darwin', securityPath: program, timeoutMs }),
+  },
+]
+
+/**
+ * The fake programs that leave a child behind that ignores `SIGTERM`: one that ignores it too, and one that exits on it.
+ * @type {{ name: string, write: (filePath: string, options: { pidFolder: string }) => Promise<string> }[]}
+ */
+const stubbornPrograms = [
+  { name: 'stubborn', write: writeFakeStubbornProgram },
+  { name: 'orphaning', write: writeFakeOrphaningProgram },
+]
+
+/**
+ * A run of a fake program with a stubborn child.
+ * @typedef {object} StubbornRun
+ * @property {string} name - Which fake ran, and with which arguments.
+ * @property {{ program: number, child: number }} pids - The program's and its child's process IDs.
+ */
+
+/**
+ * Start each stubborn fake program through each launch site at once, and wait until each run has
+ * started its child. Each fake is written once, as macOS checks each new program the first time it runs.
+ * @param {string} label - What the runs are for, which names their folder.
+ * @param {object} options - How each site runs its program.
+ * @param {number} options.timeoutMs - The deadline.
+ * @param {AbortSignal} [options.signal] - Stops each run early, where the site takes a signal.
+ * @param {typeof launchSites} [sites] - The launch sites.
+ * @returns {Promise<{ runs: StubbornRun[], settled: Promise<void> }>} The runs, and when every site has given up on its run.
+ */
+async function startStubbornRuns(label, options, sites = launchSites) {
+  /** Each fake's name and the folder its runs write to, and when each site gives up on its run, whether it throws or returns nothing. */
+  const fakes = []
+  const outcomes = []
+
+  for (const fake of stubbornPrograms) {
+    /** The fake's folder, the folder its runs write their process IDs to, and the fake. */
+    const folder = path.join(root, label, fake.name)
+    const pidFolder = path.join(folder, 'pids')
+    const program = await fake.write(path.join(folder, 'claude'), { pidFolder })
+
+    outcomes.push(...sites.map(site => site.run(program, options).then(() => {}, () => {})))
+    fakes.push({ fake: fake.name, pidFolder })
+  }
+
+  /** Each fake's runs, once each has started its child. */
+  const started = await Promise.all(fakes.map(async ({ fake, pidFolder }) => (await readPids(pidFolder, sites.length)).map(({ args, ...pids }) => ({ name: `the ${fake} program run with \`${args.join(' ')}\``, pids }))))
+  return { runs: started.flat(), settled: Promise.all(outcomes).then(() => {}) }
+}
+
+/**
+ * Check that neither a run's program nor its child is still running, waiting for them to be cleaned up.
+ * @param {StubbornRun[]} runs - The runs.
+ * @param {number} timeoutMs - How long to wait.
+ * @returns {Promise<void>} Resolves once none is running.
+ */
+async function assertStopped(runs, timeoutMs) {
+  for (const { name, pids } of runs) {
+    await waitFor(() => !isRunning(pids.program) && !isRunning(pids.child), timeoutMs, `${name} to stop`)
   }
 }
 
@@ -184,6 +381,34 @@ test('stops every program still running when the extension stops, and waits unti
 
   assert.ok(Date.now() - startedAt >= 1900, 'the stop waits for the follow-up SIGKILL')
   assert.equal(isRunning(child.pid), false)
+})
+
+test('stops a program and a child that ignore SIGTERM at each launch site\'s deadline', { skip: isWindows }, async () => {
+  /** Each run, with a deadline long enough for the fake to start its child. */
+  const { runs, settled } = await startStubbornRuns('deadline', { timeoutMs: 3000 })
+
+  await settled
+  await assertStopped(runs, 5000)
+})
+
+test('stops a Claude Code plugin command, and the programs it started, when its signal fires', { skip: isWindows }, async () => {
+  /** The cancel, and the runs it stops. */
+  const controller = new AbortController()
+  const { runs, settled } = await startStubbornRuns('signal', { timeoutMs: 60_000, signal: controller.signal }, launchSites.filter(site => site.name === 'a Claude Code plugin command'))
+
+  controller.abort()
+
+  await settled
+  await assertStopped(runs, 5000)
+})
+
+test('stops each launch site\'s program and the child it left behind when the extension stops', { skip: isWindows }, async () => {
+  /** Each run, with a deadline it won't reach. */
+  const { runs, settled } = await startStubbornRuns('deactivate', { timeoutMs: 60_000 })
+
+  await deactivate()
+  await assertStopped(runs, 1000)
+  await settled
 })
 
 test('runs nothing without a private folder', async () => {

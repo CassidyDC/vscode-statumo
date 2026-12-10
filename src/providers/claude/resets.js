@@ -18,9 +18,10 @@ import { readClaudeVersion } from './cli.js'
  * @param {object} [keychain] - Where the Keychain is read, which tests replace.
  * @param {NodeJS.Platform} [keychain.platform] - The platform, where only `darwin` has a Keychain to read.
  * @param {string} [keychain.securityPath] - The `security` program.
+ * @param {number} [keychain.timeoutMs] - How long `security` may run.
  * @returns {Promise<string | null>} The current access token, when available.
  */
-async function readAccessToken(profile, env, { platform = process.platform, securityPath = '/usr/bin/security' } = {}) {
+async function readAccessToken(profile, env, { platform = process.platform, securityPath = '/usr/bin/security', timeoutMs = 5000 } = {}) {
   /** The credential storage override used by Claude Code. */
   const storageDirectory = env.CLAUDE_SECURESTORAGE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR
 
@@ -35,7 +36,7 @@ async function readAccessToken(profile, env, { platform = process.platform, secu
     const suffix = storageDirectory ? `-${createHash('sha256').update(storageDirectory).digest('hex').slice(0, 8)}` : ''
 
     try {
-      credentials = (await runProgram(securityPath, ['find-generic-password', '-s', `Claude Code-credentials${suffix}`, '-w'], { timeoutMs: 5000 })).stdout
+      credentials = (await runProgram(securityPath, ['find-generic-password', '-s', `Claude Code-credentials${suffix}`, '-w'], { timeoutMs })).stdout
     } catch {
       // Claude Code can also store its credentials in a file.
     }

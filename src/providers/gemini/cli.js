@@ -11,6 +11,12 @@ import { runProgram } from '../../programs.js'
 import { readUsageResult } from './readings.js'
 
 /**
+ * How long the quota command may run before it's stopped, in milliseconds.
+ * @type {number}
+ */
+const usageTimeoutMs = 20_000
+
+/**
  * Find Antigravity CLI the same way an installed command can be found by a graphical VS Code process.
  * @param {string | null} configured - The explicit executable path, if chosen.
  * @returns {Promise<string>} The configured or default executable.
@@ -33,12 +39,14 @@ async function executable(configured) {
  * Read the current CLI account's quota, retaining no raw output or command errors.
  * @param {string | null} configured - The explicit executable path, if chosen.
  * @param {AbortSignal} signal - Cancels a read when its settings or window change.
+ * @param {object} [options] - How to run it.
+ * @param {number} [options.timeoutMs] - How long the quota command may run.
  * @returns {Promise<ReturnType<typeof readUsageResult>>} The Gemini quotas when available.
  */
-async function fetchGeminiLimits(configured, signal) {
+async function fetchGeminiLimits(configured, signal, { timeoutMs = usageTimeoutMs } = {}) {
   try {
     /** The quota command's structured response, from Statumo's private folder with no input. */
-    const { stdout } = await runProgram(await executable(configured), ['usage', '--output-format', 'json'], { timeoutMs: 20_000, maxOutputBytes: 512 * 1024, signal })
+    const { stdout } = await runProgram(await executable(configured), ['usage', '--output-format', 'json'], { timeoutMs, maxOutputBytes: 512 * 1024, signal })
 
     return readUsageResult(parseJson(stdout))
   } catch {

@@ -20,6 +20,12 @@ const commandTimeoutMs = 120_000
 const usageTimeoutMs = 60_000
 
 /**
+ * How long a `claude --version` run may take before it's stopped, in milliseconds.
+ * @type {number}
+ */
+const versionTimeoutMs = 5000
+
+/**
  * The result of one Claude Code command.
  * @typedef {object} CliResult
  * @property {string} stdout - What it printed.
@@ -33,12 +39,13 @@ const usageTimeoutMs = 60_000
  * @param {NodeJS.ProcessEnv} env - Its environment.
  * @param {object} [options] - How to run it.
  * @param {number} [options.timeoutMs] - How long it may run.
+ * @param {AbortSignal} [options.signal] - Stops it, with everything it started, before its deadline.
  * @returns {Promise<CliResult>} Its output.
- * @throws {Error} When it can't start, times out, or exits with an error, as a `ProgramError` that says which, with the reason Claude Code gave when it gave one.
+ * @throws {Error} When it can't start, times out, is canceled, or exits with an error, as a `ProgramError` that says which, with the reason Claude Code gave when it gave one.
  */
-async function runFile(file, args, env, { timeoutMs = commandTimeoutMs } = {}) {
+async function runFile(file, args, env, { timeoutMs = commandTimeoutMs, signal } = {}) {
   try {
-    return await runProgram(file, args, { env, timeoutMs, maxOutputBytes: 4 * 1024 * 1024 })
+    return await runProgram(file, args, { env, timeoutMs, signal, maxOutputBytes: 4 * 1024 * 1024 })
   } catch (error) {
     error.message = describeFailure(error.stdout ?? '', error.stderr ?? '') ?? error.message
     throw error
@@ -96,9 +103,10 @@ async function isRunnable(file) {
  * @param {object} options - Where to look.
  * @param {string | undefined} options.extensionPath - The Claude Code extension's folder, when it's installed.
  * @param {NodeJS.ProcessEnv} options.env - The environment to run `claude` in.
+ * @param {number} [options.timeoutMs] - How long `claude --version` may run when it's searched for on the PATH.
  * @returns {Promise<string | null>} The command line to run, or null when there's none.
  */
-async function findClaudeCli({ extensionPath, env }) {
+async function findClaudeCli({ extensionPath, env, timeoutMs = versionTimeoutMs }) {
   if (extensionPath) {
     /** The command line inside the Claude Code extension. */
     const bundled = path.join(extensionPath, 'resources', 'native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude')
@@ -106,7 +114,7 @@ async function findClaudeCli({ extensionPath, env }) {
   }
 
   try {
-    await runFile('claude', ['--version'], env)
+    await runFile('claude', ['--version'], env, { timeoutMs })
     return 'claude'
   } catch {
     return null
@@ -118,12 +126,15 @@ async function findClaudeCli({ extensionPath, env }) {
  * @param {string} cli - The command line to run.
  * @param {string[]} args - The command's arguments.
  * @param {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @param {object} [options] - How to run it.
+ * @param {number} [options.timeoutMs] - How long it may run.
+ * @param {AbortSignal} [options.signal] - Stops it, with everything it started, before its deadline.
  * @returns {Promise<any>} The parsed result.
- * @throws {Error} When the command fails or prints something that isn't JSON.
+ * @throws {Error} When the command fails, is canceled, or prints something that isn't JSON.
  */
-async function runClaudeJson(cli, args, env) {
+async function runClaudeJson(cli, args, env, { timeoutMs = commandTimeoutMs, signal } = {}) {
   /** What the command printed. */
-  const { stdout } = await runFile(cli, [...args, '--json'], env)
+  const { stdout } = await runFile(cli, [...args, '--json'], env, { timeoutMs, signal })
 
   try {
     return JSON.parse(stdout)
@@ -142,25 +153,29 @@ async function runClaudeJson(cli, args, env) {
  * and the run isn't saved as a session, so it leaves nothing behind but the fresh cache.
  * @param {string} cli - The command line to run.
  * @param {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @param {object} [options] - How to run it.
+ * @param {number} [options.timeoutMs] - How long it may run.
  * @returns {Promise<void>} Resolves once Claude Code has fetched the usage.
  * @throws {Error} When the command fails or times out.
  */
-async function fetchClaudeUsage(cli, env) {
+async function fetchClaudeUsage(cli, env, { timeoutMs = usageTimeoutMs } = {}) {
   /** The command's arguments. */
   const args = ['-p', '--no-session-persistence', '--settings', JSON.stringify({ disableAllHooks: true }), '/usage']
 
-  await runFile(cli, args, env, { timeoutMs: usageTimeoutMs })
+  await runFile(cli, args, env, { timeoutMs })
 }
 
 /**
  * Read the release number of the Claude Code client selected for this profile.
  * @param {string} cli - The command line to run.
  * @param {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @param {object} [options] - How to run it.
+ * @param {number} [options.timeoutMs] - How long it may run.
  * @returns {Promise<string | null>} The release number, if recognized.
  */
-async function readClaudeVersion(cli, env) {
+async function readClaudeVersion(cli, env, { timeoutMs = versionTimeoutMs } = {}) {
   /** The client's version banner. */
-  const { stdout } = await runFile(cli, ['--version'], env, { timeoutMs: 5000 })
+  const { stdout } = await runFile(cli, ['--version'], env, { timeoutMs })
   return /^(\d+\.\d+\.\d+)\b/.exec(stdout.trim())?.[1] ?? null
 }
 
