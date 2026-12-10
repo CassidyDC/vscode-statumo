@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatClock, formatReset, formatResetCountdown, formatTokens } from '../../src/view/format.js'
+import { formatClock, formatDay, formatReset, formatResetCountdown, formatTokens } from '../../src/view/format.js'
 
 test('formats token counts in thousands and millions', () => {
   assert.equal(formatTokens(48_300), '48.3k')
@@ -31,6 +31,21 @@ test('formats the reset time for either clock and can omit its day', () => {
   assert.equal(formatReset(resetsAt, now), 'today at 2:30 PM')
   assert.equal(formatReset(resetsAt, now, { timeFormat: '24h' }), 'today at 14:30')
   assert.equal(formatReset(resetsAt, now, { showDay: false }), 'at 2:30 PM')
+})
+
+test('names the year of a reset in another year only when asked to', () => {
+  /** A fixed current time, an expiry years away, one later this year, and one early next year. */
+  const now = new Date(2026, 11, 11, 10, 0)
+  const yearsAway = new Date(2030, 2, 17, 17, 46)
+  const thisYear = new Date(2026, 11, 20, 17, 46)
+  const nextYear = new Date(2027, 0, 2, 9, 0)
+
+  assert.equal(formatReset(yearsAway, now, { showYear: true }), 'Mar 17, 2030 at 5:46 PM')
+  assert.equal(formatReset(nextYear, now, { showYear: true, timeFormat: '24h' }), 'Jan 2, 2027 at 09:00')
+  assert.equal(formatReset(thisYear, now, { showYear: true }), 'Dec 20 at 5:46 PM')
+  assert.equal(formatReset(yearsAway, now), 'Mar 17 at 5:46 PM')
+  assert.equal(formatDay(yearsAway, now, { showYear: true }), 'Mar 17, 2030')
+  assert.equal(formatDay(new Date(2026, 11, 12, 9, 0), now, { showYear: true }), 'tomorrow')
 })
 
 test('formats countdowns in nonzero weeks, days, hours, and minutes', () => {

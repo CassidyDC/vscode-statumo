@@ -363,7 +363,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
     }
 
     /** When the reset expires, and how many are left after it. */
-    const expires = credit.expiresAt ? ` It expires ${formatReset(credit.expiresAt, new Date(), { timeFormat: readSettings().timeFormat })}.` : ''
+    const expires = credit.expiresAt ? ` It expires ${formatReset(credit.expiresAt, new Date(), { timeFormat: readSettings().timeFormat, showYear: true })}.` : ''
     const left = Math.max(0, resets.availableCount - 1)
 
     /** The confirm button's label. */

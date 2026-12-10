@@ -106,7 +106,7 @@ function resetSection(resets, now) {
 
   if ('expiresAt' in resets) {
     /** The next expiry and the link to the account's reset settings. */
-    const detail = resets.expiresAt ? `Next expires ${formatDay(resets.expiresAt, now)}` : null
+    const detail = resets.expiresAt ? `Next expires ${formatDay(resets.expiresAt, now, { showYear: true })}` : null
     const link = '<a href="https://claude.ai/settings/usage">Open Claude Usage</a>'
     return countSection(label, detail, countAmount(resets.availableCount, 'available'), link)
   }
@@ -116,7 +116,7 @@ function resetSection(resets, now) {
   const link = resets.availableCount > 0 ? commandLink(commandIds.useCodexReset, 'Use reset') : null
 
   /** What the next reset resets and when it expires, and when the resets were read, once that's a while ago. */
-  const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now)}` : ''}` : null
+  const detail = next ? `Next: ${shortResetTitle(next.title)}${next.expiresAt ? `, expires ${formatDay(next.expiresAt, now, { showYear: true })}` : ''}` : null
   const age = resets.readAt && now.getTime() - resets.readAt.getTime() > resetsAgeNoteMs ? `Read ${formatAge(resets.readAt, now)}` : null
   return countSection(label, [detail, age].filter(Boolean).join(' · ') || null, countAmount(resets.availableCount, 'available'), link)
 }

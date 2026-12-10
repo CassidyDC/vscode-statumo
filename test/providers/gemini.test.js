@@ -397,7 +397,7 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
     { stdout: quotaAnswer(0.75) },
     { hangs: true },
     { stdout: { status: 'ERROR', command: { name: 'usage' } } },
-    { stderr: 'Error: an error answer, such as a signed-out account may give', exitCode: 1 },
+    { stderr: 'Error: Failed to fetch account usage. Check your network connection.', exitCode: 1 },
     { stdout: 'not JSON' },
     { stdout: quotaAnswer(0.5) },
   ])
@@ -466,21 +466,36 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
   assert.equal((await readFakeLog(logPath)).length, 6)
 })
 
-test('clears the agy usage quota when the answer says the account is signed out', async t => {
-  /** The outcomes the stub gives in turn. */
-  const outcomes = [{ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }, { outcome: 'signedOut' }]
+/**
+ * What Antigravity CLI 1.5.25 prints as an error, with exit code 1, when no account is signed in.
+ * @type {string}
+ */
+const signedOutError = 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.'
 
-  /** The controller, with the stub. */
-  const usage = quietGeminiUsage(os.tmpdir(), {
-    /**
-     * Give the next outcome.
-     * @returns {Promise<object>} The outcome.
-     */
-    fetch: async () => outcomes.shift(),
+test('clears the agy usage quota when the answer says the account is signed out', { skip: process.platform === 'win32' }, async t => {
+  /** A temporary folder for the fake `agy`, its answers and log, and the folder programs run in. */
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-signed-out-'))
+
+  setProgramFolder(path.join(base, 'run'))
+  t.after(async () => {
+    setProgramFolder(null)
+    await fs.rm(base, { recursive: true, force: true })
   })
 
+  /** The answers the fake gives in turn: a quota, then Antigravity's signed-out error. */
+  const answersPath = await writeFakeAnswers(path.join(base, 'answers.json'), [
+    { stdout: { status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.75 }] }] } } } },
+    { stderr: signedOutError, exitCode: 1 },
+  ])
+
+  /** The fake. */
+  const agy = await writeFakeAgy(path.join(base, 'agy'), { logPath: path.join(base, 'agy.jsonl'), answersPath })
+
+  /** The controller, with the real quota command. */
+  const usage = quietGeminiUsage(base, { fetch: fetchGeminiLimits })
+
   /** Its settings. */
-  const settings = cliSettings('/stub/agy')
+  const settings = cliSettings(agy)
 
   usage.configure(settings)
   t.after(() => usage.dispose())
@@ -488,6 +503,55 @@ test('clears the agy usage quota when the answer says the account is signed out'
   assert.deepEqual(await usage.fetchNow(), { outcome: 'answered', hasQuota: true })
   assert.deepEqual(await usage.fetchNow(), { outcome: 'signedOut', hasQuota: false })
   assert.equal(usage.latest(settings, [], new Date()), null)
+})
+
+test('tells only Antigravity’s signed-out error from other error exits of agy usage', { skip: process.platform === 'win32' }, async t => {
+  /** A temporary folder for the fake `agy`, its answers and log, and the folder programs run in. */
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-errors-'))
+
+  setProgramFolder(path.join(base, 'run'))
+  t.after(async () => {
+    setProgramFolder(null)
+    await fs.rm(base, { recursive: true, force: true })
+  })
+
+  /** The answers the fake gives in turn, and how each should end. */
+  const cases = [
+    [{ stderr: signedOutError.toUpperCase(), exitCode: 1 }, { outcome: 'signedOut' }],
+    [{ stdout: signedOutError, exitCode: 1 }, { outcome: 'failed', reason: 'refused' }],
+    [{ stderr: 'Error: Failed to fetch account usage.', exitCode: 1 }, { outcome: 'failed', reason: 'refused' }],
+  ]
+
+  /** The fake. */
+  const agy = await writeFakeAgy(path.join(base, 'agy'), {
+    logPath: path.join(base, 'agy.jsonl'),
+    answersPath: await writeFakeAnswers(path.join(base, 'answers.json'), cases.map(([answer]) => answer)),
+  })
+  for (const [answer, outcome] of cases) assert.deepEqual(await fetchGeminiLimits(agy, new AbortController().signal), outcome, JSON.stringify(answer))
+})
+
+test('finds agy under ~/.gemini/bin when it isn’t under ~/.local/bin', { skip: process.platform === 'win32' }, async t => {
+  /** A temporary home folder, with `agy` only where an Antigravity editor extension installs it, and a PATH with only Node, so no other `agy` can run. */
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-home-'))
+
+  /** The home folder and PATH before the test. */
+  const { HOME: previousHome, PATH: previousPath } = process.env
+
+  process.env.HOME = home
+  process.env.PATH = path.dirname(process.execPath)
+  setProgramFolder(path.join(home, 'run'))
+  t.after(async () => {
+    process.env.HOME = previousHome
+    process.env.PATH = previousPath
+    setProgramFolder(null)
+    await fs.rm(home, { recursive: true, force: true })
+  })
+
+  await fs.mkdir(path.join(home, '.gemini', 'bin'), { recursive: true })
+  await writeFakeAgy(path.join(home, '.gemini', 'bin', 'agy'), { logPath: path.join(home, 'agy.jsonl') })
+
+  assert.ok((await fetchGeminiLimits(null, new AbortController().signal)).limits?.sevenDay)
+  assert.equal((await readFakeLog(path.join(home, 'agy.jsonl'))).length, 1)
 })
 
 test('keeps the terminal feed’s snapshots when its folder can’t be read, and clears them when it’s removed', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async t => {

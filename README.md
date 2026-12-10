@@ -98,7 +98,7 @@ The bundled app server can report a subagent's approval under the subagent's thr
 
 ### Gemini
 
-Install [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) 1.5.22 or later and sign in there. Statumo displays the signed-in CLI account's Gemini five-hour and weekly quota when Antigravity reports those windows. It runs `agy usage --output-format json` on focus and every five minutes while focused. The hover's refresh icon and **Statumo: Fetch Gemini Usage Now** run the same read-only command on demand. When a run fails or gets no answer, Statumo keeps the last quota until its windows reset. After you sign out of Antigravity, the last quota stays the same way, since Statumo can't yet tell a signed-out answer from a failed run. The default click opens the [Google Antigravity VS Code panel](https://antigravity.google/docs/ide/extensions/vscode/) when installed.
+Install [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) 1.5.22 or later and sign in there. Statumo displays the signed-in CLI account's Gemini five-hour and weekly quota when Antigravity reports those windows. It runs `agy usage --output-format json` on focus and every five minutes while focused. The hover's refresh icon and **Statumo: Fetch Gemini Usage Now** run the same read-only command on demand. When a run fails or gets no answer, Statumo keeps the last quota until its windows reset. When Antigravity says no account is signed in, Statumo clears the quota. The default click opens the [Google Antigravity VS Code panel](https://antigravity.google/docs/ide/extensions/vscode/) when installed.
 
 The hover's **Plan** row shows the plan exactly as Antigravity names it, such as `Antigravity Starter Quota`. `agy usage` doesn't report a plan, so the row needs the status-line helper below. Statumo reads the plan from the helper's readings even when `agy usage` supplies the quota. It hides the row when those readings come from more than one account.
 
@@ -153,12 +153,12 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 | `statumo.codex.homeDirectory` | `""` | The Codex home folder. Empty uses `CODEX_HOME`, then `~/.codex`. |
 | `statumo.codex.clickCommand` | `chatgpt.openSidebar` | The command a click on the Codex item runs. |
 | `statumo.gemini.enabled` | `true` | Show the Gemini item when Antigravity supplies a reading. |
-| `statumo.gemini.cliPath` | `""` | Absolute path to `agy`. Empty tries the default install under `~/.local/bin/` and then PATH. |
+| `statumo.gemini.cliPath` | `""` | Absolute path to `agy`. Empty tries the default install under `~/.local/bin/`, then the copy an Antigravity editor extension installs under `~/.gemini/bin/`, and then PATH. |
 | `statumo.gemini.autoFetch` | `true` | Fetch Antigravity CLI quota every five minutes while the window has focus. |
 | `statumo.gemini.statusLineDirectory` | `""` | Optional terminal snapshot directory. Empty selects account quota from the standalone CLI command. |
 | `statumo.gemini.clickCommand` | `antigravity.panel.focus` | The command a click on the Gemini item runs. |
 
-Statumo works in Restricted Mode windows. There it ignores a workspace's value for the three `clickCommand` settings and the three `enabled` settings, so an untrusted project can't pick the command a click runs, or turn on an item you switched off, which would start its programs. A trusted workspace can still set them, to hide an item in one project, for example.
+Statumo works in Restricted Mode windows. There it ignores a workspace's value for the three `clickCommand` settings and the three `enabled` settings, so an untrusted project can't pick the command a click runs, or turn on an item you switched off, which would start its programs. A trusted workspace can still set them, to hide an item in one project, for example. Claude Code itself is off in Restricted Mode, so there the Claude item's default click shows VS Code's `command 'claude-vscode.focus' not found` error.
 
 ## Commands
 

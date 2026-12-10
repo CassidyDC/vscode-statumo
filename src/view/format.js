@@ -10,6 +10,12 @@
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
 
 /**
+ * Formats a date in another year, such as `Mar 17, 2030`.
+ * @type {Intl.DateTimeFormat}
+ */
+const shortDateWithYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
+/**
  * Stands in for a value that hasn't been reported.
  * @type {string}
  */
@@ -62,9 +68,11 @@ function formatClock(date, timeFormat) {
  * Name a date's day relative to now, as `yesterday`, `today`, `tomorrow`, or a short date such as `Nov 27`.
  * @param {Date} date - The date to name.
  * @param {Date} now - The current time.
+ * @param {object} [options] - How to name it.
+ * @param {boolean} [options.showYear] - Whether to add the year to a short date in a year other than now's, as for an expiry that can be years away, such as `Mar 17, 2030`.
  * @returns {string} The day's name.
  */
-function formatDay(date, now) {
+function formatDay(date, now, { showYear = false } = {}) {
   /** Local midnight at the start of yesterday, today, and tomorrow. */
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -75,7 +83,7 @@ function formatDay(date, now) {
   if (day === today.getTime()) return 'today'
   if (day === tomorrow.getTime()) return 'tomorrow'
   if (day === yesterday.getTime()) return 'yesterday'
-  return shortDate.format(date)
+  return (showYear && date.getFullYear() !== now.getFullYear() ? shortDateWithYear : shortDate).format(date)
 }
 
 /**
@@ -85,10 +93,11 @@ function formatDay(date, now) {
  * @param {object} [options] - How to format it.
  * @param {'12h' | '24h'} [options.timeFormat] - Which clock to show the time on.
  * @param {boolean} [options.showDay] - Whether to name the reset's day before its time.
- * @returns {string} The reset, such as `today at 2:30 PM`, `Nov 27 at 09:00`, or `at 2:30 PM` without the day.
+ * @param {boolean} [options.showYear] - Whether to add the year to a day in a year other than now's.
+ * @returns {string} The reset, such as `today at 2:30 PM`, `Nov 27 at 09:00`, `Mar 17, 2030 at 5:46 PM` with the year, or `at 2:30 PM` without the day.
  */
-function formatReset(date, now, { timeFormat = '12h', showDay = true } = {}) {
-  return `${showDay ? `${formatDay(date, now)} ` : ''}at ${formatClock(date, timeFormat)}`
+function formatReset(date, now, { timeFormat = '12h', showDay = true, showYear = false } = {}) {
+  return `${showDay ? `${formatDay(date, now, { showYear })} ` : ''}at ${formatClock(date, timeFormat)}`
 }
 
 /**

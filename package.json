@@ -1561,7 +1561,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Absolute path to the Antigravity CLI executable. Leave empty to try `~/.local/bin/agy` and `agy` on PATH."
+          "markdownDescription": "Absolute path to the Antigravity CLI executable. Leave empty to try `~/.local/bin/agy`, then `~/.gemini/bin/agy`, and then `agy` on PATH."
         },
         "statumo.gemini.autoFetch": {
           "type": "boolean",

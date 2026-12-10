@@ -7,7 +7,7 @@ import { access, constants } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { parseJson } from '../../files/files.js'
-import { runProgram } from '../../programs.js'
+import { ProgramError, runProgram } from '../../programs.js'
 import { programReason } from '../../usage/reasons.js'
 import { readUsageResult } from './readings.js'
 
@@ -18,22 +18,31 @@ import { readUsageResult } from './readings.js'
 const usageTimeoutMs = 20_000
 
 /**
- * Find Antigravity CLI the same way an installed command can be found by a graphical VS Code process.
+ * Find Antigravity CLI the same way an installed command can be found by a graphical VS Code process:
+ * the standalone install under `~/.local/bin`, then the copy an Antigravity editor extension installs
+ * under `~/.gemini/bin`, then `agy` on the PATH.
  * @param {string | null} configured - The explicit executable path, if chosen.
  * @returns {Promise<string>} The configured or default executable.
  */
 async function executable(configured) {
   if (configured) return configured
 
-  /** The user's default Antigravity installation. */
-  const standard = path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy')
+  /** The program's file name on this platform. */
+  const name = process.platform === 'win32' ? 'agy.exe' : 'agy'
 
-  try {
-    await access(standard, constants.X_OK)
-    return standard
-  } catch {
-    return 'agy'
+  for (const folder of [['.local', 'bin'], ['.gemini', 'bin']]) {
+    /** Where one default installation puts the program. */
+    const candidate = path.join(os.homedir(), ...folder, name)
+
+    try {
+      await access(candidate, constants.X_OK)
+      return candidate
+    } catch {
+      // Try the next installation.
+    }
   }
+
+  return 'agy'
 }
 
 /**
@@ -58,9 +67,16 @@ function judgeUsageAnswer(result) {
 }
 
 /**
+ * What Antigravity CLI prints as an error, and exits with 1, when no account is signed in, as
+ * 1.5.25 does: `Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.`
+ * @type {RegExp}
+ */
+const signedOutPattern = /please sign in to view account usage/iu
+
+/**
  * Read the current CLI account's quota, retaining no raw output or command errors. A command that
- * exits with an error counts as failed: what Antigravity prints for a signed-out account isn't known
- * yet, so it can't be told from an outage, and the quota is kept until its windows reset.
+ * exits with Antigravity's signed-out error is `signedOut`, which clears the quota. Any other error
+ * exit counts as failed, and the quota is kept until its windows reset.
  * @param {string | null} configured - The explicit executable path, if chosen.
  * @param {AbortSignal} signal - Cancels a read when its settings or window change.
  * @param {object} [options] - How to run it.
@@ -74,6 +90,7 @@ async function fetchGeminiLimits(configured, signal, { timeoutMs = usageTimeoutM
   try {
     ({ stdout } = await runProgram(await executable(configured), ['usage', '--output-format', 'json'], { timeoutMs, maxOutputBytes: 512 * 1024, signal }))
   } catch (error) {
+    if (error instanceof ProgramError && error.kind === 'exited' && signedOutPattern.test(error.stderr)) return { outcome: 'signedOut' }
     return { outcome: 'failed', reason: programReason(error) }
   }
 

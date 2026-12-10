@@ -50,11 +50,11 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 ### 1. Support untrusted workspaces
 
-**Status:** Done. The Restricted Mode window check waits for the batch of VM checks in the Verification below.
+**Status:** Done. The Restricted Mode window check passed on 2026-12-11, with the known limit its outcome records.
 
 **Problem.** `package.json` doesn't declare `capabilities.untrustedWorkspaces`, so VS Code turns Statumo off in every Restricted Mode window.
 
-**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:75](../../../src/providers/gemini/cli.js#L75)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
+**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:91](../../../src/providers/gemini/cli.js#L91)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
 - `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:179](../../../src/providers/claude/cli.js#L179));
 - the Keychain read with `security` ([src/providers/claude/resets.js:65](../../../src/providers/claude/resets.js#L65));
@@ -77,6 +77,10 @@ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in 
 **Changelog.** `Changed`: Statumo now works in Restricted Mode, where a workspace can't set the command a click runs or turn a provider on.
 
 **Outcome.** The helper is `src/programs.js`, and the folder is `run` in the extension's global storage, which each run creates when missing and sets to `0700`. Every program runs there through the helper: `claude --version` in the search on the PATH and in `readClaudeVersion`, `claude -p /usage`, the `claude plugin` commands, `security`, `codex app-server` and `agy usage`. With no folder named, the helper runs nothing. `test/programs.test.js` runs each through the fakes, which now log their working folder, and the smoke test checks the same inside VS Code. The README's Settings and Privacy sections say what Restricted Mode ignores and where programs run.
+
+**Outcome, the VM check.** Run on 2026-12-11 at commit f1a4545 in `statumo-test`, with VS Code 1.148. The user settings had `security.workspace.trust.enabled: true`, `security.workspace.trust.startupPrompt: "never"` and `statumo.codex.enabled: false`, and the workspace's `.vscode/settings.json` had `statumo.codex.enabled: true` and `statumo.claude.clickCommand: "workbench.action.openGlobalKeybindings"`. In the Restricted Mode window, the Claude item showed and there was no Codex item, a click on the Claude item ran the user's default command, not the workspace's, the fake Codex got no requests, and `globalStorage/jacobcassidy.statumo/run` was created with mode `drwx------`. In the trusted control window, the Codex item appeared and the click opened Keyboard Shortcuts.
+
+A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in Restricted Mode, and the default click there gives VS Code's error `command 'claude-vscode.focus' not found`. Statumo leaves it as it is, and the README's Restricted Mode paragraph says so.
 
 ### 2. Check remote windows
 
@@ -108,7 +112,7 @@ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in 
 
 ### 4. Quiet failure when the Codex app server changes
 
-**Status:** Done. Step 4 of the [anti-fragility plan](anti-fragile-plan.md) ran this check and fixed what it found, and only the VM look at the hover waits for that plan's later batch of VM checks.
+**Status:** Done. Step 4 of the [anti-fragility plan](anti-fragile-plan.md) ran this check and fixed what it found, and the VM look at the hover passed on 2026-12-11, as that step records.
 
 **Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
 

@@ -434,10 +434,15 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     lastFailures = { limits: hasLimits ? null : 'invalidResponse', resets: hasResets ? null : 'invalidResponse' }
 
-    /** Which parts couldn't be read. */
+    /** Which parts couldn't be read, those of them with a value kept from an earlier read, and the rest. */
     const unread = [!hasLimits && 'limits', !hasResets && 'usage resets'].filter(Boolean)
+    const kept = [!hasLimits && keptLimits && 'limits', !hasResets && last && 'usage resets'].filter(Boolean)
+    const none = unread.filter(part => !kept.includes(part))
 
-    report(unread.length ? `shape:${unread.join()}` : null, `Codex answered with ${unread.join(' and ')} in a shape Statumo can't read, so it keeps the last ones it read.`)
+    /** What Statumo does about each part it couldn't read. */
+    const outcomes = [kept.length && `keeps the last ${kept.join(' and ')} it read`, none.length && `shows no ${none.join(' or ')} from the app server`].filter(Boolean)
+
+    report(unread.length ? `shape:${unread.join()}` : null, `Codex answered with ${unread.join(' and ')} in a shape Statumo can't read, so it ${outcomes.join(' and ')}.`)
     onChange(status, home)
   }
 

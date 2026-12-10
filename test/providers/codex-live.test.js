@@ -564,7 +564,7 @@ test('Codex live: a part that can\'t be read keeps its last value, marked as kep
   assert.ok(kept.resetsReadAt > firstReadAt || kept.resetsReadAt.getTime() === firstReadAt.getTime())
   assert.deepEqual(poller.failures(), { limits: 'invalidResponse', resets: null })
   assert.equal(state.warnings.length, 1)
-  assert.match(state.warnings[0], /limits in a shape Statumo can't read/)
+  assert.match(state.warnings[0], /Codex answered with limits in a shape Statumo can't read, so it keeps the last limits it read\.$/)
 
   state.answer = { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300 } }, rateLimitResetCredits: { available: 5 } }
   await poller.read()
@@ -578,6 +578,29 @@ test('Codex live: a part that can\'t be read keeps its last value, marked as kep
   assert.equal(keptResets.resets.isKept, true)
   assert.deepEqual(poller.failures(), { limits: null, resets: 'invalidResponse' })
   assert.equal(state.warnings.length, 2)
+  assert.match(state.warnings[1], /Codex answered with usage resets in a shape Statumo can't read, so it keeps the last usage resets it read\.$/)
+  poller.dispose()
+})
+
+test('Codex live: the log line for parts that can\'t be read says none show when nothing was read before', async () => {
+  /** The poller under test, whose first answer has both parts in a shape Statumo can't read. */
+  const { poller, state } = fakePoller()
+
+  state.answer = { rateLimits: { primary: { used_percent: 10, windowDurationMins: 300 } }, rateLimitResetCredits: { available: 5 } }
+  await poller.read()
+
+  assert.equal(poller.latest().limits, null)
+  assert.equal(poller.latest().resets, null)
+  assert.equal(state.warnings.length, 1)
+  assert.match(state.warnings[0], /Codex answered with limits and usage resets in a shape Statumo can't read, so it shows no limits or usage resets from the app server\.$/)
+
+  state.answer = { ...rateLimitsResult, rateLimitResetCredits: { available: 5 } }
+  await poller.read()
+  state.answer = { rateLimits: { primary: { used_percent: 10, windowDurationMins: 300 } }, rateLimitResetCredits: { available: 5 } }
+  await poller.read()
+
+  assert.equal(state.warnings.length, 3)
+  assert.match(state.warnings[2], /so it keeps the last limits it read and shows no usage resets from the app server\.$/)
   poller.dispose()
 })
 
