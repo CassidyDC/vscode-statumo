@@ -6,7 +6,7 @@
 import { commandIds } from '../../commands.js'
 import { tildify, truncatePath } from '../../files/paths.js'
 import { waitingLabel } from '../../usage/activity.js'
-import { getWindowLevel, isContextStale, isLimitStale, percentUsed } from '../../usage/levels.js'
+import { getWindowLevel, isContextStale, isLimitStale, percentUsed, shownLimit } from '../../usage/levels.js'
 import { formatAge, formatDay, formatReset, formatResetCountdown, formatTokens } from '../format.js'
 import { symbolIconId } from '../rings.js'
 import { windowNames, windowRings } from '../segments.js'
@@ -37,7 +37,8 @@ function contextSection(session, now = new Date(), settings = {}) {
 
 /**
  * Build the tooltip section for one rate-limit window. A window whose reset has passed with no newer
- * reading has reset, so it shows 0% used and when it reset.
+ * reading has reset, so it shows 0% used and when it reset. A reading kept after its source failed
+ * shows as not reported once it runs out instead, since its reader couldn't see new usage.
  * @param {import('../segments.js').WindowKey} key - Which window.
  * @param {import('../../usage/model.js').LimitReading | null} limit - The window's reading.
  * @param {import('./index.js').TooltipSettings} settings - The thresholds and how to show reset times.
@@ -49,7 +50,7 @@ function limitSection(key, limit, settings, now, sharedLimitReached = false) {
   /** The window's name, capitalized and led by its symbol. */
   const label = sectionLabel(symbolIconId(windowRings[key]), windowNames[key].replace(/^./, letter => letter.toUpperCase()))
 
-  if (!limit) return statusSection(label, null, 'Not reported yet', null)
+  if (!shownLimit(limit, key, now)) return statusSection(label, null, 'Not reported yet', null)
 
   if (isLimitStale(limit, now)) {
     /** When the window reset. */

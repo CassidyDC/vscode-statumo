@@ -53,6 +53,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keep an item current while its usage can't be read: Statumo redraws the last usage against the current time, so a waiting arrow, a working spinner, and a reset time no longer outlast their expiry. A limit whose reset passes meanwhile shows as not reported, not as 0%, since Statumo couldn't see any new usage. The item hides when the workspace folders or the tool's profile change.
 - Stop every program still running when Statumo stops. On macOS and Linux, a program that doesn't stop at its deadline is forced to, with any programs it started.
 - Center the refresh icon and loading spinner vertically on the **Statumo** label in each hover's title.
 - Stretch usage progress bars across the full hover width when longer text widens the hover.

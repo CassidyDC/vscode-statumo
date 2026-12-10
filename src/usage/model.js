@@ -8,6 +8,8 @@
  * @typedef {object} LimitReading
  * @property {number} percentUsed - Percent of the window used, 0 to 100.
  * @property {Date | null} resetsAt - When the window resets, if reported.
+ * @property {Date | null} [observedAt] - When the reading was observed, kept with a reading kept after its source failed.
+ * @property {boolean} [isKept] - Whether the reading was kept after its source failed, so it runs out at its reset, or one window length after it was observed, instead of showing 0%.
  */
 
 /**
@@ -45,6 +47,7 @@
  * @property {number} [workingStaleMs] - How long a working session may go without changing before it counts as idle, when it differs from the default.
  * @property {WaitStatus[]} [statuses] - Each process's status for the session, when the tool reports waits on the person.
  * @property {boolean} [isActivityLive] - Whether the provider confirmed the activity independently of the rollout age.
+ * @property {'working' | 'idle' | null} [rolloutActivity] - The activity the session's own log shows, kept beside the live activity that replaced it, so it can be put back once the live status is too old.
  * @property {Date} updatedAt - When the session's chat last changed.
  */
 
@@ -59,6 +62,7 @@
  * @property {'subscription' | 'api' | null} access - Whether the tool signs in with a subscription or an API key, when known.
  * @property {boolean} [canFetch] - Whether the reading's source supports an on-demand quota fetch.
  * @property {import('../providers/codex/live.js').ResetCredits | import('../providers/claude/resets.js').ClaudeResets | null} [resets] - The account's usage resets, when reported.
+ * @property {{ accountUuid: string | null, configFile: string }} [resetsOwner] - The account and config file Claude's resets belong to, so a kept usage can work out its reset summary again.
  */
 
 /**
@@ -122,4 +126,37 @@ function hasFiveHourWindow(limits) {
   return Boolean(limits.fiveHour) || !limits.noFiveHour
 }
 
-export { dateOrNull, emptyLimits, finiteOrNull, hasFiveHourWindow, hasLimits, makeLimit }
+/**
+ * Mark a reading as kept after its source failed, with the time it was observed.
+ * @param {LimitReading | null | undefined} limit - The reading.
+ * @param {Date | null} observedAt - When it was observed, used when the reading doesn't carry its own time.
+ * @returns {LimitReading | null} The kept reading, or null when there's none.
+ */
+function keepLimit(limit, observedAt) {
+  return limit ? { ...limit, observedAt: limit.observedAt ?? observedAt, isKept: true } : null
+}
+
+/**
+ * Mark every limit of a usage as kept after its source failed. Each window takes the time its
+ * readings were observed, or the time of the read that returned them when the usage doesn't say.
+ * @param {ToolUsage} usage - The usage.
+ * @param {Date} readAt - When the read that returned the usage ran.
+ * @returns {ToolUsage} The usage with its limits kept.
+ */
+function keepUsage(usage, readAt) {
+  /** When the 5-hour and weekly limits, and the Fable limit, were observed. */
+  const limitsAt = usage.limitsUpdatedAt ?? readAt
+  const fableAt = usage.fableUpdatedAt ?? limitsAt
+
+  return {
+    ...usage,
+    limits: {
+      ...usage.limits,
+      fiveHour: keepLimit(usage.limits.fiveHour, limitsAt),
+      sevenDay: keepLimit(usage.limits.sevenDay, limitsAt),
+      sevenDayFable: keepLimit(usage.limits.sevenDayFable, fableAt),
+    },
+  }
+}
+
+export { dateOrNull, emptyLimits, finiteOrNull, hasFiveHourWindow, hasLimits, keepLimit, keepUsage, makeLimit }

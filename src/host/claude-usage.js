@@ -12,19 +12,42 @@ import { readSettings } from '../settings.js'
 import { locateClaudeCli } from './claude-cli.js'
 
 /**
+ * The latest reset read, kept for the account and config file it was made for.
+ * @typedef {object} ResetInventory
+ * @property {import('../providers/claude/resets.js').ClaudeResetGrant[] | null} grants - The grants, or null when the account's inventory was unavailable.
+ * @property {string} configFile - The config file of the profile the read was made for.
+ * @property {string} accountUuid - The account the read was made for.
+ */
+
+/**
  * Create the fetcher that keeps Claude Code's usage cache current, and the command that fetches it now.
  * @param {object} options - What to tell.
  * @param {() => void} options.onChange - Called after a fetch succeeds, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when the Claude usage fetch starts or finishes.
  * @param {{ warn: (message: string) => void }} options.log - Where failures are logged.
- * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader and fetch command.
+ * @param {ResetInventory | null} [options.resetInventory] - The reset read to start with, which tests use to seed the grants.
+ * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), summarizeResets: (owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void> }} The reset reader, the summary of the kept grants, and the fetch command.
  */
-function createClaudeUsage({ onChange, onFetchingChange, log }) {
+function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
 
   /** The latest reset read, including when the account's inventory was unavailable. */
-  let resetInventory = null
+  let resetInventory = initialInventory
+
+  /**
+   * Work out the reset summary from the grants last read for an account and config file, without
+   * starting a fetch, so a kept usage can drop grants that expired since.
+   * @param {{ accountUuid: string | null, configFile: string }} owner - The account and config file the resets belong to.
+   * @param {Date} now - The current time.
+   * @returns {import('../providers/claude/resets.js').ClaudeResets | null} The summary, or null when no grants were read for them.
+   */
+  function summarizeResets({ accountUuid, configFile }, now) {
+    /** Whether the last reset read belongs to this account and config file. */
+    const isOwner = Boolean(accountUuid) && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
+
+    return isOwner && resetInventory.grants ? summarizeResetGrants(resetInventory.grants, now) : null
+  }
 
   /** The fetcher, which runs one fetch at a time. */
   const fetcher = createUsageFetcher({
@@ -87,8 +110,10 @@ function createClaudeUsage({ onChange, onFetchingChange, log }) {
         fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead)
       }
 
-      return hasRead && resetInventory.grants ? summarizeResetGrants(resetInventory.grants, now) : null
+      return hasRead ? summarizeResets({ accountUuid, configFile }, now) : null
     },
+
+    summarizeResets,
 
     /**
      * Fetch the usage now, showing progress in the status bar and a warning when it fails.

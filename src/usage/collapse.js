@@ -3,7 +3,7 @@
  * @file Decide whether a tool's item can collapse to its logo and reset time while a limit is full.
  */
 
-import { isLimitStale } from './levels.js'
+import { isLimitStale, shownLimit } from './levels.js'
 
 /**
  * A limit whose being full can collapse an item: the 5-hour or weekly limit. The weekly Fable limit
@@ -40,7 +40,7 @@ function collapseTarget(limits, now) {
 
   for (const window of collapseWindows) {
     /** The limit's reading. */
-    const reading = limits[window] ?? null
+    const reading = shownLimit(limits[window], window, now)
 
     if (!canCollapse(reading, now)) continue
 

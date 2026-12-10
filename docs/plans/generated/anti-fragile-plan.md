@@ -99,23 +99,23 @@ Steps 2, 3, 4 and 18 name the cases for their inputs. Three inputs can't be told
 
 ### 1. Redraw the last usage when a read fails
 
-**Status:** Not started.
+**Status:** Done. The VM check of what users see, a kept limit past its reset showing as not reported, waits for the later batch of VM checks with step 9's.
 
-**Problem.** When a tool's read rejects, the refresh loop logs the failure and skips the redraw ([refresh.js:70-75](../../../src/refresh.js#L70-L75)). The item keeps the text and hover built at the last success. A waiting arrow outlives its expiry, and a collapsed item keeps showing **Resets 2:30 PM** after 2:30. After a profile change, the item can keep the previous profile's drawing.
+**Problem.** When a tool's read rejects, the refresh loop logs the failure and skips the redraw ([refresh.js:99-125](../../../src/refresh.js#L99-L125)). The item keeps the text and hover built at the last success. A waiting arrow outlives its expiry, and a collapsed item keeps showing **Resets 2:30 PM** after 2:30. After a profile change, the item can keep the previous profile's drawing.
 
 **Fix.**
 
 - Each tool gives a scope key built from what its read depends on: the workspace folders, plus the Claude profile, the Codex home, or Gemini's feed folder and CLI path.
 - The loop keeps each tool's last usage with its key. When a read fails and the key still matches, it redraws that usage with the current settings and clock. The view's existing rules then expire Claude's waits, working chats, and idle context.
 - Mark a kept limit as expired once its reset time passes. When it has no reset time, mark it one window length after it was observed. Keep its observed time with it, as `observedAt`, the field step 7 also uses, so step 9 can show when it was last read. Until step 9, the view shows an expired limit as not reported.
-  - Claude Code and Codex show 0% after a reset, in the item and in the hover ([segments.js:66](../../../src/view/segments.js#L66), [sections.js:54-57](../../../src/view/tooltip/sections.js#L54-L57)). That assumes a reader that would have seen new usage, so it applies only to what a successful read returns. During an outage, 0% would read as a fresh window.
+  - Claude Code and Codex show 0% after a reset, in the item and in the hover ([segments.js:67](../../../src/view/segments.js#L67), [sections.js:55-58](../../../src/view/tooltip/sections.js#L55-L58)). That assumes a reader that would have seen new usage, so it applies only to what a successful read returns. During an outage, 0% would read as a fresh window.
   - A read that succeeds with an input's last good value doesn't count either. Otherwise the Fable limit from a usage cache that can't be read would show 0% for as long as the outage lasts.
   - Give each limit reading an `isKept` flag, which says the reading was kept after its source failed. It describes the reading, not an attempt, so it fits step 7's rule for `ToolUsage`. Step 1 sets it on the usage it redraws after a rejection, and steps 2, 3 and 4 set it on the values they keep, with the time each was observed. The view shows a kept limit past its reset as not reported, not as 0%, in the item and the hover. Gemini already shows an empty ring there.
   - The flag, its view rule and the expiry rule are shared code. Whichever of steps 1 to 4 is done first adds them, as with the reason codes. Otherwise step 4, which comes before 0.1.0, could set a flag nothing reads, and a kept live limit past its reset would show 0%.
   - The window-length rule also applies only to kept usage. Claude's idle 5-hour window reports usage with no reset time ([account.js:152-153](../../../src/providers/claude/account.js#L152-L153)) and must keep showing after a successful read.
 - Some expiry rules are applied when the usage is read, so the view can't apply them to a kept usage. Each tool that has one gives an `age` function, which the loop runs on the kept usage before each redraw:
   - Codex drops a wrapper status that is more than 15 seconds old ([waiting.js:85](../../../src/providers/codex/waiting.js#L85)), along with `isActivityLive`. Without that, a kept session marked live never goes idle ([activity.js:69](../../../src/usage/activity.js#L69)). The wrapper's activity replaced the rollout's own ([codex/index.js:124](../../../src/providers/codex/index.js#L124)), so keep the rollout's activity beside it and put it back. Otherwise a kept session could show working for up to 10 minutes.
-  - Claude works out its reset summary again from the kept grants, so an expired grant leaves the count and the next expiry ([claude-usage.js:90](../../../src/host/claude-usage.js#L90)). The grants live in the controller, so its `age` asks the controller for the summary through a function that never starts a fetch. The controller hands out a summary only for a matching account and config file ([claude-usage.js:83-90](../../../src/host/claude-usage.js#L83-L90)), so the kept usage carries both. `createTools` takes the summary function as a new option. For the test, `createClaudeUsage` takes a way to seed its grants, which step 1 adds. Step 3 adds the `fetch` seam, and the platform and `security` seams unless the pre-publish plan's step 1 or step 13 added them.
+  - Claude works out its reset summary again from the kept grants, so an expired grant leaves the count and the next expiry ([claude-usage.js:49](../../../src/host/claude-usage.js#L49)). The grants live in the controller, so its `age` asks the controller for the summary through a function that never starts a fetch. The controller hands out a summary only for a matching account and config file ([claude-usage.js:47-49](../../../src/host/claude-usage.js#L47-L49)), so the kept usage carries both. `createTools` takes the summary function as a new option. For the test, `createClaudeUsage` takes a way to seed its grants, which step 1 adds. Step 3 adds the `fetch` seam, and the platform and `security` seams unless the pre-publish plan's step 1 or step 13 added them.
   - Codex leaves out expired resets, once step 4 adds that rule.
 - When the key differs, or nothing is kept, the loop hides the item.
 - A read that resolves `null` still hides the item at once, and clears the kept usage, so a later rejection can't bring back what came before it. `null` says there's nothing to show; a rejection says the read failed.
@@ -133,6 +133,8 @@ Steps 2, 3, 4 and 18 name the cases for their inputs. Three inputs can't be told
 - the other tools keep refreshing.
 
 **Changelog.** `Fixed`: an item no longer keeps an expired waiting arrow or reset time while its usage can't be read.
+
+**Outcome.** Step 1 was the first of steps 1 to 4 and the first to record a reason code, so it added the shared pieces the later steps use: `isKept` and `observedAt` on `LimitReading`, with `keepLimit` and `keepUsage` to set them ([model.js](../../../src/usage/model.js)); the expiry rule and the view rule, `isLimitExpired` and `shownLimit`, which the item, the hover, the warning level and the collapse all go through ([levels.js](../../../src/usage/levels.js)); and the reason codes with the changed-shapes rule, `recordShape` ([reasons.js](../../../src/usage/reasons.js)). The loop's `readFailure` gives the kept `unexpected` failure for step 7. A kept usage that throws while it's drawn hides the item; step 14 still separates drawing failures from read failures in the log.
 
 ### 2. Keep one bad file from failing a provider's read
 
@@ -197,7 +199,7 @@ So the two changed-shape cases give no false positive on real files, and a secon
 **Problem.** Two fetches store nothing when they fail, which erases a reading that was still good:
 
 - **Gemini's quota.** `fetchGeminiLimits` returns `null` alike for a timeout, a missing program, an error answer, and an account with no Gemini quota ([gemini/cli.js:52-54](../../../src/providers/gemini/cli.js#L52-L54)), and the controller stores that `null` ([gemini-usage.js:70-75](../../../src/host/gemini-usage.js#L70-L75)). One failed `agy usage` run hides the item until the next fetch succeeds. In terminal mode, a folder read that fails clears the snapshots the same way ([snapshots.js:227-229](../../../src/providers/gemini/snapshots.js#L227-L229)).
-- **Claude's reset grants.** `fetchClaudeResetGrants` returns `null` alike for a network failure, an error status, and an account with no reset program ([resets.js:140-143](../../../src/providers/claude/resets.js#L140-L143)), and the stored inventory takes that `null` ([claude-usage.js:50-55](../../../src/host/claude-usage.js#L50-L55)). One failed request hides **Usage Resets** until the next fetch.
+- **Claude's reset grants.** `fetchClaudeResetGrants` returns `null` alike for a network failure, an error status, and an account with no reset program ([resets.js:140-143](../../../src/providers/claude/resets.js#L140-L143)), and the stored inventory takes that `null` ([claude-usage.js:73-78](../../../src/host/claude-usage.js#L73-L78)). One failed request hides **Usage Resets** until the next fetch.
 
 **Fix.**
 
@@ -218,10 +220,10 @@ So the two changed-shape cases give no false positive on real files, and a secon
   - Gemini's quota, for the same CLI path;
   - Claude's grants, for the same account and config file.
   - Either kept reading is marked `isKept`, with its observed time (step 1).
-- Whatever the reset request's outcome, record that this account's first reset read was made. `skipped` counts too when it follows a `claude -p /usage` that succeeded in the same fetch: that run would have renewed the token if it could, so trying again at every interval wouldn't help. Until it's recorded, a usage fetch is due at every interval, whether or not Claude Code was used ([usage-fetch.js:40](../../../src/providers/claude/usage-fetch.js#L40), [claude-usage.js:83-87](../../../src/host/claude-usage.js#L83-L87)). Today every outcome records it. If `failed` didn't, a request that Anthropic refuses every time would have Statumo run `claude -p /usage` at every interval for good. While step 19's switch is off, no first read is due.
+- Whatever the reset request's outcome, record that this account's first reset read was made. `skipped` counts too when it follows a `claude -p /usage` that succeeded in the same fetch: that run would have renewed the token if it could, so trying again at every interval wouldn't help. Until it's recorded, a usage fetch is due at every interval, whether or not Claude Code was used ([usage-fetch.js:40](../../../src/providers/claude/usage-fetch.js#L40), [claude-usage.js:106-110](../../../src/host/claude-usage.js#L106-L110)). Today every outcome records it. If `failed` didn't, a request that Anthropic refuses every time would have Statumo run `claude -p /usage` at every interval for good. While step 19's switch is off, no first read is due.
 - Kept readings still expire by themselves. Gemini's expired windows clear when drawn ([gemini/index.js:42](../../../src/providers/gemini/index.js#L42)), and a kept window with no reset time clears one window length after it was read. Claude's grants expire when they're summarized ([resets.js:98-111](../../../src/providers/claude/resets.js#L98-L111)).
 - In Gemini's terminal mode, tell a missing or non-private folder, which has no snapshots, from a read that failed, which keeps the last snapshots.
-- When a manual Gemini fetch gets no answer while a kept quota is showing, say the refresh failed and the quota shown is older. Today's message says the quota is unavailable ([extension.js:193](../../../src/extension.js#L193)). `fetchNow()` returns only whether it ran ([gemini-usage.js:149](../../../src/host/gemini-usage.js#L149)), so have it return the outcome.
+- When a manual Gemini fetch gets no answer while a kept quota is showing, say the refresh failed and the quota shown is older. Today's message says the quota is unavailable ([extension.js:194](../../../src/extension.js#L194)). `fetchNow()` returns only whether it ran ([gemini-usage.js:149](../../../src/host/gemini-usage.js#L149)), so have it return the outcome.
 
 **Check, in the VM.** Run `agy usage --output-format json` twice, and record here what each run prints and its exit code. The launcher rejects on any exit code but 0 with a `ProgramError` of kind `exited` that carries the output ([programs.js:311-324](../../../src/programs.js#L311-L324), [gemini/cli.js:49](../../../src/providers/gemini/cli.js#L49)), so the signed-out answer may arrive there:
 
@@ -449,7 +451,7 @@ These tests skip Windows.
 
 **Status:** Not started.
 
-**Problem.** `ToolUsage` dates its readings with two fields beside the limits, `limitsUpdatedAt` and `fableUpdatedAt` ([model.js:56-57](../../../src/usage/model.js#L56-L57)). It has no place to say which source a reading came from, or that a reading was inferred. Claude's limit stop and Codex's usage-limit error each write an inferred 100% over a reported reading ([claude/index.js:107-108](../../../src/providers/claude/index.js#L107-L108), [scan.js:192-195](../../../src/providers/codex/scan.js#L192-L195)). Each fetcher keeps its last failure and attempt time to itself, so the view can't tell a current reading from one a failing source would have replaced.
+**Problem.** `ToolUsage` dates its readings with two fields beside the limits, `limitsUpdatedAt` and `fableUpdatedAt` ([model.js:59-60](../../../src/usage/model.js#L59-L60)). It has no place to say which source a reading came from, or that a reading was inferred. Claude's limit stop and Codex's usage-limit error each write an inferred 100% over a reported reading ([claude/index.js:107-108](../../../src/providers/claude/index.js#L107-L108), [scan.js:192-195](../../../src/providers/codex/scan.js#L192-L195)). Each fetcher keeps its last failure and attempt time to itself, so the view can't tell a current reading from one a failing source would have replaced.
 
 **Fix.**
 
@@ -504,7 +506,7 @@ These tests skip Windows.
 **Fix, as recommended.**
 
 - **Claude.** When the reader sees the account ID change, including to signed out, ignore `limits.json` until the mod rewrites it, and ignore the transcript's limit stops from before the change ([claude/index.js:88-107](../../../src/providers/claude/index.js#L88-L107)). Otherwise a stop that account A hit shows the new account at 100% until its first reply. Keep a fingerprint of the last account ID, never the ID, and the change's time in `globalState`, so a window that reloads or opens after the change applies it too. Keep them for each machine and each Claude config folder. Identify the machine by a random ID that Statumo saves in a file in its global storage folder (`context.globalStorageUri`), which sits on the machine the extension host runs on. `vscode.env.remoteName` only names the kind of remote, so two SSH hosts would share it. Then switching `statumo.claude.configDirectory`, or a remote window beside a local one, isn't a change. With no earlier value, as at the first start after this step ships, record the account and no change. Judge that by the time of the reading the reader returns ([limits.js:60](../../../src/providers/claude/limits.js#L60)), not by the file's modified time. After step 2, a rewrite that can't be read returns the last good value, from before the change.
-  - Read or create the machine ID synchronously in `activate`, before the loop and the controllers start ([extension.js:239-241](../../../src/extension.js#L239-L241)), since the first passes need it. Pass `context.globalState` and the key to what keeps state: the Claude reader through `createTools`, `createClaudeUsage`, `createGeminiUsage`, `createCodexResets` and the mod check. Today only the mod check receives `context`.
+  - Read or create the machine ID synchronously in `activate`, before the loop and the controllers start ([extension.js:240-242](../../../src/extension.js#L240-L242)), since the first passes need it. Pass `context.globalState` and the key to what keeps state: the Claude reader through `createTools`, `createClaudeUsage`, `createGeminiUsage`, `createCodexResets` and the mod check. Today only the mod check receives `context`.
 - **Codex.**
   - Keep a fingerprint of the sign-in file's `tokens.account_id`, never the ID itself, with the kept status and in the shared file. When there's no `auth.json`, as with a keyring sign-in, take the account from the live answer's `accountId`, as step 5 does.
   - When the sign-in file's fingerprint changes from its own previous value to another account, record the time. Ignore live readings and log limits from before it. Compare the file with the file, never with an account taken from the live answers, or a leftover file and the keyring would trade places at every pass.
@@ -528,7 +530,7 @@ These tests skip Windows.
 
 **Status:** Not started.
 
-**Problem.** When a source fails, the item looks as it does when the source is healthy. The only trace is one line in the output channel. The hover and the label also give two different states the same words: a window that was never reported and a window whose kept reading ran out both read as not reported yet ([sections.js:52](../../../src/view/tooltip/sections.js#L52), [item-view.js:148](../../../src/view/item-view.js#L148)).
+**Problem.** When a source fails, the item looks as it does when the source is healthy. The only trace is one line in the output channel. The hover and the label also give two different states the same words: a window that was never reported and a window whose kept reading ran out both read as not reported yet ([sections.js:53](../../../src/view/tooltip/sections.js#L53), [item-view.js:148](../../../src/view/item-view.js#L148)).
 
 **Fix.**
 
@@ -553,7 +555,7 @@ These tests skip Windows.
 
 **Status:** Not started.
 
-**Problem.** Someone whose item is missing or out of date has only the output channel to go on. That channel holds what shouldn't be pasted into an issue: file paths in read errors ([refresh.js:73](../../../src/refresh.js#L73)), the last line Claude Code printed as an error ([claude/cli.js:67-68](../../../src/providers/claude/cli.js#L67-L68)), and the reset's ID ([codex-resets.js:219](../../../src/host/codex-resets.js#L219)).
+**Problem.** Someone whose item is missing or out of date has only the output channel to go on. That channel holds what shouldn't be pasted into an issue: file paths in read errors ([refresh.js:103](../../../src/refresh.js#L103)), the last line Claude Code printed as an error ([claude/cli.js:67-68](../../../src/providers/claude/cli.js#L67-L68)), and the reset's ID ([codex-resets.js:219](../../../src/host/codex-resets.js#L219)).
 
 **Fix.**
 
@@ -689,7 +691,7 @@ The mod API types that ship with Claude Code 2.1.337 say how long. An agent's fi
   - The app server keeps its own message handling, and uses the helper for the launch and the stop.
 - On Windows, keep today's stop. Say so in a comment.
 - Every stop, not only a deadline, stops the whole group: the app server after each answer ([app-server.js:106](../../../src/providers/codex/app-server.js#L106)), and every program still running when the extension stops.
-- When the extension stops, `deactivate` returns a promise that lasts until each group still running has exited or been sent `SIGKILL`. Before the pre-publish plan's step 1 it was empty, so the 2-second follow-up would never run. It now returns the registry's wait ([extension.js:249-251](../../../src/extension.js#L249-L251)). Keep the running groups in a registry in the helper's module, which `deactivate` reads. VS Code waits up to 5 seconds for it.
+- When the extension stops, `deactivate` returns a promise that lasts until each group still running has exited or been sent `SIGKILL`. Before the pre-publish plan's step 1 it was empty, so the 2-second follow-up would never run. It now returns the registry's wait ([extension.js:250-252](../../../src/extension.js#L250-L252)). Keep the running groups in a registry in the helper's module, which `deactivate` reads. VS Code waits up to 5 seconds for it.
 - Keep the deadlines as they are, except the search for `claude` on the PATH. It runs `claude --version` with the 120-second default ([cli.js:117](../../../src/providers/claude/cli.js#L117)). Give it the 5 seconds the other `--version` runs have.
 
 **Test.** Add to `test/support/fake-programs.js` a program that starts a child, ignores `SIGTERM`, and writes both process IDs to a file. Add a second one that exits on `SIGTERM` while its child ignores it. Run each through each launch site with a short deadline, which each site takes as a parameter. Today the Keychain read, `agy`, `readClaudeVersion` and the PATH search have theirs fixed ([resets.js:34-39](../../../src/providers/claude/resets.js#L34-L39), [cli.js:49](../../../src/providers/gemini/cli.js#L49), [cli.js:178](../../../src/providers/claude/cli.js#L178), [cli.js:117](../../../src/providers/claude/cli.js#L117)). Check and check that neither process is running afterward. Do the same when the extension stops while each one runs. These tests skip Windows.
@@ -702,10 +704,10 @@ The mod API types that ship with Claude Code 2.1.337 say how long. An agent's fi
 
 **Problem.**
 
-- A setting of the wrong type stops Statumo from starting. A number in `statumo.codex.homeDirectory`, for example, makes `readSettings` throw, since `resolveFolder` calls `trim` on it ([settings.js:90](../../../src/settings.js#L90), [paths.js:35](../../../src/files/paths.js#L35)). `activate` reads the settings before it registers anything ([extension.js:123](../../../src/extension.js#L123)), so no item and no command appears.
-- The refresh loop reads the settings and the folders outside the per-tool `try` ([refresh.js:101-102](../../../src/refresh.js#L101-L102)). When either throws, the pass rejects, and nothing catches it.
-- `activate` sets up every provider in one block ([extension.js:51-139](../../../src/extension.js#L51-L139)). One that throws stops the rest.
-- A throw while drawing an item is logged as **Couldn't read … usage** ([refresh.js:68-73](../../../src/refresh.js#L68-L73)), which points at the wrong cause.
+- A setting of the wrong type stops Statumo from starting. A number in `statumo.codex.homeDirectory`, for example, makes `readSettings` throw, since `resolveFolder` calls `trim` on it ([settings.js:90](../../../src/settings.js#L90), [paths.js:35](../../../src/files/paths.js#L35)). `activate` reads the settings before it registers anything ([extension.js:124](../../../src/extension.js#L124)), so no item and no command appears.
+- The refresh loop reads the settings and the folders outside the per-tool `try` ([refresh.js:151-152](../../../src/refresh.js#L151-L152)). When either throws, the pass rejects, and nothing catches it.
+- `activate` sets up every provider in one block ([extension.js:51-140](../../../src/extension.js#L51-L140)). One that throws stops the rest.
+- A throw while drawing an item is logged as **Couldn't read … usage** ([refresh.js:95-103](../../../src/refresh.js#L95-L103)), which points at the wrong cause.
 
 **Check, in the VM.** Put a number in `statumo.codex.homeDirectory` and a string in `statumo.warningThreshold` in `settings.json`, then reload the window. Record whether VS Code passes the values on as they are, and what Statumo shows.
 
@@ -749,9 +751,9 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
 - Keep each source's failure count and next attempt in `globalState`, under step 8's machine key, so a newly focused window doesn't retry at once. For Codex, keep them in a file of their own beside the shared status for the Codex home instead, since older windows rewrite the shared file whole, and a window reads the status again on focus whenever it's over a minute old ([codex-resets.js:133](../../../src/host/codex-resets.js#L133)). That file names its format from the start, and a writer never replaces one in a newer format (step 17).
 - Step 3's `skipped` isn't a failure, so it keeps the normal wait.
 - A manual fetch always runs, and its outcome counts like any other. So does the fresh read the Codex reset command makes first ([codex-resets.js:161](../../../src/host/codex-resets.js#L161)), which the user started too.
-- The automatic Claude fetch is two sources: `claude -p /usage`, then the reset request ([claude-usage.js:44-50](../../../src/host/claude-usage.js#L44-L50)). A `claude -p` failure doubles the wait of the whole fetch. A reset request failure doubles only that request's wait, and while it waits the fetch runs `claude -p` alone.
+- The automatic Claude fetch is two sources: `claude -p /usage`, then the reset request ([claude-usage.js:67-73](../../../src/host/claude-usage.js#L67-L73)). A `claude -p` failure doubles the wait of the whole fetch. A reset request failure doubles only that request's wait, and while it waits the fetch runs `claude -p` alone.
 - When Anthropic answers the reset request with a 429 and a `Retry-After` header, wait at least that long before the next automatic fetch of Claude's usage. That holds off `claude -p /usage` as well as the reset request, since both ask the same endpoint ([resets.js:114](../../../src/providers/claude/resets.js#L114)). The cache and the grants stay as they are meanwhile.
-  - Keep the time in `globalState`, so every window and a reload wait too. Keep it for each machine and Claude config folder, as step 8 keeps the Claude account. Each window has its own fetcher ([claude-usage.js:27-30](../../../src/host/claude-usage.js#L27-L30)), and one that hasn't read resets yet would fetch at once.
+  - Keep the time in `globalState`, so every window and a reload wait too. Keep it for each machine and Claude config folder, as step 8 keeps the Claude account. Each window has its own fetcher ([claude-usage.js:52-53](../../../src/host/claude-usage.js#L52-L53)), and one that hasn't read resets yet would fetch at once.
   - Accept the header's date form as well as seconds, and wait at most 1 hour.
 - Step 10's report shows when each source's next attempt is due while it waits.
 - A source that answers `signedOut` in step 3 isn't failing, so it keeps its normal wait.
@@ -772,7 +774,7 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
 
 **Fix.**
 
-- Delete Gemini readings that haven't changed in 30 days, in the daily prune that already deletes Claude's session files ([extension.js:145-160](../../../src/extension.js#L145-L160)). Prune the configured folder and the helper's default folder, with the reader's safeguards:
+- Delete Gemini readings that haven't changed in 30 days, in the daily prune that already deletes Claude's session files ([extension.js:146-161](../../../src/extension.js#L146-L161)). Prune the configured folder and the helper's default folder, with the reader's safeguards:
   - only a folder that `isPrivateDirectory` accepts, as `readSnapshots` requires ([snapshots.js:211](../../../src/providers/gemini/snapshots.js#L211)), so a `statusLineDirectory` set to a shared folder loses nothing;
   - only files named as the helper names them, and the helper's leftover temporary files (`.<uuid>.tmp`, [snapshots.js:145-151](../../../src/providers/gemini/snapshots.js#L145-L151)) more than a day old, which a helper stopped between its write and its rename leaves behind;
   - never through a link, checked with `lstat`.

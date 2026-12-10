@@ -3,7 +3,7 @@
  * @file Build the context and rate-limit parts of a tool's status bar item, each led by a progress ring.
  */
 
-import { isContextStale, isLimitStale, percentUsed } from '../usage/levels.js'
+import { isContextStale, isLimitStale, percentUsed, shownLimit } from '../usage/levels.js'
 import { hasFiveHourWindow } from '../usage/model.js'
 import { ringIcon } from './rings.js'
 
@@ -52,7 +52,8 @@ function segmentText(ring, percent) {
 }
 
 /**
- * Build one window's segment. A window whose reset has passed with no newer reading has reset, so it shows 0%.
+ * Build one window's segment. A window whose reset has passed with no newer reading has reset, so it
+ * shows 0%, unless the reading was kept after its source failed, which then shows as not reported.
  * @param {WindowKey} key - Which window.
  * @param {import('./rings.js').RingKind} ring - The window's ring.
  * @param {import('../usage/model.js').LimitReading | null} limit - The window's reading.
@@ -60,7 +61,7 @@ function segmentText(ring, percent) {
  * @returns {WindowSegment} The segment.
  */
 function buildWindowSegment(key, ring, limit, now) {
-  if (!limit) return { key, text: segmentText(ring, null), percent: null, isStale: false, limit }
+  if (!shownLimit(limit, key, now)) return { key, text: segmentText(ring, null), percent: null, isStale: false, limit }
 
   /** Whether the reading predates the window's reset, and the rounded percent used. */
   const isStale = isLimitStale(limit, now)

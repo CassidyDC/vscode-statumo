@@ -6,6 +6,12 @@
 import { isWaiting } from './activity.js'
 
 /**
+ * How long each rate-limit window lasts, in milliseconds.
+ * @type {Record<import('../view/segments.js').WindowKey, number>}
+ */
+const windowLengthsMs = { fiveHour: 5 * 3_600_000, sevenDay: 7 * 86_400_000, sevenDayFable: 7 * 86_400_000 }
+
+/**
  * Whether a window's reset time has passed with no newer reading.
  * @param {import('./model.js').LimitReading | null} limit - The window's reading.
  * @param {Date} now - The current time.
@@ -13,6 +19,36 @@ import { isWaiting } from './activity.js'
  */
 function isLimitStale(limit, now) {
   return Boolean(limit?.resetsAt && limit.resetsAt.getTime() <= now.getTime())
+}
+
+/**
+ * Whether a kept reading has run out: its window has reset, or, when it carries no reset time, a
+ * window's length has passed since it was observed. Only kept readings run out this way. A reading a
+ * successful read returns shows 0% after its reset, since its reader would have seen new usage, and a
+ * reading with no reset time, such as Claude's idle 5-hour window, keeps showing.
+ * @param {import('./model.js').LimitReading | null} limit - The window's reading.
+ * @param {import('../view/segments.js').WindowKey} key - Which window, for its length.
+ * @param {Date} now - The current time.
+ * @returns {boolean} True when the reading was kept after its source failed and no longer applies.
+ */
+function isLimitExpired(limit, key, now) {
+  if (!limit?.isKept) return false
+
+  /** When the reading stops applying, or never when it carries neither a reset time nor an observed time. */
+  const endsAt = limit.resetsAt?.getTime() ?? (limit.observedAt ? limit.observedAt.getTime() + windowLengthsMs[key] : -Infinity)
+  return endsAt <= now.getTime()
+}
+
+/**
+ * The reading a window shows: none once a kept reading has run out, so the view shows the window as
+ * not reported, not as 0%, while the reading itself and its observed time stay in the usage.
+ * @param {import('./model.js').LimitReading | null | undefined} limit - The window's reading.
+ * @param {import('../view/segments.js').WindowKey} key - Which window.
+ * @param {Date} now - The current time.
+ * @returns {import('./model.js').LimitReading | null} The reading to show, or null.
+ */
+function shownLimit(limit, key, now) {
+  return !limit || isLimitExpired(limit, key, now) ? null : limit
 }
 
 /**
@@ -64,9 +100,9 @@ function getWindowLevel(limit, { warningThreshold, errorThreshold }, now) {
  */
 function getToolLevel(limits, thresholds, now) {
   /** The levels of the windows shared by all models. */
-  const sharedLevels = [limits.fiveHour, limits.sevenDay].map(limit => getWindowLevel(limit ?? null, thresholds, now))
+  const sharedLevels = ['fiveHour', 'sevenDay'].map(key => getWindowLevel(shownLimit(limits[key], key, now), thresholds, now))
   if (sharedLevels.includes('error')) return 'error'
-  if (sharedLevels.includes('warning') || getWindowLevel(limits.sevenDayFable ?? null, thresholds, now)) return 'warning'
+  if (sharedLevels.includes('warning') || getWindowLevel(shownLimit(limits.sevenDayFable, 'sevenDayFable', now), thresholds, now)) return 'warning'
   return null
 }
 
@@ -85,4 +121,4 @@ function isContextStale(session, now, idleHours) {
   return now.getTime() - session.updatedAt.getTime() > idleHours * 3_600_000
 }
 
-export { getToolLevel, getWindowLevel, isContextStale, isLimitStale, percentUsed }
+export { getToolLevel, getWindowLevel, isContextStale, isLimitExpired, isLimitStale, percentUsed, shownLimit, windowLengthsMs }

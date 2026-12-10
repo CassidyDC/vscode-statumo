@@ -3,8 +3,10 @@
  * @file Name the tools Statumo shows and how each reads its usage.
  */
 
+import { globalConfigPath } from './claude/account.js'
 import { createClaudeReader } from './claude/index.js'
 import { createCodexReader } from './codex/index.js'
+import { statusExpiryMs } from './codex/waiting-files.js'
 import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
 
 /**
@@ -16,7 +18,33 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * @property {boolean} [collapseOnLimit] - Whether a full limit blocks use of the tool's models.
  * @property {string} name - The tool's full name.
  * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date, options?: { full?: boolean }) => Promise<import('../usage/model.js').ToolUsage | null>} read - Reads the tool's usage; `full` asks for every file to be checked, not only the ones likely to have changed.
+ * @property {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>) => string} scope - Names what the tool's read depends on, so usage kept after a failed read is redrawn only while it's unchanged.
+ * @property {(usage: import('../usage/model.js').ToolUsage, now: Date) => import('../usage/model.js').ToolUsage} [age] - Applies to kept usage the expiry rules the tool's read applies, which the view can't apply by itself.
  */
+
+/**
+ * Drop a Codex session's live status from the wrapper once it's too old to count, along with
+ * `isActivityLive`, and put back the activity the session's log shows. The reader drops such a status
+ * when it reads, so kept usage needs the same rule, or a kept session marked live would never go idle.
+ * @param {import('../usage/model.js').ToolUsage} usage - The kept usage.
+ * @param {Date} now - The current time.
+ * @returns {import('../usage/model.js').ToolUsage} The usage without a live status that's too old.
+ */
+function ageCodexUsage(usage, now) {
+  /** The session, and when the wrapper last confirmed its status. */
+  const session = usage.session
+  const statusAt = session?.isActivityLive ? session.statuses?.[0]?.statusAt : null
+
+  if (!statusAt || now.getTime() - statusAt.getTime() <= statusExpiryMs) return usage
+
+  /** The session with the log's activity in place of the wrapper's. */
+  const aged = { ...session, activity: session.rolloutActivity ?? null }
+
+  delete aged.isActivityLive
+  delete aged.rolloutActivity
+  delete aged.statuses
+  return { ...usage, session: aged }
+}
 
 /**
  * Create the tools Statumo shows, each with its own reader and caches.
@@ -24,10 +52,11 @@ import { claudeIconIds, codexIconIds, geminiIconIds } from '../view/rings.js'
  * @param {(home: string) => Promise<import('./codex/live.js').LiveStatus | null>} [options.getCodexLive] - Gives the Codex app server's latest status.
  * @param {(home: string, threadId: string, now: Date) => import('./codex/waiting.js').WaitingReading | null} [options.getCodexWaiting] - Gives the wrapper's latest matching thread status.
  * @param {(state: import('./claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid: string | null) => (import('./claude/resets.js').ClaudeResets | null)} [options.readClaudeResets] - Reads the account's reset summary and can trigger a refresh.
+ * @param {(owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('./claude/resets.js').ClaudeResets | null)} [options.summarizeClaudeResets] - Works out the reset summary from the grants last read for an account and config file, without starting a fetch.
  * @param {(settings: import('../settings.js').Settings, folders: ReadonlyArray<string>, now: Date) => import('../usage/model.js').ToolUsage | null} [options.readGeminiUsage] - Reads the last Gemini observation.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, readGeminiUsage = () => null } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null } = {}) {
   /** The Claude Code and Codex readers. */
   const readClaudeUsage = createClaudeReader()
   const readCodexUsage = createCodexReader()
@@ -44,20 +73,52 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        * @param {import('../settings.js').Settings} settings - The current settings.
        * @param {readonly string[]} folders - The workspace folders' paths.
        * @param {Date} now - The current time.
-       * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
+       * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage, with the account and config file its resets belong to.
        */
-      read: (settings, folders, now) => readClaudeUsage({
-        ...settings.claudeProfile,
-        folders,
+      read: async (settings, folders, now) => {
+        /** The account the reader found. */
+        let accountUuid = null
 
-        /**
-         * Read the latest reset summary for this account and profile.
-         * @param {import('./claude/usage-fetch.js').CacheState} state - What the reader saw.
-         * @param {string | null} accountUuid - The signed-in account's identifier.
-         * @returns {import('./claude/resets.js').ClaudeResets | null} The reset summary, when reported.
-         */
-        readResets: (state, accountUuid) => readClaudeResets(state, settings, now, accountUuid),
-      }),
+        /** The usage. */
+        const usage = await readClaudeUsage({
+          ...settings.claudeProfile,
+          folders,
+
+          /**
+           * Read the latest reset summary for this account and profile.
+           * @param {import('./claude/usage-fetch.js').CacheState} state - What the reader saw.
+           * @param {string | null} account - The signed-in account's identifier.
+           * @returns {import('./claude/resets.js').ClaudeResets | null} The reset summary, when reported.
+           */
+          readResets: (state, account) => {
+            accountUuid = account
+            return readClaudeResets(state, settings, now, account)
+          },
+        })
+
+        /** The config file that identifies the profile. */
+        const configFile = globalConfigPath(settings.claudeProfile.configDirectory, settings.claudeProfile.usesConfigDirVariable)
+        return usage && { ...usage, resetsOwner: { accountUuid, configFile } }
+      },
+
+      /**
+       * Name the workspace folders and the Claude profile.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @param {readonly string[]} folders - The workspace folders' paths.
+       * @returns {string} The scope key.
+       */
+      scope: (settings, folders) => JSON.stringify([folders, settings.claudeProfile.configDirectory, settings.claudeProfile.usesConfigDirVariable]),
+
+      /**
+       * Work out the reset summary again from the kept grants, so a grant that expired leaves the
+       * count and the next expiry, without starting a fetch.
+       * @param {import('../usage/model.js').ToolUsage} usage - The kept usage.
+       * @param {Date} now - The current time.
+       * @returns {import('../usage/model.js').ToolUsage} The usage with its current reset summary.
+       */
+      age: (usage, now) => {
+        return usage.resetsOwner ? { ...usage, resets: summarizeClaudeResets(usage.resetsOwner, now) } : usage
+      },
     },
     {
       id: 'codex',
@@ -75,6 +136,15 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
       read: async (settings, folders, now, { full = false } = {}) => readCodexUsage({ homeDirectory: settings.codexDirectory, folders, now, live: await getCodexLive(settings.codexDirectory), getWaiting: getCodexWaiting, full }),
+
+      /**
+       * Name the workspace folders and the Codex home.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @param {readonly string[]} folders - The workspace folders' paths.
+       * @returns {string} The scope key.
+       */
+      scope: (settings, folders) => JSON.stringify([folders, settings.codexDirectory]),
+      age: ageCodexUsage,
     },
     {
       id: 'gemini',
@@ -91,6 +161,14 @@ function createTools({ getCodexLive = async () => null, getCodexWaiting = () => 
        * @returns {Promise<import('../usage/model.js').ToolUsage | null>} The usage.
        */
       read: async (settings, folders, now) => readGeminiUsage(settings, folders, now),
+
+      /**
+       * Name the workspace folders, the terminal feed's folder, and the Antigravity CLI's path.
+       * @param {import('../settings.js').Settings} settings - The current settings.
+       * @param {readonly string[]} folders - The workspace folders' paths.
+       * @returns {string} The scope key.
+       */
+      scope: (settings, folders) => JSON.stringify([folders, settings.geminiStatusLineDirectory, settings.geminiCliPath]),
     },
   ]
 }

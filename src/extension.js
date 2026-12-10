@@ -116,6 +116,7 @@ function activate(context) {
     getCodexLive: codexResets.latest,
     getCodexWaiting: codexWaiting.latest,
     readClaudeResets: claudeUsage.readResets,
+    summarizeClaudeResets: claudeUsage.summarizeResets,
     readGeminiUsage: geminiUsage.latest,
   })
 

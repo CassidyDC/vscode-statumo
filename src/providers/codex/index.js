@@ -122,7 +122,7 @@ function createCodexReader({ stat } = {}) {
           cwd: head.cwd,
           context: scan.context,
           activity: liveActivity?.activity ?? scan.activity,
-          ...(liveActivity && { isActivityLive: true, statuses: [{ waiting: liveActivity.waiting, statusAt: liveActivity.statusAt }] }),
+          ...(liveActivity && { isActivityLive: true, rolloutActivity: scan.activity, statuses: [{ waiting: liveActivity.waiting, statusAt: liveActivity.statusAt }] }),
           workingStaleMs: codexWorkingStaleMs,
           updatedAt: new Date(log.mtimeMs),
         }
