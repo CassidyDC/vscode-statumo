@@ -237,7 +237,7 @@ So the scan takes the error's bucket from the `token_count` before it, and keeps
 - In Gemini's terminal mode, tell a missing or non-private folder, which has no snapshots, from a read that failed, which keeps the last snapshots.
 - When a manual Gemini fetch gets no answer while a kept quota is showing, say the refresh failed and the quota shown is older. Today's message says the quota is unavailable ([extension.js:398](../../../src/extension.js#L398)). `fetchNow()` returns only whether it ran ([gemini-usage.js:175](../../../src/host/gemini-usage.js#L175)), so have it return the outcome.
 
-**Check, in the VM.** Run `agy usage --output-format json` twice, and record here what each run prints and its exit code. The launcher rejects on any exit code but 0 with a `ProgramError` of kind `exited` that carries the output ([programs.js:311-324](../../../src/programs.js#L311-L324), [gemini/cli.js:91](../../../src/providers/gemini/cli.js#L91)), so the signed-out answer may arrive there:
+**Check, in the VM.** Run `agy usage --output-format json` twice, and record here what each run prints and its exit code. The launcher rejects on any exit code but 0 with a `ProgramError` of kind `exited` that carries the output ([programs.js:324-337](../../../src/programs.js#L324-L337), [gemini/cli.js:91](../../../src/providers/gemini/cli.js#L91)), so the signed-out answer may arrive there:
 
 - signed out, which should land in `signedOut` and clear the quota;
 - signed in with the network off, which should land in `failed` and keep it. This run needs an account signed in inside the VM, which the user provides.

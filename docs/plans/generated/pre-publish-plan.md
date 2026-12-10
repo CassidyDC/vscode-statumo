@@ -100,7 +100,7 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 
 ### 3. Find `claude` and `codex` on Windows
 
-**Status:** Not started.
+**Status:** Done. Nothing has run on a real Windows machine yet: the lookup and the quoting are checked only with faked files and a model of how `cmd.exe` reads a line.
 
 **Problem.** When neither tool's extension is installed, Statumo falls back to `claude` or `codex` on `PATH`, with no shell ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Node already finds `claude.exe` and `codex.exe` on `PATH`, so the native installers work. npm installs the tools as `claude.cmd` and `codex.cmd` shims instead, which Node can't run without a shell. Running them through `cmd.exe` would risk mis-quoting the JSON that `fetchClaudeUsage` passes to `--settings`.
 
@@ -109,6 +109,8 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 **Test.** Unit tests for the lookup with a faked `process.platform`, `PATH` and shim files. The lookup takes its path functions from the platform, `path.win32` for `win32`, so the tests run on Ubuntu. Also test quoting the `--settings` JSON in the fallback.
 
 **Changelog.** `Fixed`: Statumo finds Claude Code and Codex installed with npm on Windows.
+
+**Outcome.** The lookup is `resolveProgram` in [src/windows-programs.js](../../../src/windows-programs.js), which `startProgram` in [src/programs.js](../../../src/programs.js) calls before each start on Windows, so every bare `claude` and `codex` run goes through it, `findCodexProgram` and the launchers unchanged. On `win32` only, for a name with no folder or extension, it takes an `.exe` from any folder on `PATH` first, skipping relative ones, then the `.cmd` shim. It reads the last line of the shim that passes on `%*`, which covers npm's current `cmd-shim` (`"%_prog%"`), its `.exe` form, and the older npm and pnpm form with a `node` in each branch, and a script's Node options before the script. A shim that sets `_prog` to anything but Node, or holds another `%` variable or a pipe or redirect, falls back to `cmd.exe /d /s /c` with `windowsVerbatimArguments`, each argument quoted as `cross-spawn` quotes one and its `cmd.exe` characters escaped twice, since the shim reads `%*` again. The fallback refuses `%` and line breaks, leaving the start to fail as not found. [test/windows-programs.test.js](../../../test/windows-programs.test.js) fakes the platform, `PATH` and shim files, and passes the quoted line through a model of `cmd.exe`'s two reads and the C runtime's argument split, checking the `--settings` JSON and other awkward arguments arrive intact. With a single escape, the test fails. Windows still has no process groups, so a stop ends only the program Statumo started: `node.exe` for a Node script, or `cmd.exe` in the fallback.
 
 ### 4. Quiet failure when the Codex app server changes
 

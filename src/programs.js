@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process'
 import { chmod, mkdir } from 'node:fs/promises'
 import path from 'node:path'
+import { resolveProgram } from './windows-programs.js'
 
 /**
  * How long a stopped program's process group has between `SIGTERM` and `SIGKILL`, in milliseconds.
@@ -154,6 +155,8 @@ function signalGroup(groupId, signal) {
  * stop sends `SIGTERM` to the group, then `SIGKILL` 2 seconds later, whether or not the program itself
  * has exited, so a program it started that ignores `SIGTERM` stops too. The program stays in the
  * registry `stopPrograms` reads until it exits, or until its group is sent `SIGKILL` after a stop.
+ * On Windows, a program named without a folder, such as `claude`, is found as `resolveProgram` finds
+ * it, so a tool installed with npm starts through what its `.cmd` shim runs.
  * @param {string} file - The program.
  * @param {string[]} args - Its arguments.
  * @param {object} [options] - How to run it.
@@ -166,8 +169,21 @@ async function startProgram(file, args, { env = process.env, stdio = ['ignore', 
   /** The private folder. */
   const cwd = await preparedFolder()
 
+  /**
+   * What to start: on Windows, a program named without a folder may be an npm shim that Node can't run
+   * itself. Elsewhere the program starts as given, with no extra wait before it's spawned.
+   */
+  const command = isWindows ? await resolveProgram(file, args, { env }) : { file, args }
+
   /** The program. On Windows it isn't detached, which would give it a console of its own. */
-  const child = spawn(file, args, { cwd, env, stdio, detached: !isWindows, windowsHide: true })
+  const child = spawn(command.file, command.args, {
+    cwd,
+    env,
+    stdio,
+    detached: !isWindows,
+    windowsHide: true,
+    windowsVerbatimArguments: command.windowsVerbatimArguments ?? false,
+  })
 
   /** Whether a stop has been sent. */
   let isStopping = false
