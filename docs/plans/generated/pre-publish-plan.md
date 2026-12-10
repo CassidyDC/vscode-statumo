@@ -18,7 +18,7 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
 - **Asked first:** installing the Usage mod, and using a Codex usage reset.
 - **Started by the user, with no confirmation:** **Fetch … Usage Now** and the hover's refresh icon.
 - **Done without asking, and documented in the README's Privacy section:**
-  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, and Codex's `auth_mode`;
+  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and a fingerprint of Codex's account ID (step 5 of the [anti-fragility plan](anti-fragile-plan.md));
   - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
   - running `codex app-server` every 5 minutes while a window has focus;
