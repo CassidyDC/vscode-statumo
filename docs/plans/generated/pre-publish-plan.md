@@ -54,19 +54,20 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
-- In a Restricted Mode window, VS Code then ignores a workspace's value for the three click commands, so an untrusted project can't pick the command a click on an item runs. Everything else stays on, since nothing runs in or loads from a workspace folder.
-- The `description` says that in Restricted Mode a click runs only the command set in user settings.
-- The other settings need no restriction. The path settings are `machine`-scoped, so a workspace can't set them, and step 19 of the anti-fragility plan makes the source switches `application`-scoped.
+- In a Restricted Mode window, VS Code then ignores a workspace's value for these six settings. An untrusted project can't pick the command a click on an item runs, or turn on a provider the user switched off, which would start its programs. Everything else stays on, since nothing runs in or loads from a workspace folder.
+- A trusted workspace can still set them, so a project can hide an item.
+- The `description` says that in Restricted Mode a click runs only the command set in user settings, and the providers follow user settings only.
+- The path settings are `machine`-scoped, so a workspace can't set them, and step 19 of the anti-fragility plan makes the source switches `application`-scoped. The rest change only what's drawn.
 
  Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
-**Test.** Unit tests that each program runs in the temp folder, and a test that reads `package.json` and finds the three click commands restricted.
+**Test.** Unit tests that each program runs in the temp folder, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
-**Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict only the click commands. `true` would let an untrusted project set the command a click runs.
+**Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict the click commands and the three `enabled` settings. `true` would let an untrusted project set the command a click runs, or turn a provider back on.
 
-**Changelog.** `Changed`: Statumo now works in Restricted Mode, where a workspace can't set the command a click runs.
+**Changelog.** `Changed`: Statumo now works in Restricted Mode, where a workspace can't set the command a click runs or turn a provider on.
 
 ### 2. Check remote windows
 
@@ -77,7 +78,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 **Check, in the VM.** Open a Remote SSH window from the `statumo-test` VM to a second Tart VM made for this check, with Claude Code and Codex signed in there. Never use the host as the remote: Statumo would run there, read the host's real `~/.claude` and `~/.codex`, and could install the Usage mod into the host's Claude Code. Check that:
 
 - both items show that machine's usage;
-- the Usage mod installs on the remote machine;
+- the Usage mod installs on the remote machine, and the `statumo` marketplace names the remote machine's extension folder;
 - `claude -p /usage` and `codex app-server` run on the remote machine.
 
 **Fix.** If it works, say so in the README's Requirements. If not, either declare `"extensionKind": ["workspace"]` and fix what failed, or say in the README that remote windows aren't supported.
@@ -114,6 +115,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 - Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo --scope user` and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
 - After removing, set **Don't Ask Again**, so step 18 of the [anti-fragility plan](anti-fragile-plan.md) doesn't offer to install the mod again the next day. The install command still works.
+  - **Don't Ask Again** is kept for each VS Code build and profile. The confirmation and the README say that another build or profile running Statumo will offer the install again, and to choose **Don't Ask Again** there too.
 - Add the matching commands to the README, under the manual install steps, for anyone who has already uninstalled Statumo.
 - Optionally, offer to keep `~/.claude/statumo/` or delete it.
 
@@ -127,7 +129,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** The Marketplace page shows the README. The Privacy section is complete but near the end, so most users won't see what Statumo runs and reads.
 
-**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod. Link to **Privacy** for the details.
+**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod, which then updates with Statumo. Link to **Privacy** for the details.
 
 ### 7. Check the providers' terms
 
@@ -164,13 +166,13 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too with `npx ovsx publish`.
 
-**Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show.
+**Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show. Record the VS Code version Cursor reports, which step 21 of the anti-fragility plan needs before it raises the minimum.
 
 ---
 
 ## Verification
 
 - After each commit: `npm run lint` and `npm test`.
-- After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window.
+- After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window. In the Restricted Mode window, a workspace's click command and `enabled` value are ignored.
 - Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.
 - Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.

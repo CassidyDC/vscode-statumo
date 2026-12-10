@@ -293,7 +293,8 @@ The app server's public source shows which errors are conclusive (`codex-rs/app-
 - Before the first request goes out, remember the reset's ID, key and expiry, and the time of each request for it, in a file of its own in the Codex home, beside the wrapper's `statumo-waiting-v1` folder ([waiting-files.js:42](../../../src/providers/codex/waiting-files.js#L42)), readable only by the user. Every window, restart, VS Code build and profile then finds it, and a window that's reloaded or closed while the request is out leaves the key behind. If it can't be saved, don't send the request, and say the reset wasn't used.
   - Profile storage, where the shared status lives, is separate for each VS Code build and profile. A retry in Cursor, Insiders or another profile would find nothing there, and offer the next reset with a new key.
   - Name the file for the signed-in account, by the fingerprint of its account ID: the sign-in file's `tokens.account_id`, which step 8 keeps a fingerprint of too. Whichever step is done first adds the fingerprint. A reset remembered for another account then doesn't apply, and stays remembered until that account signs in again.
-  - Codex can keep its sign-in in the system keyring, and then writes no `auth.json`. When the sign-in file is missing, take the account ID from the fresh read's answer, its `accountId`, which the backend supplies with most answers. When neither has one, send nothing.
+  - Codex can keep its sign-in in the system keyring, and then writes no `auth.json`. When the sign-in file is missing, take the account ID from the fresh read's answer, its `accountId`, which the app server passes on when the backend supplies one. When neither has one, send nothing.
+  - When the sign-in file and the fresh read both give an account ID and they differ, send nothing. In Codex's `auto` storage mode the keyring wins, and a leftover `auth.json` can name another account.
   - A sign-in file that has no account ID, as with an API key, uses the file named for no account.
   - When the sign-in file exists but can't be read or parsed, send nothing. The account is unknown, and its remembered reset could be missed.
   - The file's name never changes between versions, so step 17 can find a file in a newer format.
@@ -311,6 +312,7 @@ The app server's public source shows which errors are conclusive (`codex-rs/app-
 - If the second request also leaves the outcome unknown, say so. The reset stays remembered.
 - The next time the command runs, do the usual fresh read. If it fails, stop as today, and keep the remembered reset.
   - Otherwise look at the remembered reset before the checks that end the command when no reset is listed, when the count is 0, or when details are missing ([codex-resets.js:180-190](../../../src/host/codex-resets.js#L180-L190)). A count of 0 is what follows when the remembered reset was the last one and went through.
+  - Run one reset at a time in each window. While one is out, running the command again says a reset is already running. The progress notice isn't modal, and nothing stops a second run today ([codex-resets.js:140-229](../../../src/host/codex-resets.js#L140-L229)).
   - When another window sent the remembered reset less than a minute ago, that window may still be waiting for its answer. Say that another window is using a reset, and send nothing. The file names the window that sent each request, by a random ID each window makes, so a retry in the same window isn't held up. A time ahead of the clock, as after a clock change, counts as old.
   - Otherwise offer the remembered reset with its key, not the reset that expires soonest. When the fresh read no longer lists that reset, the dialog says an earlier attempt got no answer and asks whether to check it.
 - One of the four outcomes settles a remembered reset. Forget it then, but delete the file only while it still holds the same key. Another window may have replaced it with a newer reset since.
@@ -329,7 +331,10 @@ The app server's public source shows which errors are conclusive (`codex-rs/app-
 - the ID and key are saved before the first request goes out, so a run that's abandoned while the request is out leaves them, and the next run offers the same reset with the same key;
 - when they can't be saved, no request goes out;
 - a remembered file that is empty, can't be parsed, or holds an empty ID or key sends nothing, offers no other reset, and can be forgotten;
-- a window that confirms after another window has remembered a reset sends nothing, and a reset sent less than a minute ago gets the message that another window is using it;
+- a window that confirms after another window has remembered a reset sends nothing, and a reset sent by another window less than a minute ago gets the message that another window is using it;
+- running the command again in a window whose reset is still out sends nothing, and says a reset is already running;
+- an account ID in `auth.json` that differs from the fresh read's sends nothing;
+- a rewrite leaves the file alone when it holds another key, and every version reads the same file name;
 - forgetting a reset leaves the file alone when it holds another key;
 - on a resend or a later check, `nothingToReset` and `noCredit` give the message that the reset may have been used;
 - a sign-in file that can't be parsed sends nothing;
@@ -351,7 +356,7 @@ The app server's public source shows which errors are conclusive (`codex-rs/app-
 
 Use only the fake program. Never test this step with a real reset, in the VM or anywhere else.
 
-**Changelog.** `Fixed`: a Codex reset that gets no answer, or an unclear error, is sent again safely, and can no longer lead to a second reset being used by mistake. Say in the README's Privacy section that Statumo reads the Codex account ID from `auth.json`, and that the Codex home can hold a reset's ID, key and sent time until its outcome is known, in a file named by a fingerprint of that account ID.
+**Changelog.** `Fixed`: a Codex reset that gets no answer, or an unclear error, is sent again safely, and can no longer lead to a second reset being used by mistake. Say in the README's Privacy section that Statumo reads the Codex account ID from `auth.json` or the app server's answer, and that the Codex home can hold a reset's ID, key and sent time until its outcome is known, in a file named by a fingerprint of that account ID.
 
 ### 6. Keep the opt-in launchers working after an update
 
@@ -524,7 +529,7 @@ These tests skip Windows.
   - the last attempt, the last success, the last time the input gave a reading, and the reason code;
   - how long the last read took, and when the next attempt is due while a source waits after failures;
   - a source switched off in step 19, shown as off, not as failing;
-  - for the Usage mod, whether the folder the `statumo` marketplace names exists, and the load error that step 18's last check saved, if any. The report runs no `claude plugin` command;
+  - for the Usage mod, whether the folder the `statumo` marketplace names exists, and whether step 18's last check found the mod failing to load. The report runs no `claude plugin` command;
   - a recovery step where there is one, such as updating Claude Code or setting the CLI path.
 - Add Statumo's version, the VS Code version, the platform, and each program's version beside the newest version Statumo was checked with. Say so when the installed one is newer. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
 - Build the report from an allowlist of fields. It never includes raw responses, transcripts, chat titles, paths, account or reset IDs, email addresses, or credentials.
@@ -737,7 +742,7 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
 - After an update, windows that haven't reloaded keep running the old extension.
 - Claude Code sessions that are already running keep the old mod until they restart.
 - The Codex wrapper and the Gemini status-line helper run through step 6's launchers. Until Statumo activates and rewrites a launcher, it can run a different Statumo than the windows do.
-- VS Code, VS Code Insiders and Cursor each run their own Statumo, and all of them read the one mod's files in a Claude profile. The mod comes from the newest of them, since step 18's repair leaves a newer mod in another build's folder alone.
+- VS Code, VS Code Insiders and Cursor each run their own Statumo, and all of them read the one mod's files in a Claude profile. The mod comes from the newest of them, since step 18's repair leaves a newer mod in another build's folder alone, unless it fails to load.
 
 Two kinds of file name their format, and their readers accept only that one: the Codex waiting files ([waiting-files.js:80](../../../src/providers/codex/waiting-files.js#L80)) and Gemini's readings ([snapshots.js:80](../../../src/providers/gemini/snapshots.js#L80)). The rest name none: the mod's session, status and limits files, and the shared Codex status ([shared-codex-status.js:17-34](../../../src/host/shared-codex-status.js#L17-L34)). A reader can't tell a file in another format from one in its own.
 
@@ -806,25 +811,27 @@ So repointing the marketplace is what updates the mod. The update offer only bri
 - **What the check reads.** From `claude plugin list --json`, read `folderVersion` and `errors` beside `version`.
   - Compare the bundled mod with `folderVersion`, the version Claude Code runs.
   - When the list has no `folderVersion`, as from a Claude Code that doesn't report it, compare with `version`, run `plugin update` after every repoint, and confirm the update by `version` alone.
-  - An `errors` entry for the `statumo` marketplace means no mod runs. Repoint the marketplace, even when it names another build's folder with a newer mod, since that folder doesn't load. Save the error with the check's result, for step 10's report.
+  - An `errors` entry for the `statumo` marketplace means no mod runs. Repoint the marketplace, even when it names another build's folder with a newer mod, since that folder doesn't load.
+  - Save, for step 10's report, whether the list taken after the repair still reports a load error, as a yes or no. Never save Claude Code's text, which can hold paths.
   - When `folderVersion` and `version` differ after the repair, run `plugin update` so they match.
-- **One check, less often.** One check serves the repair, the update and the install offer. Run it at the first start after Statumo's folder changes, as it does after an update, and otherwise at most once a day. Keep three values from the last check that finished in `globalState`, all saved when it finishes: Statumo's own folder, the folder the marketplace names after the repair, and the time.
+- **One check, less often.** One check serves the repair, the update and the install offer. Run it at the first start after Statumo's folder changes, as it does after an update, and otherwise at most once a day. Keep these from the last check that finished in `globalState`, all saved when it finishes: Statumo's own folder, the folder the marketplace names after the repair and whether it existed then, whether the mod failed to load, and the time.
   - Today a user whose mod is up to date runs `claude` three times at every start of every window, since the offer's time is kept only when there's something to offer ([prompt.js:207-212](../../../src/mod/prompt.js#L207-L212)).
   - A check counts as finished once the repair is done, before an install offer is shown. An offer can wait hours for an answer. A check still unfinished then would expire after 10 minutes, and run again in another window with a second offer.
   - Keep the check's start time too, saved before it runs, so windows that start together rarely each run it. One window's saved time takes a moment to reach the others, so two can still run the check at once, as they can today.
   - Clear the start time when the check ends without finishing, as when a list is `invalidResponse`, so the next start checks again.
-  - When `claude` isn't found, save that with the time, and look again at most once a day or after Statumo's folder changes. Otherwise a user without Claude Code would search for it in every window at every start, even after **Don't Ask Again**.
+  - When `claude` isn't found, save that with the time, and look again at most once a day, or after Statumo's folder or `statumo.claude.configDirectory` changes. Otherwise a user without Claude Code would search for it in every window at every start, even after **Don't Ask Again**.
   - Give the whole check one 5-minute deadline. Each `claude plugin` command may take 120 seconds ([cli.js:15](../../../src/providers/claude/cli.js#L15)), and the check runs up to six of them. A start with no finish stops counting after 10 minutes, twice that deadline. A window closed or reloaded during the check can't clear its start. Without this limit the next start would skip the check for a day, or until the next update for a user who chose **Don't Ask Again**.
   - The check stays off while the Claude item is off, repair included, as today ([prompt.js:188](../../../src/mod/prompt.js#L188)). When the item is turned on, run the check then, as at a start, not at the next start.
   - The install command still checks every time it runs.
-- **A folder that's gone.** At every start, and when a window gains focus at most every 10 minutes, check that the marketplace's folder that the last finished check saved still exists. VS Code windows can stay open for days. That takes one file-system call and no `claude` run. When it's gone, run the check at once, whatever the time of the last one, also for a user who chose **Don't Ask Again**.
+- **A folder that's gone.** At every start, and when a window gains focus at most every 10 minutes, check that the marketplace's folder that the last finished check saved still exists. VS Code windows can stay open for days. That takes one file-system call and no `claude` run. When a folder that existed at the last finished check is gone now, run the check at once, whatever the time of the last one, also for a user who chose **Don't Ask Again**.
+  - A folder already gone at that check waits for the daily check. That happens when Claude Code is too old, the mod isn't installed, or the repoint failed. Otherwise every start and focus would run `claude` again, every 10 minutes.
 - **The repair.** When the mod is installed, repoint the marketplace before anything else, then run `plugin update`. Repoint it when the folder it names:
   - is gone;
   - sits beside Statumo's current folder in the same extensions folder, which makes it this build's other version. VS Code deletes that folder later, often after the first start that follows the update, so it can't be left alone while it still exists. Repoint for this reason only at the first check after Statumo's own folder changed. Two profiles of one build share the extensions folder, and if each can hold its own Statumo version, they would otherwise trade the mod every day;
   - sits outside any VS Code extensions folder, such as a repository that an Extension Development Host pointed it at. Today's code repoints it back too ([plan.js:88-90](../../../src/mod/plan.js#L88-L90));
   - holds an older mod than the bundled one.
 - Leave the marketplace alone when it names another VS Code build's folder that exists and holds the same mod or a newer one. Two builds then stop repointing it back and forth.
-  - A VS Code build's folder is one named `jacobcassidy.statumo-<version>`, with or without a platform suffix, that holds `claude-mod`, wherever it sits. That covers VS Code, Insiders, Cursor, Windsurf, VSCodium, remote servers and `--extensions-dir`. Any other folder is outside one.
+  - A VS Code build's folder is one named `jacobcassidy.statumo-<version>`, with or without a platform suffix, that holds `claude-mod`, wherever it sits, except in Statumo's own extensions folder, where it's this build's other version. That covers VS Code, Insiders, Cursor, Windsurf, VSCodium, remote servers and `--extensions-dir`. Any other folder is outside one.
 - When Statumo runs from a development folder, it runs no check and changes nothing, as step 6 leaves the launchers alone. The install command still works there.
 - **Don't Ask Again** stops only the install offer, not the repair or the update. For a user who chose it, run the check only after a folder change or when the folder is gone, never daily, since many of them have no mod. Say so in the README's Claude Code section.
 - Apply the changed-shapes rule to both lists. JSON that isn't a list, or a list whose entries hold none of the keys Statumo reads, is `invalidResponse`. Then Statumo makes no offer and doesn't repoint, and logs it once.
@@ -843,7 +850,9 @@ So repointing the marketplace is what updates the mod. The update offer only bri
 - with **Don't Ask Again**, otherwise only a start after a folder change runs the check;
 - a gone folder is also noticed when a window gains focus, at most every 10 minutes;
 - a marketplace whose folder is gone is repointed, and so is one with an `errors` entry that names another build's newer folder;
-- a folder named like Statumo's extension folder counts as another build's wherever it sits, and any other folder as outside;
+- a folder named like Statumo's extension folder counts as another build's wherever it sits, except beside Statumo's own folder, and any other folder as outside;
+- a folder that was already gone at the last finished check doesn't run the check again at the next start or focus;
+- the saved load error is a yes or no, taken after the repair;
 - with no `folderVersion` in the list, the check runs `plugin update` after every repoint and confirms it by `version`;
 - the whole check stops at its 5-minute deadline;
 - with `claude` not found, the next search waits a day or a folder change;
@@ -880,7 +889,7 @@ Going back a version doesn't always undo the mod. Claude Code runs the mod from 
 - Let the install command put this build's mod back.
   - When the mod Claude Code runs is newer than the bundled one, the command says so and asks whether to use this build's version. Then it repoints the marketplace and runs `plugin update`, which moves the installed version down too (step 18's finding).
   - The message also says that another build with the newer Statumo puts its mod back at its next check, unless Statumo goes back there too.
-  - The check at startup still never repoints away from a newer mod in another build's folder, so two VS Code builds don't trade versions.
+  - The check at startup still never repoints away from a newer mod in another build's folder, unless it fails to load, so two VS Code builds don't trade versions.
 - Add a Troubleshooting section to the README: each source, the switch that stops it, and what the item shows without it. It also says how to install an earlier version with **Install Specific Version…** in every VS Code build that runs Statumo, and that the mod goes back with it.
 - Step 10's report names the switch as the recovery step for a source that keeps failing.
 
