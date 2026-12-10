@@ -20,7 +20,7 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
 - **Done without asking, and documented in the README's Privacy section:**
   - reading Claude's sign-in token from the Keychain or `.credentials.json`, and sending it to Anthropic to ask for Claude's usage resets;
   - fetching Claude's usage once at the first focus, for the account's first reset read, even before Claude Code is used;
-  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and a fingerprint of Codex's account ID (step 5 of the [anti-fragility plan](anti-fragile-plan.md));
+  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and fingerprints of Codex's and Claude's account IDs (steps 5 and 8 of the [anti-fragility plan](anti-fragile-plan.md));
   - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
   - running `codex app-server` every 5 minutes while a window has focus;
@@ -29,7 +29,7 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
   - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, after an update, and when the mod's folder is gone, to check the mod (step 18 of the anti-fragility plan);
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
-  - pointing the `statumo` marketplace at this build's copy of the mod, after an update, when the folder it names is gone or fails to load, or holds an older mod, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
+  - pointing the `statumo` marketplace at this build's copy of the mod, after an update, when the folder it names is gone or fails to load, holds an older mod, or sits outside any extensions folder, as after a manual install from a checkout, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
   - rewriting the opt-in Codex and Gemini launchers after an update (step 6 of the anti-fragility plan);
   - keeping a Codex reset's ID and key in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
 
@@ -61,7 +61,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run every program Statumo starts, these, `claude -p /usage`, `agy usage` and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run every program the extension host starts, these, `claude -p /usage`, `agy usage` and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
 - In a Restricted Mode window, VS Code then ignores a workspace's value for these six settings. An untrusted project can't pick the command a click on an item runs, or turn on a provider the user switched off, which would start its programs. Everything else stays on, since nothing runs in or loads from a workspace folder.
 - A trusted workspace can still set them, so a project can hide an item.
@@ -88,6 +88,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the Usage mod installs on the remote machine, and the `statumo` marketplace names the remote machine's extension folder;
 - `claude -p /usage` and `codex app-server` run on the remote machine;
 - in a Dev Container on that VM that mounts its `~/.claude`, record what the two Statumos do to the one `statumo` marketplace, since each names a folder the other side doesn't have. If they trade it back and forth, say in the README that such containers aren't supported.
+- with a local window and the remote window open together, record whether they share `globalState`. Check that neither runs the mod check again at each focus, and neither counts the other's Claude account as a change (steps 8 and 18 of the anti-fragility plan).
 
 **Fix.** If it works, say so in the README's Requirements. If not, either declare `"extensionKind": ["workspace"]` and fix what failed, or say in the README that remote windows aren't supported.
 
@@ -153,24 +154,30 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 ### 8. Prepare the 0.1.0 release
 
-**Status:** Not started. The user is creating the publisher and making the repository public.
+**Status:** Not started. The repository is public. The user is creating the publisher.
 
 **Accounts (the user's).**
 
 - Create the `jacobcassidy` publisher on the VS Code Marketplace. Azure DevOps retired global access tokens on December 1, 2026, so `vsce` can't publish with one ([publishing-extension.md](https://github.com/microsoft/vscode-docs/blob/main/api/working-with-extensions/publishing-extension.md)). Publish with Trusted Publishing from GitHub Actions instead (the user's choice, 2026-12-10).
-- Make `github.com/CassidyDC/vscode-statumo` public, so the manifest's homepage, repository and issue links work, and `vsce` can point the README's relative images at it.
-- Then, on the publisher's page, create a Trusted Publishing policy for `CassidyDC/vscode-statumo` and the workflow file `publish.yml`. A policy activates at its first successful publish, and for a private repository only within 48 hours of its creation, which no longer applies once it's public.
-- For Open VSX (step 9), sign in at open-vsx.org and create an access token once. Use it to create the `jacobcassidy` namespace with `npx ovsx create-namespace jacobcassidy`, and claim the namespace's ownership, so no one else can publish into it. Then register a trusted publisher for the repository and `publish.yml` under the namespace, and delete the token. Open VSX added Trusted Publishing in ovsx 1.5.0, released on 2026-12-10 (the user's choice, 2026-12-10).
+- On the publisher's page, create a Trusted Publishing policy for `CassidyDC/vscode-statumo` and the workflow file `publish.yml`. A policy activates at its first successful publish.
+- For Open VSX (step 9), sign in at open-vsx.org, sign its publisher agreement if it still asks for one, and create an access token. Use the token to create the `jacobcassidy` namespace with `npx ovsx create-namespace jacobcassidy`, and claim the namespace's ownership, so no one else can publish into it.
+  - Open VSX added Trusted Publishing in ovsx 1.5.0, released on 2026-12-10 (the user's choice, 2026-12-10). ovsx asks for its token for one extension, `jacobcassidy.statumo` (`lib/trusted-publishing.js`), so a trusted publisher can likely be registered only once the extension exists there.
+  - So publish the first version there by hand: download the release workflow's package and run `npx ovsx publish statumo.vsix -p <token>`. Then register a trusted publisher for the repository and `publish.yml`, and delete the token.
 
 **Release.**
 
 - Keep `package.json` at version `0.1.0`.
-- In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs once the repository is public.
+- In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs.
 - Tag the release commit `v0.1.0`, push the tag, then start the release workflow on it with `gh workflow run publish.yml --ref v0.1.0`. Pushing a tag alone never publishes (the user's choice, 2026-12-10).
-- Add `.github/workflows/publish.yml`, started by hand (`workflow_dispatch`) with a boolean `prerelease` input for step 20 of the anti-fragility plan. Name each action by its commit SHA, as step 21 of the anti-fragility plan says. It has three jobs:
-  - **Check.** It stops unless started on a tag named `v` and `package.json`'s version. It runs `ci.yml`, made callable with `workflow_call`, so a release gets the same checks as `main`: lint, unit tests, the smoke test and the package's contents. `ci.yml` runs today only on pushes to `main` and on pull requests, so a pre-release tagged on `dev` would otherwise skip the smoke test.
-  - **Package.** With no `id-token` permission, it runs `npx vsce package --githubBranch <tag> --out statumo.vsix`, with `--pre-release` when the input is checked. It checks that the packaged README has no relative links left, and uploads the file.
-  - **Publish.** With only `contents: read` and `id-token: write`, it downloads that file and runs `npx vsce publish --packagePath statumo.vsix --oidc`. Once step 9 is done, it then runs `npx ovsx publish statumo.vsix --trusted-publishing`. Both add `--pre-release` when the input is checked. Both stores get the same file, and only this job can ask for a publishing credential, so no install script or test can.
+- Add `.github/workflows/publish.yml`, started by hand (`workflow_dispatch`) with a boolean `prerelease` input for step 20 of the anti-fragility plan. Name each action by its commit SHA, as step 21 of the anti-fragility plan says.
+  - GitHub runs a hand-started workflow only once its file is on the default branch, `main`. Merge `publish.yml` and the callable `ci.yml` to `main` before the first release, a pre-release from `dev` included. A run on a tag then uses the files as they are at that tag.
+  - It has four jobs, each waiting for the one before:
+    - **Guard.** It stops unless the run is on a tag named `v` and `package.json`'s version. A job that calls another workflow can't run steps of its own, so the guard is its own job.
+    - **Check.** It calls `ci.yml`, made callable with `workflow_call`, so a release gets the same checks as `main`: lint, unit tests, the smoke test and the package's contents. `ci.yml` runs today only on pushes to `main` and on pull requests, so a pre-release tagged on `dev` would otherwise skip the smoke test.
+    - **Package.** With no `id-token` permission, it runs `npx vsce package --githubBranch <tag> --out statumo.vsix`, with `--pre-release` when the input is checked. It runs `ci.yml`'s content checks (`unzip -l`) on this file, since `ci.yml` checks a package built for local installs. It checks that the packaged README has no relative links left, and uploads the file.
+    - **Publish.** With only `contents: read` and `id-token: write`, it checks out the tag, runs `npm ci --ignore-scripts`, so no install script runs beside the credential, and downloads the package. It runs `npx --no-install vsce publish --packagePath statumo.vsix --oidc --skip-duplicate`, with `--pre-release` when the input is checked, which makes vsce confirm the package was built as one. Once step 9 is done, it then runs `npx --no-install ovsx publish statumo.vsix --trusted-publishing --skip-duplicate`. ovsx takes the channel from the package and ignores `--pre-release` for one.
+  - Both stores get the same file, and only the Publish job can ask for a publishing credential.
+  - `--no-install` keeps `npx` from downloading the old `vsce` package, which has no `--oidc`, when the dependencies are missing. `--skip-duplicate` lets a rerun finish a publish that stopped between the two stores.
   - Add `ovsx` to `devDependencies`, so the lockfile pins it, as it does `@vscode/vsce`.
   - Publishing without `--no-rewrite-relative-links` lets vsce point the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)). With it, the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
   - `--githubBranch` points them at the release's tag. vsce uses the default branch otherwise, so a later rename on `main`, or a pre-release published before `dev` reaches `main`, would break the published page.
@@ -193,6 +200,6 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window. In the Restricted Mode window, a workspace's click command and `enabled` value are ignored.
-- Before tagging: `npx vsce package --githubBranch v0.1.0` builds a package whose README links and images point at the tag and show the privacy summary, and whose `package.json` declares the workspace capabilities. The release workflow's Package job checks the links again before anything is published. The images load only once the tag is pushed and the repository is public, so look at the Marketplace page after publishing.
+- Before tagging: `npx vsce package --githubBranch v0.1.0` builds a package whose README links and images point at the tag and show the privacy summary, and whose `package.json` declares the workspace capabilities. The release workflow's Package job checks the links again before anything is published. The images load only once the tag is pushed, so look at the Marketplace page after publishing.
 - Before publishing, in the VM: record the VS Code version that Cursor, Windsurf and VSCodium report, which step 21 of the anti-fragility plan needs before it raises the minimum.
 - Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.
