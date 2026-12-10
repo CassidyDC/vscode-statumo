@@ -53,7 +53,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow. Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
 **Test.** Unit tests that each program runs in the temp folder.
 
@@ -168,4 +168,4 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window.
 - Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.
-- Before publishing: steps 5, 6, 12 and 17 of the [anti-fragility plan](anti-fragile-plan.md) are done. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, and every published build has to check a file's format.
+- Before publishing: steps 5, 6, 12 and 17 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, and a setting's scope is harder to change once people use it.
