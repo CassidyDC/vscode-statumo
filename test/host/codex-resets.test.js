@@ -353,7 +353,7 @@ for (const { name, answer, hasResets } of wrongAnswers) {
     /** The Codex home, the fake Codex's log, and a focused window. */
     const home = await writeCodexHome(`wrong-${name.replaceAll(' ', '-')}`)
     const logPath = await installFakeCodex([answer])
-    const { resets, warnings } = createResets(() => home, undefined, { isFocused: true, requestTimeoutMs: 2500 })
+    const { resets, warnings } = createResets(() => home, undefined, { isFocused: true, requestTimeoutMs: answer.hangs ? 4000 : 10_000 })
 
     await resets.readIfOld()
     await resets.readIfOld()

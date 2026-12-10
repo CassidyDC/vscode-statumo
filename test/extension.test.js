@@ -13,7 +13,7 @@ import { activate, controllerFactories, deactivate, startupTasks } from '../src/
 import { isOwnLauncher, launcherPath, nodePathKey } from '../src/host/launchers.js'
 import { emptyLimits } from '../src/usage/model.js'
 import { codexPlatform, writeFakeExtension } from './support/fake-programs.js'
-import { ConfigurationTarget, ExtensionMode, answerWith, callsTo, fakeContext, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems } from './support/fake-vscode.js'
+import { ConfigurationTarget, ExtensionMode, answerWith, callsTo, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems } from './support/fake-vscode.js'
 
 /**
  * A temporary folder for the Claude and Codex profiles and Statumo's storage.
@@ -38,6 +38,12 @@ const realStartupTasks = { ...startupTasks }
  * @type {Array<ReturnType<typeof fakeContext>>}
  */
 const contexts = []
+
+/**
+ * What each Usage mod check was asked for, by trigger, in order.
+ * @type {string[]}
+ */
+const modChecks = []
 
 /**
  * What each stand-in controller was asked to do, by controller name.
@@ -199,7 +205,19 @@ const standInFactories = {
 beforeEach(() => {
   reset()
   controllerCalls.clear()
+  modChecks.length = 0
   Object.assign(controllerFactories, standInFactories)
+
+  /**
+   * Record the Usage mod check's trigger, and run no Claude Code.
+   * @param {unknown} modCheck - The window's mod check.
+   * @param {string} trigger - What asks for the check.
+   * @returns {Promise<void>} Resolves at once.
+   */
+  startupTasks.checkClaudeMod = async (modCheck, trigger) => {
+    modChecks.push(trigger)
+  }
+
   setConfiguration({
     'statumo.claude.configDirectory': path.join(root, 'claude'),
     'statumo.codex.homeDirectory': path.join(root, 'codex'),
@@ -220,7 +238,7 @@ afterEach(async () => {
 after(() => fs.rm(root, { recursive: true, force: true }))
 
 /**
- * Activate Statumo with a fresh context that never offers the Usage mod, so no Claude Code runs.
+ * Activate Statumo with a fresh context. The Usage mod check is replaced, so no Claude Code runs.
  * @param {object} [options] - Where Statumo runs from, and how it was started.
  * @param {string} [options.extensionPath] - Statumo's folder.
  * @param {string} [options.globalStoragePath] - Its global storage folder.
@@ -234,7 +252,6 @@ async function activateStatumo({ extensionPath = root, globalStoragePath = path.
 
   for (const [key, value] of Object.entries(state)) await context.globalState.update(key, value)
 
-  await context.globalState.update('statumo.claudeMod.dontAsk', true)
   contexts.push(context)
   activate(context)
   await registeredCommands.get(commandIds.refresh)()
@@ -438,4 +455,38 @@ test('the launcher setup refuses a Node older than 22.15 and writes nothing', { 
 
   assert.deepEqual(callsTo('showErrorMessage'), [[`The Codex wrapper and the Gemini status-line helper need Node 22.15 or later, and ${oldNode} is v20.11.0.`]])
   assert.equal(await fs.stat(path.join(globalStoragePath, 'launchers')).catch(() => null), null)
+})
+
+test('checks the Usage mod at the start, when a window gains focus, and when the Claude item is turned on or its config folder changes, and keeps a machine ID in global storage', async () => {
+  /** The storage folder. */
+  const globalStoragePath = path.join(root, 'machine-storage')
+
+  await activateStatumo({ globalStoragePath })
+
+  /**
+   * Build a settings change event for the keys given.
+   * @param {...string} keys - The settings that changed.
+   * @returns {{ affectsConfiguration: (section: string) => boolean }} The event.
+   */
+  const changeOf = (...keys) => ({
+    /**
+     * Whether the change affects a section.
+     * @param {string} section - The section, such as `statumo`.
+     * @returns {boolean} True when a changed key is in it.
+     */
+    affectsConfiguration: section => keys.some(key => key === section || key.startsWith(`${section}.`)),
+  })
+
+  fire('window.onDidChangeWindowState', { focused: true })
+  fire('window.onDidChangeWindowState', { focused: false })
+  fire('workspace.onDidChangeConfiguration', changeOf('statumo.warningThreshold'))
+  fire('workspace.onDidChangeConfiguration', changeOf('statumo.claude.enabled'))
+  fire('workspace.onDidChangeConfiguration', changeOf('statumo.claude.configDirectory'))
+
+  /** The machine ID file, read as JSON. */
+  const machineFile = JSON.parse(await fs.readFile(path.join(globalStoragePath, 'machine.json'), 'utf8'))
+
+  assert.deepEqual(modChecks, ['start', 'focus', 'start', 'start'])
+  assert.equal(machineFile.version, 1)
+  assert.match(machineFile.id, /^[0-9a-f-]{36}$/)
 })

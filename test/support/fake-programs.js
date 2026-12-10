@@ -66,30 +66,121 @@ lines.on('line', line => {
 }
 
 /**
- * Write a fake Claude Code command line that logs each run, lists the plugins and marketplaces it's
- * given, and answers every other command with nothing.
+ * What a fake Claude Code keeps between runs, in its state file. Like Claude Code, it keeps the
+ * plugins and marketplaces as they were installed and added, and works out the rest when it lists them.
+ * @typedef {object} FakeClaudeState
+ * @property {object[]} plugins - The installed plugins, each with an `id`, `version` and `scope`, and any other keys `plugin list` prints as they are.
+ * @property {object[]} marketplaces - The added marketplaces, each with a `name`, and a `path` for a folder.
+ * @property {string} version - The version `claude --version` prints.
+ * @property {boolean} [reportsFolder] - Whether `plugin list` reports `readFromFolder` and `folderVersion`, as Claude Code 2.1.333 does, by default true.
+ * @property {unknown} [pluginListOutput] - What `plugin list` prints instead of the plugins: text as it is, and anything else as JSON.
+ * @property {unknown} [marketplaceListOutput] - What `plugin marketplace list` prints instead of the marketplaces.
+ * @property {string[]} [hangs] - The commands that print nothing and run until they're stopped, such as `plugin list`.
+ * @property {string[]} [fails] - The commands that fail with `not_found`, exit with code 0 and change nothing, such as `plugin update`.
+ */
+
+/**
+ * Write a fake Claude Code command line that logs each run and keeps its plugins and marketplaces in
+ * a state file, so `plugin marketplace add`, `plugin marketplace remove`, `plugin install`,
+ * `plugin update` and `plugin uninstall` change what the next `plugin list` and
+ * `plugin marketplace list` print. A plugin from a marketplace added from a folder is listed with the
+ * folder as `readFromFolder` and its mod's version as `folderVersion`, or, when the folder is gone,
+ * with the `errors` and `errorDetails` Claude Code 2.1.333 gives a marketplace that failed to load.
+ * `plugin update` of a plugin whose folder is gone fails with `not_found` and exits with code 0, the
+ * way Claude Code was seen to. A plugin from a marketplace that isn't added is listed as it is.
+ * Every other command prints nothing.
  * @param {string} filePath - Where to write the program.
- * @param {object} options - What the program logs and lists.
+ * @param {object} options - What the program logs and keeps.
  * @param {string} options.logPath - The file the program logs its arguments, working folder and `CLAUDE_CONFIG_DIR` to.
- * @param {object[]} [options.plugins] - What `claude plugin list` prints, by default the Usage mod, installed and newer than any copy.
- * @param {object[]} [options.marketplaces] - What `claude plugin marketplace list` prints, by default none.
+ * @param {object[]} [options.plugins] - The installed plugins, by default the Usage mod, newer than any copy.
+ * @param {object[]} [options.marketplaces] - The added marketplaces, by default none.
  * @param {string} [options.version] - The version `claude --version` prints.
+ * @param {string} [options.statePath] - The state file, by default the program's path followed by `.state.json`.
+ * @param {Partial<FakeClaudeState>} [options.state] - Anything else to keep in the state, such as `reportsFolder` or `hangs`.
  * @returns {Promise<string>} The program's path.
  */
-async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@statumo', version: '999.0.0', scope: 'user' }], marketplaces = [], version = '9.9.9' }) {
+async function writeFakeClaude(filePath, { logPath, plugins = [{ id: 'usage@statumo', version: '999.0.0', scope: 'user' }], marketplaces = [], version = '9.9.9', statePath = `${filePath}.state.json`, state = {} }) {
+  await writeFakeClaudeState(statePath, { plugins, marketplaces, version, ...state })
   await fs.writeFile(filePath, `#!/usr/bin/env node
 const fs = require('node:fs')
-const args = process.argv.slice(2)
-fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args, cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
-if (args[0] === '--version') console.log(${JSON.stringify(`${version} (Claude Code)`)})
-else if (args[0] === 'plugin' && args[1] === 'list') console.log(${JSON.stringify(JSON.stringify(plugins))})
-else if (args[0] === 'plugin' && args[1] === 'marketplace' && args[2] === 'list') console.log(${JSON.stringify(JSON.stringify(marketplaces))})
-else if (args[0] === 'plugin') console.log('[]')
+const path = require('node:path')
+const statePath = ${JSON.stringify(statePath)}
+const args = process.argv.slice(2).filter(arg => arg !== '--json')
+fs.appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + '\\n')
+const state = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+const save = () => fs.writeFileSync(statePath, JSON.stringify(state))
+const print = value => console.log(typeof value === 'string' ? value : JSON.stringify(value))
+const command = ['plugin marketplace list', 'plugin marketplace add', 'plugin marketplace remove', 'plugin list', 'plugin install', 'plugin update', 'plugin uninstall'].find(name => args.join(' ').startsWith(name)) ?? args.join(' ')
+const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
+const folderOf = id => state.marketplaces.find(marketplace => marketplace.name === id.split('@')[1])?.path
+const folderVersion = folder => { try { return JSON.parse(fs.readFileSync(path.join(folder, '.claude-plugin', 'plugin.json'), 'utf8')).version } catch { return null } }
+const list = plugin => {
+  const folder = folderOf(plugin.id)
+  if (folder === undefined) return plugin
+  if (!fs.existsSync(folder)) {
+    const marketplace = plugin.id.split('@')[1]
+    return { ...plugin, errors: ['Marketplace ' + marketplace + ' failed to load: cache-miss'], errorDetails: [{ type: 'marketplace-load-failed', marketplace }] }
+  }
+  return state.reportsFolder === false ? plugin : { ...plugin, readFromFolder: folder, folderVersion: folderVersion(folder) }
+}
+const answer = (name, outcome, extra = {}) => print({ command: name, outcome, ...extra })
+if ((state.hangs ?? []).includes(command)) setInterval(() => {}, 60_000)
+else if ((state.fails ?? []).includes(command)) answer(command.split(' ').at(-1), 'failed', { message: 'Plugin not found', failureCode: 'not_found' })
+else if (args[0] === '--version') console.log(state.version + ' (Claude Code)')
+else if (command === 'plugin list') print(state.pluginListOutput ?? state.plugins.map(list))
+else if (command === 'plugin marketplace list') print(state.marketplaceListOutput ?? state.marketplaces)
+else if (command === 'plugin marketplace add') {
+  const folder = args.at(-1)
+  let name = 'statumo'
+  try { name = JSON.parse(fs.readFileSync(path.join(folder, '.claude-plugin', 'marketplace.json'), 'utf8')).name ?? name } catch {}
+  state.marketplaces = [...state.marketplaces.filter(marketplace => marketplace.name !== name), { name, source: 'directory', path: folder, installLocation: folder }]
+  save()
+  answer('marketplace-add', 'ok', { marketplace: name })
+} else if (command === 'plugin marketplace remove') {
+  state.marketplaces = state.marketplaces.filter(marketplace => marketplace.name !== args.at(-1))
+  save()
+  answer('marketplace-remove', 'ok')
+} else if (command === 'plugin install' || command === 'plugin update') {
+  const id = args.find(arg => arg.includes('@'))
+  const folder = folderOf(id)
+  const version = folder && fs.existsSync(folder) ? folderVersion(folder) : null
+  const name = command.split(' ')[1]
+  if (!version || (name === 'update' && !state.plugins.some(plugin => plugin.id === id))) answer(name, 'failed', { plugin: id, message: 'Plugin "' + id.split('@')[0] + '" not found', failureCode: 'not_found' })
+  else {
+    state.plugins = [...state.plugins.filter(plugin => plugin.id !== id), { id, version, scope: option('--scope') ?? 'user' }]
+    save()
+    answer(name, 'ok', { plugin: id })
+  }
+} else if (command === 'plugin uninstall') {
+  const id = args.find(arg => arg.includes('@'))
+  state.plugins = state.plugins.filter(plugin => plugin.id !== id)
+  save()
+  answer('uninstall', 'ok', { plugin: id })
+} else if (args[0] === 'plugin') console.log('[]')
 `)
 
   await fs.chmod(filePath, 0o755)
 
   return filePath
+}
+
+/**
+ * Write what a fake Claude Code keeps between runs.
+ * @param {string} statePath - The state file.
+ * @param {FakeClaudeState} state - The state.
+ * @returns {Promise<void>} Resolves once written.
+ */
+async function writeFakeClaudeState(statePath, state) {
+  await fs.writeFile(statePath, JSON.stringify(state))
+}
+
+/**
+ * Read what a fake Claude Code keeps between runs.
+ * @param {string} statePath - The state file.
+ * @returns {Promise<FakeClaudeState>} The state.
+ */
+async function readFakeClaudeState(statePath) {
+  return JSON.parse(await fs.readFile(statePath, 'utf8'))
 }
 
 /**
@@ -287,4 +378,4 @@ async function readFakeLog(logPath) {
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeLog, takeAnswerCode, writeFakeAgy, writeFakeAnswers, writeFakeClaude, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }
+export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeClaudeState, readFakeLog, takeAnswerCode, writeFakeAgy, writeFakeAnswers, writeFakeClaude, writeFakeClaudeState, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }

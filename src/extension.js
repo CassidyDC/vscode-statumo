@@ -14,8 +14,9 @@ import { pruneClaudeSessions } from './providers/claude/index.js'
 import { createCodexAccount } from './providers/codex/account.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
 import { startRefreshLoop } from './refresh.js'
-import { installClaudeMod, offerClaudeMod } from './mod/prompt.js'
+import { createModCheck } from './mod/prompt.js'
 import { repairLaunchers, setUpLaunchers } from './host/launchers.js'
+import { readMachineId } from './host/machine.js'
 import { setProgramFolder, stopPrograms } from './programs.js'
 import { readSettings } from './settings.js'
 import { createStatusItem } from './view/status-item.js'
@@ -44,9 +45,20 @@ const programFolderName = 'run'
 const controllerFactories = { createClaudeUsage, createCodexResets, createCodexWaiting, createGeminiUsage }
 
 /**
- * The work `activate` starts in the background besides the controllers. Tests wrap it to wait for it.
+ * The work `activate` starts in the background besides the controllers. Tests wrap it to wait for it,
+ * or replace it so no Claude Code runs.
  */
-const startupTasks = { repairLaunchers }
+const startupTasks = {
+  repairLaunchers,
+
+  /**
+   * Check the Usage mod when it's due.
+   * @param {ReturnType<typeof createModCheck>} modCheck - The window's mod check.
+   * @param {'start' | 'focus'} trigger - What asks for the check: a start, which includes turning the Claude item on, or the window gaining focus.
+   * @returns {Promise<void>} Resolves once the check is done.
+   */
+  checkClaudeMod: (modCheck, trigger) => modCheck.check(trigger),
+}
 
 /**
  * A controller that failed to set up, kept for the diagnostics that report it.
@@ -178,6 +190,26 @@ function activate(context) {
 
   /** The Statumo output channel. */
   const log = vscode.window.createOutputChannel('Statumo', { log: true })
+
+  /** The ID of the machine the extension host runs on, which keys the state kept for each machine. */
+  const machineId = readMachineId(context.globalStorageUri.fsPath, {
+    /**
+     * Log why the machine ID lasts only for this session.
+     * @param {string} message - The note.
+     * @returns {void}
+     */
+    warn: message => log.warn(message),
+  })
+
+  /** The Usage mod check, which keeps its state for each machine and Claude config folder. */
+  const modCheck = createModCheck({ context, log, machineId })
+
+  /**
+   * Check the Usage mod in the background, logging rather than failing.
+   * @param {'start' | 'focus'} trigger - What asks for the check.
+   * @returns {void}
+   */
+  const checkClaudeMod = trigger => void startupTasks.checkClaudeMod(modCheck, trigger).catch(error => log.warn(`Couldn't check the Usage mod: ${error instanceof Error ? error.message : String(error)}`))
 
   /**
    * The controllers that failed to set up, by name, for the diagnostics to report.
@@ -386,7 +418,7 @@ function activate(context) {
     vscode.commands.registerCommand(commandIds.fetchClaudeUsage, () => claudeUsage.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchGeminiUsage, fetchGeminiUsage),
-    vscode.commands.registerCommand(commandIds.installClaudeMod, () => installClaudeMod(context, log)),
+    vscode.commands.registerCommand(commandIds.installClaudeMod, () => modCheck.install()),
     vscode.commands.registerCommand(commandIds.setUpLaunchers, () => setUpLaunchers(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
@@ -395,6 +427,8 @@ function activate(context) {
       geminiUsage.configure(readSettings())
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
+
+      if (event.affectsConfiguration('statumo.claude.enabled') || event.affectsConfiguration('statumo.claude.configDirectory')) checkClaudeMod('start')
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh({ full: true })),
     vscode.window.onDidChangeWindowState(state => {
@@ -403,6 +437,7 @@ function activate(context) {
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
       void geminiUsage.refreshIfDue()
+      checkClaudeMod('focus')
     }),
   )
 
@@ -411,7 +446,7 @@ function activate(context) {
   void prune()
   void loop.refresh()
   void codexResets.readIfOld()
-  void offerClaudeMod(context, log)
+  checkClaudeMod('start')
   void startupTasks.repairLaunchers(context, log).catch(error => log.warn(`Couldn't check the launchers: ${error instanceof Error ? error.message : String(error)}`))
 }
 

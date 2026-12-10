@@ -56,7 +56,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:75](../../../src/providers/gemini/cli.js#L75)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
-- `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:178](../../../src/providers/claude/cli.js#L178));
+- `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:179](../../../src/providers/claude/cli.js#L179));
 - the Keychain read with `security` ([src/providers/claude/resets.js:65](../../../src/providers/claude/resets.js#L65));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:172](../../../src/providers/codex/app-server.js#L172)).
@@ -120,7 +120,7 @@ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in 
 
 ### 5. Remove the Usage mod
 
-**Status:** Not started. Statumo has no removal code yet.
+**Status:** Not started. Statumo has no removal code yet. Step 18 of the anti-fragility plan added the machine key, the stateful fake Claude Code, and the keys this step sets, `removed` and `dontAsk` through `openModState` in [prompt.js](../../../src/mod/prompt.js).
 
 **Problem.** Installing the mod adds a user-scope plugin (`usage@statumo`) and a `statumo` marketplace to Claude Code. Uninstalling Statumo leaves both behind, pointing at a folder that's gone.
 

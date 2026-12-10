@@ -171,11 +171,12 @@ async function fetchClaudeUsage(cli, env, { timeoutMs = usageTimeoutMs } = {}) {
  * @param {NodeJS.ProcessEnv} env - The environment to run it in.
  * @param {object} [options] - How to run it.
  * @param {number} [options.timeoutMs] - How long it may run.
+ * @param {AbortSignal} [options.signal] - Stops it, with everything it started, before its deadline.
  * @returns {Promise<string | null>} The release number, if recognized.
  */
-async function readClaudeVersion(cli, env, { timeoutMs = versionTimeoutMs } = {}) {
+async function readClaudeVersion(cli, env, { timeoutMs = versionTimeoutMs, signal } = {}) {
   /** The client's version banner. */
-  const { stdout } = await runFile(cli, ['--version'], env, { timeoutMs })
+  const { stdout } = await runFile(cli, ['--version'], env, { timeoutMs, signal })
   return /^(\d+\.\d+\.\d+)\b/.exec(stdout.trim())?.[1] ?? null
 }
 

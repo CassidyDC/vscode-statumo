@@ -406,15 +406,19 @@ test('keeps the agy usage quota with its read time through a run that hangs or f
   const logPath = path.join(base, 'agy.jsonl')
   const agy = await writeFakeAgy(path.join(base, 'agy'), { logPath, answersPath })
 
-  /** The controller, with the real quota command and a short deadline. */
+  /** How many quota commands have run. */
+  let runs = 0
+
+  /** The controller, with the real quota command and a short deadline for the run that hangs. */
   const usage = quietGeminiUsage(base, {
     /**
-     * Run the real quota command with a short deadline.
+     * Run the real quota command, with a short deadline only for the run that hangs, so a fake that
+     * starts slowly on a busy machine still answers in time.
      * @param {string | null} cli - The `agy` program.
      * @param {AbortSignal} signal - Cancels the run.
      * @returns {Promise<import('../../src/providers/gemini/cli.js').GeminiFetch>} How it ended.
      */
-    fetch: (cli, signal) => fetchGeminiLimits(cli, signal, { timeoutMs: 3000 }),
+    fetch: (cli, signal) => fetchGeminiLimits(cli, signal, { timeoutMs: ++runs === 2 ? 3000 : 15_000 }),
   })
 
   /** Its settings. */
