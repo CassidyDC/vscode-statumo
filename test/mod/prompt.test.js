@@ -759,6 +759,86 @@ test('the install command judges the mod up to date by the version Claude Code r
   ])
 })
 
+test('the install command asks before putting this version\'s mod in place of a newer one Claude Code runs from another build, then points the marketplace at it and moves the installed mod back', async () => {
+  /** Another build's folder, which holds a newer mod. */
+  let otherBuild = ''
+
+  /** A world where Claude Code runs the mod 3.0.0 from another build's newer Statumo. */
+  const world = await setUp({
+    /**
+     * Write the other build's folder, and install the mod from it.
+     * @param {{ folder: string }} folders - The world's folders.
+     * @returns {Promise<object>} What the fake Claude Code starts with.
+     */
+    claude: async ({ folder }) => {
+      otherBuild = await writeStatumo(path.join(folder, 'insiders', 'jacobcassidy.statumo-0.3.0'), '3.0.0')
+      return { plugins: [usageMod('3.0.0')], marketplaces: [marketplaceIn(otherBuild)] }
+    },
+  })
+
+  /** One window's check. */
+  const check = world.window()
+
+  answerWith('showWarningMessage', undefined, 'Use This Version')
+  await check.install()
+
+  assert.deepEqual(await world.newRuns(), lookCommands, 'declining changes nothing')
+  assert.deepEqual(callsTo('showInformationMessage'), [])
+
+  /** The question asked. */
+  const [message, options, button] = callsTo('showWarningMessage')[0]
+
+  assert.equal(message, 'Claude Code runs the Usage mod 3.0.0, which is newer than the 2.0.0 that this version of Statumo ships. Use this version\'s mod?')
+  assert.equal(options.modal, true)
+  assert.match(options.detail, /another VS Code build runs a newer Statumo, it puts its newer mod back at its next check/)
+  assert.equal(button, 'Use This Version')
+
+  await check.install()
+
+  /** What Claude Code keeps afterward. */
+  const claude = await world.claude()
+
+  assert.deepEqual(await world.newRuns(), [...lookCommands, `plugin marketplace add ${world.ownMod}`, 'plugin update usage@statumo --scope user', 'plugin list'])
+  assert.deepEqual(claude.plugins, [usageMod('2.0.0')])
+  assert.equal(claude.marketplaces[0].path, world.ownMod)
+  assert.deepEqual(callsTo('showInformationMessage').map(([text]) => text), ['Claude Code now runs the Usage mod 2.0.0 that this version of Statumo ships. New Claude Code sessions will use it; restart any that are running.'])
+
+  world.clock.now += dayMs + 1
+  await check.check('start')
+
+  assert.deepEqual(await world.newRuns(), lookCommands, 'this build\'s next check keeps its own mod')
+})
+
+test('after going back a version, the check leaves this build\'s newer folder alone while it exists, and points the marketplace away from it once it\'s gone', async () => {
+  /** This build's newer version, which Statumo went back from. */
+  let newer = ''
+
+  /** A world where Claude Code runs the mod 3.0.0 from this build's newer version. */
+  const world = await setUp({
+    /**
+     * Write the newer version, and install the mod from it.
+     * @param {{ extensions: string }} folders - The world's folders.
+     * @returns {Promise<object>} What the fake Claude Code starts with.
+     */
+    claude: async ({ extensions }) => {
+      newer = await writeStatumo(path.join(extensions, 'jacobcassidy.statumo-0.3.0'), '3.0.0')
+      return { plugins: [usageMod('3.0.0')], marketplaces: [marketplaceIn(newer)] }
+    },
+  })
+
+  await world.state().set('finished', { statumoFolder: newer, marketplaceFolder: path.join(newer, 'claude-mod'), marketplaceFolderExisted: true, installed: true, loadError: false, at: world.clock.now - 2 * dayMs })
+  await world.window().check('start')
+
+  assert.deepEqual(await world.newRuns(), [])
+
+  await fs.rm(newer, { recursive: true })
+  await world.window().check('start')
+
+  assert.deepEqual(await world.newRuns(), [...lookCommands, `plugin marketplace add ${world.ownMod}`, 'plugin update usage@statumo --scope user', 'plugin list'])
+  assert.deepEqual((await world.claude()).plugins, [usageMod('2.0.0')])
+  assert.deepEqual(callsTo('showInformationMessage'), [])
+})
+
 test('runs no check while another window\'s start is under 10 minutes old, and runs it once that start is older', async () => {
   /** A world where the current mod runs from Statumo's copy. */
   const world = await setUp({

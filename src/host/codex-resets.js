@@ -64,7 +64,14 @@ const resetMessages = {
   outcomeUnknown: 'Statumo doesn’t know whether the Codex usage reset was used:',
   stillUnknown: 'Statumo still doesn’t know whether the earlier Codex usage reset was used:',
   runAgain: 'Run the command again to check the same reset, which can’t use a second one.',
+  appServerOff: 'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.readAppServer` is off. Turn the setting on to use a reset.',
 }
+
+/**
+ * What the fetch command says while `statumo.codex.readAppServer` is off.
+ * @type {string}
+ */
+const fetchOffMessage = 'Statumo shows the limits in Codex’s session logs, since `statumo.codex.readAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.'
 
 /**
  * What one request to use a reset came back with:
@@ -107,7 +114,7 @@ function notSentText(reason) {
  * @param {() => import('../settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {string} [options.storageDirectory] - The profile folder where windows share live readings.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
- * @param {() => void} options.onChange - Called after each live read, to redraw the items.
+ * @param {() => void} options.onChange - Called after each live read, and by the fetch command while the app server is off, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a live read starts or finishes.
  * @param {{ warn: (message: string) => void, info: (message: string) => void, debug?: (message: string) => void }} options.log - Where failures and resets are logged, with the server's own text at the debug level.
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker the usage reader shares.
@@ -123,14 +130,15 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   let isResetting = false
 
   /**
-   * Give where app server requests go, or null while the Codex item is off. The Codex program is found when a request is sent.
+   * Give where app server requests go, or null while the Codex item or `statumo.codex.readAppServer`
+   * is off, so no app server starts. The Codex program is found when a request is sent.
    * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
    */
   const getTarget = () => {
     /** The current settings. */
     const settings = readSettings()
 
-    if (!settings.tools.codex.enabled) return null
+    if (!settings.tools.codex.enabled || !settings.codexReadAppServer) return null
 
     /** The Codex home folder. */
     const home = settings.codexDirectory
@@ -553,7 +561,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
     const target = getTarget()
 
     if (!target) {
-      void vscode.window.showInformationMessage('Turn on the Codex item to use a Codex usage reset.')
+      void vscode.window.showInformationMessage(readSettings().tools.codex.enabled ? resetMessages.appServerOff : 'Turn on the Codex item to use a Codex usage reset.')
       return
     }
 
@@ -620,10 +628,21 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   }
 
   /**
-   * Read the live status now, showing progress in the status bar and a warning when it fails.
+   * Read the live status now, showing progress in the status bar and a warning when it fails. While
+   * `statumo.codex.readAppServer` is off, redraw the items from the logs instead and say so.
    * @returns {Promise<void>} Resolves once the read finishes or fails.
    */
   async function fetchNow() {
+    /** The current settings. */
+    const settings = readSettings()
+
+    if (settings.tools.codex.enabled && !settings.codexReadAppServer) {
+      onChange()
+      void vscode.window.showInformationMessage(fetchOffMessage)
+
+      return
+    }
+
     /** The status read, or null when it couldn't be read. */
     const status = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Reading Codex usage' }, () => poller.read())
 

@@ -41,7 +41,9 @@ const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
  * @property {('claude' | 'codex' | 'gemini')[]} statusBarOrder - The left-to-right order of the usage items.
  * @property {import('./providers/claude/profile.js').ClaudeProfile} claudeProfile - The Claude config folder, and whether Claude Code finds it through `CLAUDE_CONFIG_DIR`.
  * @property {number} claudeUsageRefreshMinutes - How often Claude Code is asked to fetch its usage, in minutes, or 0 for never.
+ * @property {boolean} claudeReadUsageResets - Whether to ask Anthropic for the subscription's usage resets after each usage fetch.
  * @property {string} codexDirectory - The Codex home folder.
+ * @property {boolean} codexReadAppServer - Whether to read Codex's live limits and usage resets from the Codex app server.
  * @property {string | null} geminiCliPath - The optional Antigravity CLI executable.
  * @property {string | null} geminiStatusLineDirectory - The opt-in status-line source, when selected.
  * @property {boolean} geminiAutoFetch - Whether to refresh Antigravity CLI quota while focused.
@@ -174,7 +176,9 @@ function readSettings() {
     statusBarOrder: [...new Set([...listedItems, ...defaultStatusBarOrder])],
     claudeProfile: resolveClaudeProfile(claudeDirectory, process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: readUsageRefreshMinutes(),
+    claudeReadUsageResets: read('claude.readUsageResets', isBoolean, true, { isSwitch: true }),
     codexDirectory: resolveFolder(codexDirectory, process.env.CODEX_HOME, '.codex'),
+    codexReadAppServer: read('codex.readAppServer', isBoolean, true, { isSwitch: true }),
     geminiCliPath: cliPath ? resolveFolder(cliPath, undefined, '') : null,
     geminiStatusLineDirectory: statusLineDirectory ? resolveFolder(statusLineDirectory, undefined, '') : null,
     geminiAutoFetch: read('gemini.autoFetch', isBoolean, true, { isSwitch: true }),

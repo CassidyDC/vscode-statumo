@@ -243,8 +243,9 @@ function placeModFolder(modFolder, statumoFolder) {
  * - `gone`: it isn't added, or the folder it names is gone;
  * - `sibling`: it names this build's other version, at the first check after Statumo's folder changed;
  * - `outside`: it names a folder outside any VS Code build's Statumo;
- * - `older`: it runs an older mod than this Statumo's.
- * @typedef {'loadFailed' | 'gone' | 'sibling' | 'outside' | 'older'} RepointReason
+ * - `older`: it runs an older mod than this Statumo's;
+ * - `requested`: the person chose this Statumo's mod over the newer one Claude Code runs.
+ * @typedef {'loadFailed' | 'gone' | 'sibling' | 'outside' | 'older' | 'requested'} RepointReason
  */
 
 /**
@@ -260,7 +261,8 @@ function placeModFolder(modFolder, statumoFolder) {
  * any VS Code build, or holds an older mod; leave another build's folder alone when it holds the same
  * mod or a newer one; and update the installed version to match the folder Claude Code runs from.
  * When Claude Code doesn't report the folder's version, it compares the installed version, and
- * updates after every repoint.
+ * updates after every repoint. The install command can ask for this Statumo's copy over a newer
+ * one, which the check never does by itself.
  * @param {object} options - What the check found.
  * @param {InstalledMod} options.installed - The installed mod.
  * @param {string | null} options.marketplaceFolder - The folder the marketplace names, or null when it isn't added.
@@ -268,9 +270,10 @@ function placeModFolder(modFolder, statumoFolder) {
  * @param {string} options.statumoFolder - This Statumo's folder.
  * @param {string} options.bundledVersion - The version of this Statumo's copy of the mod.
  * @param {boolean} options.folderChanged - Whether Statumo's folder changed since the last finished check.
+ * @param {boolean} [options.useBundled] - Whether the person chose this Statumo's copy, so the marketplace points at it whatever it names.
  * @returns {Repair} What to do.
  */
-function planRepair({ installed, marketplaceFolder, folderExists, statumoFolder, bundledVersion, folderChanged }) {
+function planRepair({ installed, marketplaceFolder, folderExists, statumoFolder, bundledVersion, folderChanged, useBundled = false }) {
   /** The version Claude Code runs. */
   const running = installed.folderVersion ?? installed.version
 
@@ -286,11 +289,25 @@ function planRepair({ installed, marketplaceFolder, folderExists, statumoFolder,
     if (place === 'outside') repoint = 'outside'
     else if (place === 'sibling' && folderChanged) repoint = 'sibling'
     else if (compareVersions(running, bundledVersion) < 0) repoint = 'older'
+    else if (useBundled && !isSameFolder(marketplaceFolder, path.join(statumoFolder, modFolderName))) repoint = 'requested'
   }
 
   if (installed.folderVersion === null) return { repoint, update: repoint !== null }
 
   return { repoint, update: installed.version !== (repoint ? bundledVersion : installed.folderVersion) }
+}
+
+/**
+ * Whether Claude Code runs a newer mod than this Statumo's, from a folder that loads, as after going
+ * back to an earlier Statumo, or while another VS Code build runs a newer one.
+ * @param {object} options - What the check found.
+ * @param {InstalledMod} options.installed - The installed mod.
+ * @param {boolean} options.folderExists - Whether the folder the marketplace names exists.
+ * @param {string} options.bundledVersion - The version of this Statumo's copy of the mod.
+ * @returns {boolean} True when the mod Claude Code runs is newer.
+ */
+function isRunningNewer({ installed, folderExists, bundledVersion }) {
+  return folderExists && !installed.loadFailed && compareVersions(installed.folderVersion ?? installed.version, bundledVersion) > 0
 }
 
 /**
@@ -387,4 +404,4 @@ function isWindowBehind(statumoFolder, savedFolder, savedFolderExists) {
   return savedFolderExists && own !== null && saved !== null && compareVersions(own, saved) < 0
 }
 
-export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }
+export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isRunningNewer, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }

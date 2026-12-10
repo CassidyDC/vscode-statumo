@@ -1,6 +1,6 @@
 /**
  * Settings tests.
- * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, the Claude profile, and values of the wrong type, with a fake VS Code API, and which settings Restricted Mode ignores.
+ * @file Check how Statumo reads its settings: the idle cut-off, the waiting accent, the Codex home folder, the Claude profile, the source switches, and values of the wrong type, with a fake VS Code API, and which settings Restricted Mode ignores and which only user settings can set.
  */
 
 import assert from 'node:assert/strict'
@@ -27,7 +27,7 @@ const defaultClaudeFolder = path.join(os.homedir(), '.claude')
  * The settings that switch something off, whose value of the wrong type counts as off.
  * @type {readonly string[]}
  */
-const switchSettings = ['statumo.claude.enabled', 'statumo.codex.enabled', 'statumo.gemini.enabled', 'statumo.gemini.autoFetch', 'statumo.claude.usageRefreshMinutes']
+const switchSettings = ['statumo.claude.enabled', 'statumo.codex.enabled', 'statumo.gemini.enabled', 'statumo.gemini.autoFetch', 'statumo.claude.usageRefreshMinutes', 'statumo.claude.readUsageResets', 'statumo.codex.readAppServer']
 
 /**
  * Values of the wrong type for each type a setting can declare.
@@ -174,6 +174,26 @@ test('restricts the click commands and the enabled settings in Restricted Mode, 
 
   assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => manifest.contributes.configuration.properties[key]))
   assert.equal(virtualWorkspaces, false)
+})
+
+test('lets only user settings set the four switches that stop a source, for every profile and remote window', () => {
+  /** The settings the manifest declares. */
+  const { properties } = manifest.contributes.configuration
+
+  /** The settings with the `application` scope. */
+  const applicationSettings = Object.keys(properties).filter(key => properties[key].scope === 'application').sort()
+
+  assert.deepEqual(applicationSettings, ['statumo.claude.readUsageResets', 'statumo.claude.usageRefreshMinutes', 'statumo.codex.readAppServer', 'statumo.gemini.autoFetch'])
+
+  for (const key of applicationSettings) assert.equal(properties[key].default, key.endsWith('Minutes') ? 15 : true, key)
+})
+
+test('reads the two source switches as on by default, and off when set off', () => {
+  assert.deepEqual([readSettings().claudeReadUsageResets, readSettings().codexReadAppServer], [true, true])
+
+  setConfiguration({ 'statumo.claude.readUsageResets': false, 'statumo.codex.readAppServer': false })
+
+  assert.deepEqual([readSettings().claudeReadUsageResets, readSettings().codexReadAppServer], [false, false])
 })
 
 test('reads a value of the wrong type as unset, or as off for a setting that switches something off, and lists it', () => {

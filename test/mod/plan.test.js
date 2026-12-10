@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isWindowBehind, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion } from '../../src/mod/plan.js'
+import { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isRunningNewer, isWindowBehind, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion } from '../../src/mod/plan.js'
 
 /**
  * This Statumo's folder in the tests.
@@ -147,6 +147,24 @@ test('updates the installed version to the folder\'s, and with no folder version
   assert.equal(isModCurrent(installedMod({ version: '1.0.0', folderVersion: '2.0.0' }), '2.0.0'), false)
   assert.equal(isModCurrent(installedMod({ version: '2.0.0', folderVersion: null }), '2.0.0'), true)
   assert.equal(isModCurrent(installedMod({ loadFailed: true }), '2.0.0'), false)
+})
+
+test('tells a newer mod Claude Code runs from a folder that loads, and points the marketplace at this Statumo\'s copy only when the person asks for it', () => {
+  /** Another build's folder. */
+  const otherBuild = '/insiders/jacobcassidy.statumo-0.3.0/claude-mod'
+
+  assert.equal(isRunningNewer({ installed: installedMod({ version: '3.0.0', folderVersion: '3.0.0' }), folderExists: true, bundledVersion: '2.0.0' }), true)
+  assert.equal(isRunningNewer({ installed: installedMod({ version: '2.0.0', folderVersion: '3.0.0' }), folderExists: true, bundledVersion: '2.0.0' }), true, 'it goes by the version Claude Code runs')
+  assert.equal(isRunningNewer({ installed: installedMod({ version: '3.0.0', folderVersion: null }), folderExists: true, bundledVersion: '2.0.0' }), true)
+  assert.equal(isRunningNewer({ installed: installedMod({ version: '3.0.0', folderVersion: '3.0.0' }), folderExists: false, bundledVersion: '2.0.0' }), false)
+  assert.equal(isRunningNewer({ installed: installedMod({ version: '3.0.0', folderVersion: '3.0.0', loadFailed: true }), folderExists: true, bundledVersion: '2.0.0' }), false)
+  assert.equal(isRunningNewer({ installed: installedMod(), folderExists: true, bundledVersion: '2.0.0' }), false)
+
+  /** The plan for a newer mod in another build's folder, when the person asks for this Statumo's. */
+  const asked = planRepair({ installed: installedMod({ version: '3.0.0', folderVersion: '3.0.0' }), marketplaceFolder: otherBuild, folderExists: true, statumoFolder, bundledVersion: '2.0.0', folderChanged: false, useBundled: true })
+
+  assert.deepEqual(asked, { repoint: 'requested', update: true })
+  assert.deepEqual(planRepair({ installed: installedMod(), marketplaceFolder: `${statumoFolder}/claude-mod`, folderExists: true, statumoFolder, bundledVersion: '2.0.0', folderChanged: false, useBundled: true }), { repoint: null, update: false }, 'it already names this Statumo\'s copy')
 })
 
 test('holds only a known Claude Code older than 2.1.326 against the mod', () => {

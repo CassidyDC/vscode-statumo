@@ -1478,7 +1478,14 @@
           "type": "number",
           "default": 15,
           "minimum": 0,
-          "markdownDescription": "How often, in minutes, Statumo has Claude Code fetch your account's usage again by running `/usage` in the background, so the weekly Fable limit stays current. It only runs once Claude Code has been used since the last fetch, and never more than every 5 minutes. Set to `0` to turn it off."
+          "scope": "application",
+          "markdownDescription": "How often, in minutes, Statumo has Claude Code fetch your account's usage again by running `/usage` in the background, so the weekly Fable limit stays current. It only runs once Claude Code has been used since the last fetch, and never more than every 5 minutes. Set to `0` to turn it off. Set it in your user settings; it applies to every profile and remote window."
+        },
+        "statumo.claude.readUsageResets": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Ask Anthropic how many Claude usage resets your subscription has after each usage fetch, sending your Claude sign-in token to `api.anthropic.com`, and show them in the hover. Turn this off to send no request; the hover then leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window."
         },
         "statumo.claude.statusBarLayout": {
           "type": "string",
@@ -1523,6 +1530,12 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "The Codex home folder. Leave empty to use `CODEX_HOME`, or `~/.codex` when that isn't set."
+        },
+        "statumo.codex.readAppServer": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Read Codex's current limits and usage resets from the Codex app server every 5 minutes while a window has focus. Turn this off to start no app server: the Codex item then shows the limits in Codex's session logs, and the hover leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window."
         },
         "statumo.codex.statusBarLayout": {
           "type": "string",
@@ -1571,7 +1584,8 @@
         "statumo.gemini.autoFetch": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Fetch Gemini quota with Antigravity CLI every five minutes while this window has focus. Turn this off to fetch on demand."
+          "scope": "application",
+          "markdownDescription": "Fetch Gemini quota with Antigravity CLI every five minutes while this window has focus. Turn this off to fetch on demand. Set it in your user settings; it applies to every profile and remote window."
         },
         "statumo.gemini.statusLineDirectory": {
           "type": "string",

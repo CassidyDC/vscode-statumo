@@ -90,9 +90,11 @@ async function installFakeCodex(answers) {
  * @param {boolean} [options.isFocused] - Whether the window has focus, so a read on focus runs.
  * @param {number} [options.requestTimeoutMs] - How long each app server request may take.
  * @param {() => Date} [options.now] - Gives the time the window's reset command goes by.
+ * @param {boolean} [options.readAppServer] - The value of `statumo.codex.readAppServer`.
+ * @param {() => void} [options.onChange] - Called after each live read.
  * @returns {{ resets: ReturnType<typeof createCodexResets>, warnings: string[], debugs: string[] }} The commands, and the warnings and debug lines they logged.
  */
-function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), storageDirectory, { isFocused = false, requestTimeoutMs, now } = {}) {
+function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), storageDirectory, { isFocused = false, requestTimeoutMs, now, readAppServer = true, onChange = () => {} } = {}) {
   /** The warnings and debug lines logged. */
   const warnings = []
   const debugs = []
@@ -107,7 +109,7 @@ function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), 
      * Read settings with the Codex item on.
      * @returns {object} The settings.
      */
-    readSettings: () => ({ timeFormat: '12h', codexDirectory: home(), tools: { codex: { enabled: true } } }),
+    readSettings: () => ({ timeFormat: '12h', codexDirectory: home(), codexReadAppServer: readAppServer, tools: { codex: { enabled: true } } }),
 
     /**
      * Report the window's focus. The timer's reads are 5 minutes apart, so no test sees one.
@@ -115,11 +117,7 @@ function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), 
      */
     isFocused: () => isFocused,
 
-    /**
-     * Do nothing on a new read.
-     * @returns {void}
-     */
-    onChange: () => {},
+    onChange,
     log: {
       /**
        * Record a warning.
@@ -1255,4 +1253,46 @@ test('a reset remembered for another account doesn\'t apply, and stays remembere
 
   assert.deepEqual(messages(), ['Use a Codex usage reset?'])
   assert.equal((await readRememberedReset(file)).state, 'remembered')
+})
+
+test('with statumo.codex.readAppServer off, starts no app server, shows the logs\' limits without Usage Resets, and the fetch and reset commands say the setting is off', async () => {
+  /** The Codex home, the fake Codex's log, and how many redraws the fetch command asked for. */
+  const home = await writeCodexHome('app-server-off')
+  const logPath = await installFakeCodex({ [methods.read]: goodAnswer, [methods.consume]: { result: { outcome: 'reset' } } })
+  const redraws = { count: 0 }
+
+  /** A focused window with the app server switched off. */
+  const { resets, warnings } = createResets(() => home, undefined, {
+    isFocused: true,
+    readAppServer: false,
+
+    /**
+     * Count a redraw.
+     * @returns {void}
+     */
+    onChange: () => {
+      redraws.count += 1
+    },
+  })
+
+  await resets.readIfOld()
+  await resets.fetchNow()
+  await resets.useReset()
+
+  /** The Codex item's usage and hover. */
+  const { usage, hover } = await readCodexItem(resets, home)
+
+  resets.dispose()
+
+  assert.deepEqual(await readFakeLog(logPath), [])
+  assert.equal(usage.limits.fiveHour.percentUsed, 98)
+  assert.equal(usage.resets ?? null, null)
+  assert.doesNotMatch(hover, /Usage Resets/)
+  assert.equal(redraws.count, 1)
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(callsTo('showWarningMessage'), [])
+  assert.deepEqual(callsTo('showInformationMessage').map(([message]) => message), [
+    'Statumo shows the limits in Codex’s session logs, since `statumo.codex.readAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.',
+    'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.readAppServer` is off. Turn the setting on to use a reset.',
+  ])
 })

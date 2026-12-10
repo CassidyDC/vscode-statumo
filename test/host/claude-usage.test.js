@@ -31,10 +31,10 @@ setProgramFolder(path.join(root, 'run'))
 const logPath = path.join(root, 'runs.jsonl')
 
 /**
- * Settings that fetch every 15 minutes, with a Claude profile in the temporary folder.
+ * Settings that fetch every 15 minutes and read the usage resets, with a Claude profile in the temporary folder.
  * @type {object}
  */
-const settings = { claudeUsageRefreshMinutes: 15, claudeProfile: { configDirectory: path.join(root, 'profile'), usesConfigDirVariable: true } }
+const settings = { claudeUsageRefreshMinutes: 15, claudeReadUsageResets: true, claudeProfile: { configDirectory: path.join(root, 'profile'), usesConfigDirVariable: true } }
 
 /**
  * What the Claude reader sees after reloading with a fresh cache and Claude Code idle.
@@ -412,5 +412,52 @@ test('tells a stored sign-in that’s missing, denied, late, expired or unreadab
   if (process.getuid?.() !== 0) {
     await fs.chmod(path.join(configDirectory, '.credentials.json'), 0o000)
     assert.deepEqual(await readAccessToken({ configDirectory }, {}, { platform: 'linux' }), { outcome: 'failed', reason: 'unreadable' })
+  }
+})
+
+test('with statumo.claude.readUsageResets off, or of the wrong type, sends no reset request, starts no first read, hides the grants, and still fetches the usage', { skip: process.platform === 'win32' }, async t => {
+  clearOverrides(t)
+  await writeProfile()
+  await fs.rm(logPath, { force: true })
+
+  for (const value of [false, 'true']) {
+    reset()
+    setConfiguration({ 'statumo.claude.configDirectory': path.join(root, 'profile'), 'statumo.claude.readUsageResets': value })
+
+    /** The stub, which records any request that goes out, and the fetches seen. */
+    const stub = stubFetch([])
+    const fetched = { count: 0 }
+
+    /** The controller, holding grants for the account. */
+    const usage = await createResetController({
+      fetch: stub.fetch,
+      resetInventory: { ...owner, grants: [{ count: 1, startsAt: null, expiresAt: new Date('2099-01-01T00:00:00Z') }], readAt: new Date() },
+
+      /**
+       * Count a fetch that finished.
+       * @returns {void}
+       */
+      onChange: () => {
+        fetched.count += 1
+      },
+    })
+
+    window.state.focused = true
+
+    assert.equal(usage.readResets(idleState, { ...settings, claudeReadUsageResets: false }, new Date(), owner.accountUuid), null)
+    assert.equal(usage.summarizeResets(owner, new Date()), null)
+
+    await delay(200)
+
+    assert.deepEqual(await readFakeLog(logPath), [], 'no first reset read is due')
+
+    await usage.fetchNow()
+
+    assert.equal(fetched.count, 1)
+    assert.equal((await readFakeLog(logPath)).filter(run => run.args.at(-1) === '/usage').length, 1)
+    assert.deepEqual(stub.requests, [])
+    assert.deepEqual(callsTo('showWarningMessage'), [])
+
+    await fs.rm(logPath, { force: true })
   }
 })

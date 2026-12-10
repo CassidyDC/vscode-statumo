@@ -44,12 +44,15 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
 
   /**
    * Work out the reset summary from the grants last read for an account and config file, without
-   * starting a fetch, so a kept usage can drop grants that expired since.
+   * starting a fetch, so a kept usage can drop grants that expired since. While
+   * `statumo.claude.readUsageResets` is off, there's none.
    * @param {{ accountUuid: string | null, configFile: string }} owner - The account and config file the resets belong to.
    * @param {Date} now - The current time.
    * @returns {import('../providers/claude/resets.js').ClaudeResets | null} The summary, or null when no grants were read for them.
    */
   function summarizeResets({ accountUuid, configFile }, now) {
+    if (!readSettings().claudeReadUsageResets) return null
+
     /** Whether the last reset read belongs to this account and config file. */
     const isOwner = Boolean(accountUuid) && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
 
@@ -105,8 +108,8 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
       /** The account that Claude Code just fetched usage for. */
       const account = await readAccount(configDirectory, usesConfigDirVariable)
 
-      /** How the reset read for this subscription ended, and the identity after the request. */
-      const result = account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain }) : null
+      /** How the reset read for this subscription ended, unless the reset read is off, and the identity after the request. */
+      const result = settings.claudeReadUsageResets && account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain }) : null
       const current = await readAccount(configDirectory, usesConfigDirVariable)
 
       resetInventory = result && account.accountUuid === current.accountUuid && current.access === 'subscription'
@@ -127,6 +130,7 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   return {
     /**
      * Give the hover the current account's resets and refresh usage when the focused window is due.
+     * While `statumo.claude.readUsageResets` is off, no first reset read is due and there are no resets.
      * @param {import('../providers/claude/usage-fetch.js').CacheState} state - What the Claude reader saw.
      * @param {import('../settings.js').Settings} settings - The current settings.
      * @param {Date} now - The current time.
@@ -138,12 +142,15 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
       const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
       const configFile = globalConfigPath(configDirectory, usesConfigDirVariable)
 
+      // With the reset read off, forget the grants, so turning it back on reads them first.
+      if (!settings.claudeReadUsageResets) resetInventory = null
+
       /** Whether this subscription has already had a reset read in this window. */
       const subscription = Boolean(accountUuid && state.access === 'subscription')
       const hasRead = subscription && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
 
       if (vscode.window.state.focused) {
-        fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead)
+        fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead && settings.claudeReadUsageResets)
       }
 
       return hasRead ? summarizeResets({ accountUuid, configFile }, now) : null

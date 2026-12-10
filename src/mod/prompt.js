@@ -11,7 +11,7 @@ import { machineKey } from '../host/machine.js'
 import { readClaudeVersion, runClaudeJson } from '../providers/claude/cli.js'
 import { readSettings } from '../settings.js'
 import { programReason } from '../usage/reasons.js'
-import { isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList } from './plan.js'
+import { isCheckDue, isClaudeTooOld, isModCurrent, isRunningNewer, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList } from './plan.js'
 
 /**
  * How long one check may run, in milliseconds. It runs up to six `claude` commands.
@@ -612,7 +612,8 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
   /**
    * Install the mod, or repair and update it, on request, and say how it went. It always checks, also
-   * from a development folder, and judges the mod up to date by the version Claude Code runs.
+   * from a development folder, and judges the mod up to date by the version Claude Code runs. When
+   * Claude Code runs a newer mod, it asks before putting this Statumo's mod in its place.
    * @returns {Promise<void>} Resolves once the outcome is shown.
    */
   const install = async () => {
@@ -683,9 +684,19 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
       return
     }
 
-    /** The last check that finished, and what to do. */
+    /** The last check that finished, and what the repair would do by itself. */
     const finished = state.finished()
-    const plan = planRepair({ installed, marketplaceFolder: inspection.marketplaceFolder, folderExists: inspection.folderExists, statumoFolder, bundledVersion: inspection.bundledVersion, folderChanged: !finished || !isSameFolder(finished.statumoFolder, statumoFolder) })
+    const found = { installed, marketplaceFolder: inspection.marketplaceFolder, folderExists: inspection.folderExists, statumoFolder, bundledVersion: inspection.bundledVersion, folderChanged: !finished || !isSameFolder(finished.statumoFolder, statumoFolder) }
+    const repair = planRepair(found)
+
+    /** Whether Claude Code runs a newer mod that the repair would keep, or point away from only as this build's other version, so the person decides. */
+    const isNewer = isRunningNewer(found) && (!repair.repoint || repair.repoint === 'sibling')
+
+    /** Whether the person chose this Statumo's mod over the newer one. */
+    const useBundled = isNewer && await askToUseBundled(installed.folderVersion ?? installed.version, inspection.bundledVersion)
+
+    /** What to do: once declined, keep the newer folder, and only bring the installed version in line with it. */
+    const plan = isNewer ? planRepair(useBundled ? { ...found, useBundled } : { ...found, folderChanged: false }) : repair
 
     /** What the repair left behind. */
     const result = plan.repoint || plan.update
@@ -696,12 +707,41 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
     if (result.failure) throw new Error(result.failure)
 
+    if (isNewer && !useBundled) return
+
     /** The version Claude Code runs now. */
     const running = result.installed?.folderVersion ?? result.installed?.version ?? inspection.bundledVersion
+
+    if (useBundled) {
+      void vscode.window.showInformationMessage(`Claude Code now runs the Usage mod ${running} that this version of Statumo ships. New Claude Code sessions will use it; restart any that are running.`)
+      return
+    }
 
     void vscode.window.showInformationMessage(result.changed
       ? `Updated the Usage mod for Claude Code to ${running}. New Claude Code sessions will use it; restart any that are running.`
       : `The Usage mod for Claude Code is up to date (${running}).`)
+  }
+
+  /**
+   * Say that Claude Code runs a newer mod than this Statumo ships, and ask whether to use this one.
+   * @param {string} running - The version Claude Code runs.
+   * @param {string} bundled - The version this Statumo ships.
+   * @returns {Promise<boolean>} True when the person chose this Statumo's mod.
+   */
+  const askToUseBundled = async (running, bundled) => {
+    /** The button that uses this Statumo's mod. */
+    const useLabel = 'Use This Version'
+
+    /** The button the user chose. */
+    const choice = await vscode.window.showWarningMessage(
+      `Claude Code runs the Usage mod ${running}, which is newer than the ${bundled} that this version of Statumo ships. Use this version's mod?`,
+      {
+        modal: true,
+        detail: `Statumo points the statumo marketplace at its own copy of the mod and moves the installed mod back to ${bundled}. If another VS Code build runs a newer Statumo, it puts its newer mod back at its next check, unless you go back to this version of Statumo there too.`,
+      },
+      useLabel,
+    )
+    return choice === useLabel
   }
 
   /**
