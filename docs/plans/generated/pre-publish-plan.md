@@ -18,6 +18,8 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
 - **Asked first:** installing the Usage mod, and using a Codex usage reset.
 - **Started by the user, with no confirmation:** **Fetch … Usage Now** and the hover's refresh icon.
 - **Done without asking, and documented in the README's Privacy section:**
+  - reading Claude's sign-in token from the Keychain or `.credentials.json`, and sending it to Anthropic to ask for Claude's usage resets;
+  - fetching Claude's usage once at the first focus, for the account's first reset read, even before Claude Code is used;
   - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and a fingerprint of Codex's account ID (step 5 of the [anti-fragility plan](anti-fragile-plan.md));
   - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
@@ -25,6 +27,7 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
   - pointing the `statumo` marketplace at the new copy of the mod after an update, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
+  - rewriting the opt-in Codex and Gemini launchers after an update (step 6 of the anti-fragility plan);
   - keeping a Codex reset's ID and key in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
 
 This plan lists the work to finish before publishing. Steps 1, 2 and 5 matter most. Each step is its own commit, and every commit follows `AGENTS.md`:
@@ -50,11 +53,12 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` runs in the temp folder ([src/providers/claude/cli.js:158](../../../src/providers/claude/cli.js#L158)), so no project's `.claude/` settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
-- `claude --version` ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115));
+- `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/claude/cli.js:169](../../../src/providers/claude/cli.js#L169));
+- the Keychain read with `security` ([src/providers/claude/resets.js:38](../../../src/providers/claude/resets.js#L38));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run every program Statumo starts in `os.tmpdir()`, these and any added later, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
 - In a Restricted Mode window, VS Code then ignores a workspace's value for these six settings. An untrusted project can't pick the command a click on an item runs, or turn on a provider the user switched off, which would start its programs. Everything else stays on, since nothing runs in or loads from a workspace folder.
 - A trusted workspace can still set them, so a project can hide an item.
@@ -113,13 +117,15 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Fix.**
 
-- Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo --scope user` and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
+- Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo` with the installed mod's `--scope`, and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
+- Confirm by listing the plugins and marketplaces again that both are gone, and say so when either is left. `claude plugin` commands can exit with 0 when they fail.
+- Save that the mod was removed, so step 18 of the anti-fragility plan makes no repair until the user installs it again.
 - After removing, set **Don't Ask Again**, so step 18 of the [anti-fragility plan](anti-fragile-plan.md) doesn't offer to install the mod again the next day. The install command still works.
   - **Don't Ask Again** is kept for each VS Code build and profile. The confirmation and the README say that another build or profile running Statumo will offer the install again, and to choose **Don't Ask Again** there too.
 - Add the matching commands to the README, under the manual install steps, for anyone who has already uninstalled Statumo.
 - Optionally, offer to keep `~/.claude/statumo/` or delete it.
 
-**Test.** Unit test the command's arguments with the fake Claude Code program, and that it sets **Don't Ask Again**.
+**Test.** Unit test the command's arguments with the fake Claude Code program, including the installed scope, and that it sets **Don't Ask Again** and saves the removal. A fake that leaves the plugin installed after the uninstall gets a message that it's still there.
 
 **Changelog.** `Added`: the remove command.
 
@@ -129,7 +135,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** The Marketplace page shows the README. The Privacy section is complete but near the end, so most users won't see what Statumo runs and reads.
 
-**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, runs `claude -p /usage` and `codex app-server` in the background, and asks before installing its Claude Code mod, which then updates with Statumo. Link to **Privacy** for the details.
+**Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, with your Claude sign-in token, runs `claude -p /usage`, `codex app-server` and `agy usage` in the background, and asks before installing its Claude Code mod, which then updates with Statumo. Link to **Privacy** for the details.
 
 ### 7. Check the providers' terms
 
@@ -155,6 +161,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - Keep `package.json` at version `0.1.0`.
 - In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs once the repository is public.
 - Tag the release commit `v0.1.0`.
+- Publish with `vsce publish`, or package with a new `package:release` script, without `--no-rewrite-relative-links`. vsce then points the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)), and with it the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
 
 ---
 
@@ -174,5 +181,6 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window. In the Restricted Mode window, a workspace's click command and `enabled` value are ignored.
-- Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.
+- Before publishing: the release package, built without `--no-rewrite-relative-links`, has a README whose images and links point at the public repository and show the privacy summary, and `package.json` declares the workspace capabilities.
+- Before publishing, in the VM: record the VS Code version that Cursor, Windsurf and VSCodium report, which step 21 of the anti-fragility plan needs before it raises the minimum.
 - Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.
