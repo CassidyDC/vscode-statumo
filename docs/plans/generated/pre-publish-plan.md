@@ -54,16 +54,19 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow. Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
+**Fix.** Run all of them in `os.tmpdir()` as well, so no project's `.claude/` or `.codex/` settings can load whatever folder the extension host starts in. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
-**Test.** Unit tests that each program runs in the temp folder.
+- In a Restricted Mode window, VS Code then ignores a workspace's value for the three click commands, so an untrusted project can't pick the command a click on an item runs. Everything else stays on, since nothing runs in or loads from a workspace folder.
+- The `description` says that in Restricted Mode a click runs only the command set in user settings.
+- The other settings need no restriction. The path settings are `machine`-scoped, so a workspace can't set them, and step 19 of the anti-fragility plan makes the source switches `application`-scoped.
 
-**Decision (the user's).** Ask before implementing whether to declare `true` or `"limited"`:
+ Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
-- `true` keeps Statumo fully on in Restricted Mode. It's the recommended choice once every program runs in the temp folder, since nothing then runs in, or loads from, a workspace folder.
-- `"limited"` keeps the items showing in Restricted Mode, but skips anything that would run in a workspace folder, and the `description` tells users what's off.
+**Test.** Unit tests that each program runs in the temp folder, and a test that reads `package.json` and finds the three click commands restricted.
 
-**Changelog.** `Changed`: Statumo now works in Restricted Mode.
+**Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict only the click commands. `true` would let an untrusted project set the command a click runs.
+
+**Changelog.** `Changed`: Statumo now works in Restricted Mode, where a workspace can't set the command a click runs.
 
 ### 2. Check remote windows
 
@@ -110,10 +113,11 @@ Each step has a status line. Update it as the work moves, and record what a chec
 **Fix.**
 
 - Add a **Statumo: Remove the Usage Mod for Claude Code** command that runs `claude plugin uninstall usage@statumo --scope user` and removes the `statumo` marketplace, after the user confirms. Run both commands in the temp folder, like the others in step 1.
+- After removing, set **Don't Ask Again**, so step 18 of the [anti-fragility plan](anti-fragile-plan.md) doesn't offer to install the mod again the next day. The install command still works.
 - Add the matching commands to the README, under the manual install steps, for anyone who has already uninstalled Statumo.
 - Optionally, offer to keep `~/.claude/statumo/` or delete it.
 
-**Test.** Unit test the command's arguments with the fake Claude Code program.
+**Test.** Unit test the command's arguments with the fake Claude Code program, and that it sets **Don't Ask Again**.
 
 **Changelog.** `Added`: the remove command.
 
