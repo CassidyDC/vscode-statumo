@@ -1080,18 +1080,18 @@ Going back a version doesn't always undo the mod. Claude Code runs the mod from 
 
 ### 21. Run CI where users run Statumo
 
-**Status:** Not started. The repository is public, so its standard runners cost nothing and the macOS jobs no longer wait. The new minimum VS Code comes before publishing.
+**Status:** Done. The CI matrix and Dependabot run once this reaches GitHub, and the VM check of the three editors waits for a free VM slot, since their versions were read from their vendors' update servers instead.
 
 **Problem.**
 
 - CI runs on Ubuntu alone ([ci.yml](../../../.github/workflows/ci.yml)). The Keychain read, the launchers and the Codex wrapper are for macOS, and only the VM checks them.
-- The smoke test runs on the newest VS Code alone, since `runTests` gets no version ([run.js:67](../../../test-host/run.js#L67)). Statumo supports 1.100 and later.
+- The smoke test runs on the newest VS Code alone, since `runTests` gets no version ([run.js:71](../../../test-host/run.js#L71)). Statumo supports 1.100 and later.
 - VS Code 1.100 runs extensions on Node 20.19.0, and 1.101 on Node 22.15.1, by each release's `cgmanifest.json` in `microsoft/vscode`. `engines.node` says `>=22.15`, and the tests and CI run Node 22, so nothing tests Statumo on the Node that 1.100 gives it. A search of `src` and `claude-mod` found no call that needs Node 22, but nothing keeps one out.
 - The workflow's actions are named by tag, which a tag's owner can move. Nothing updates them or the dev dependencies.
 
 **Fix.**
 
-- Before publishing: raise `engines.vscode` to `^1.101.0`, so every supported VS Code runs Statumo on Node 22, as the tests do. Update the README's requirement ([README.md:47](../../../README.md#L47)).
+- Before publishing: raise `engines.vscode` to `^1.101.0`, so every supported VS Code runs Statumo on Node 22, as the tests do. Update the README's requirement ([README.md:49](../../../README.md#L49)).
   - First record the VS Code version that Cursor, Windsurf and VSCodium report, since they install from Open VSX. The pre-publish plan's Verification runs this check before publishing. One that reports less than 1.101 couldn't install Statumo.
   - If one that matters does, keep 1.100 instead, set `engines.node` to `>=20.19`, and run the unit tests on Node 20 in CI as well. The tests then need changes too: Node 20's `node --test` takes no glob ([package.json](../../../package.json)), and three test files use `Promise.withResolvers`, which Node 20 lacks. Then put back 1.100 where steps 10, 11 and 21 name 1.101.
 - Now: run the smoke test on Ubuntu on VS Code 1.101.0 and on `stable`, with a `STATUMO_VSCODE_VERSION` variable that `run.js` passes to `runTests`.
@@ -1103,6 +1103,8 @@ Going back a version doesn't always undo the mod. Claude Code runs the mod from 
 **Test.** CI passes on both VS Code versions, and on both systems once the macOS jobs run.
 
 **Changelog.** `Changed`: Statumo needs VS Code 1.101 or later.
+
+**Outcome.** On 2026-12-11 every one of the three editors reports a VS Code version well above 1.101, so `engines.vscode` is `^1.101.0`, in `package-lock.json` too, and the README says 1.101. Cursor 3.33.38, the stable build its download API serves, has `vscodeVersion` 1.147.0 in the `product.json` of its remote server package for the same commit. Windsurf 3.17.16, now packaged as Devin, gives `productVersion` 1.141.2 in its stable update feed for macOS arm64. VSCodium's latest release is 1.143.17232, which carries VS Code's version. These came from the vendors' update servers, with nothing installed or run, because the `statumo-test` VM couldn't start: two other projects' VMs were running, the most macOS allows. The VM check that installs them and reads **About** still belongs to the pre-publish plan's Verification. `run.js` passes `STATUMO_VSCODE_VERSION`, or `stable` when it's unset, to `runTests` and prints the version. `ci.yml`'s `check` job is a matrix of Ubuntu on 1.101.0, Ubuntu on `stable`, and `macos-latest` on `stable`, with `fail-fast` off; each runs lint, the unit tests, the smoke test (under `xvfb-run` on Linux only) and the package check. It keeps `workflow_call` and the SHA pins from the pre-publish plan's step 8. No scheduled workflow exists yet, so step 11 pins its own when it adds one. `.github/dependabot.yml` updates `github-actions` and `npm` weekly, with all npm updates in one group. `actionlint` passes. With 1.100 dropped, no supported VS Code runs Node 20, so the unit tests needed no change.
 
 ---
 

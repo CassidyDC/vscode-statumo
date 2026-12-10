@@ -4,6 +4,7 @@
  *
  * VS Code replaces the test's PATH with the login shell's, so the fake programs ship inside fake
  * extensions, which Statumo prefers over programs on the PATH. The extensions folder holds nothing else.
+ * Set `STATUMO_VSCODE_VERSION` to test on a VS Code version other than the newest stable release.
  */
 
 import fs from 'node:fs/promises'
@@ -59,12 +60,16 @@ async function main() {
       'statumo.gemini.autoFetch': false,
     }))
 
-    console.log('Starting VS Code with the smoke test')
+    /** The VS Code version to test on, such as `1.101.0`, or the newest stable release when unset. */
+    const version = process.env.STATUMO_VSCODE_VERSION || 'stable'
+
+    console.log(`Starting VS Code ${version} with the smoke test`)
 
     // A terminal inside VS Code inherits this, which would start VS Code's Electron as plain Node.
     delete process.env.ELECTRON_RUN_AS_NODE
 
     await runTests({
+      version,
       extensionDevelopmentPath: root,
       extensionTestsPath: path.join(import.meta.dirname, 'suite.js'),
       launchArgs: [workspace, '--disable-workspace-trust', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions],

@@ -8,7 +8,19 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: Check (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # VS Code 1.101.0 is the oldest version package.json's engines.vscode allows.
+          - os: ubuntu-latest
+            vscode: 1.101.0
+          - os: ubuntu-latest
+            vscode: stable
+          - os: macos-latest
+            vscode: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -19,7 +31,14 @@ jobs:
       - run: npm run lint
       - run: npm run test:verbose
       - name: Run the extension host smoke test
-        run: xvfb-run -a npm run test:extension
+        env:
+          STATUMO_VSCODE_VERSION: ${{ matrix.vscode }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a npm run test:extension
+          else
+            npm run test:extension
+          fi
       - run: npm run package -- --out statumo.vsix
       - name: Check the package's contents
         run: |
