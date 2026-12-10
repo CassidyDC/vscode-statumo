@@ -15,7 +15,7 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
 
 **Permissions.** VS Code has no permission prompt for extensions. An installed extension runs with the user's full account privileges. So "permissions" means what Statumo asks before doing, and what it documents:
 
-- **Asked first:** installing or updating the Usage mod, and using a Codex usage reset.
+- **Asked first:** installing the Usage mod, and using a Codex usage reset.
 - **Started by the user, with no confirmation:** **Fetch … Usage Now** and the hover's refresh icon.
 - **Done without asking, and documented in the README's Privacy section:**
   - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, and Codex's `auth_mode`;
@@ -24,7 +24,8 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
   - running `codex app-server` every 5 minutes while a window has focus;
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
-  - pointing the `statumo` marketplace at the new copy of the mod after an update.
+  - pointing the `statumo` marketplace at the new copy of the mod after an update, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
+  - keeping a Codex reset's ID and key in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
 
 This plan lists the work to finish before publishing. Steps 1, 2 and 5 matter most. Each step is its own commit, and every commit follows `AGENTS.md`:
 
@@ -168,4 +169,4 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window.
 - Before publishing: `npm run package` builds a VSIX whose README shows the privacy summary, and `package.json` declares the workspace capabilities.
-- Before publishing: steps 5, 6, 12 and 17 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, and a setting's scope is harder to change once people use it.
+- Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.
