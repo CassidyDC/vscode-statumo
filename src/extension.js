@@ -278,6 +278,7 @@ function activate(context) {
     readSettings,
     account: codexAccount,
     storageDirectory: context.globalStorageUri.fsPath,
+    machineId,
 
     /**
      * Whether this window has focus.
@@ -328,6 +329,9 @@ function activate(context) {
 
   /** Antigravity quota and terminal usage, read outside the common refresh loop. */
   const geminiUsage = setUp('geminiUsage', 'the Gemini usage reader', () => controllerFactories.createGeminiUsage({
+    globalState: context.globalState,
+    machineId,
+
     /** Whether this VS Code window is focused. */
     isFocused: () => vscode.window.state.focused,
 

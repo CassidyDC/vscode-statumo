@@ -162,9 +162,12 @@ test('Codex live: uses a reset with the key it\'s given, and reads only the four
 
 /**
  * Build a poller over a fake app server whose home folder, answers, and failures the test controls.
+ * @param {object} [options] - The poller's clock and the random part of its waits, which tests fix.
+ * @param {() => Date} [options.now] - Gives the current time.
+ * @param {() => number} [options.random] - Gives the random part of a lengthened wait.
  * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, error: Error | null, access: string | null, requests: number, changes: number, warnings: string[], fetching: boolean[] } }} The poller, and the state it reads.
  */
-function fakePoller() {
+function fakePoller({ now, random } = {}) {
   /** The home folder, or null while Codex is off, the next answer, whether requests fail and with what, how Codex signs in, and counters. */
   const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, error: null, access: 'subscription', requests: 0, changes: 0, warnings: [], fetching: [] }
 
@@ -222,6 +225,8 @@ function fakePoller() {
      * @returns {number} The warnings' count.
      */
     warn: message => state.warnings.push(message),
+    ...(now && { now }),
+    ...(random && { random }),
   })
   return { poller, state }
 }
@@ -270,8 +275,8 @@ test('Codex live: a failed read returns null and keeps the last status on displa
   const [limits, resets] = poller.sources()
 
   assert.ok(limits.durationMs >= 0)
-  assert.deepEqual(limits, { id: 'appServerLimits', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null })
-  assert.deepEqual(resets, { id: 'appServerResets', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null })
+  assert.deepEqual(limits, { id: 'appServerLimits', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null, nextAttemptAt: null })
+  assert.deepEqual(resets, { id: 'appServerResets', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null, nextAttemptAt: null })
 
   state.isFailing = true
 
@@ -284,6 +289,62 @@ test('Codex live: a failed read returns null and keeps the last status on displa
   assert.equal(poller.latest().limitsReadAt, readAt)
   assert.deepEqual(poller.sources().map(source => [source.reason, source.succeededAt, source.readingAt]), [['unexpected', readAt, readAt], ['unexpected', readAt, readAt]])
   assert.ok(poller.sources()[0].attemptedAt >= readAt)
+  poller.dispose()
+})
+
+test('Codex live: automatic reads on the 5-minute timer wait 10 and then 20 minutes while the app server keeps failing, a read the user asks for still runs, and a success or a missing Codex brings back the normal wait', async () => {
+  /** The fake clock's start and minutes since. */
+  const start = new Date('2026-12-11T09:00:00Z').getTime()
+  const clock = { minutes: 0 }
+
+  /** The poller on the fake clock, with no random part in its waits. */
+  const { poller, state } = fakePoller({
+    /**
+     * Read the fake clock.
+     * @returns {Date} The fake time.
+     */
+    now: () => new Date(start + clock.minutes * 60_000),
+
+    /**
+     * Give no random part.
+     * @returns {number} Zero.
+     */
+    random: () => 0,
+  })
+
+  /**
+   * Move the fake clock, and make an automatic read.
+   * @param {number} minutes - The minutes since the start.
+   * @returns {Promise<number>} The requests sent so far.
+   */
+  const readAt = async minutes => {
+    clock.minutes = minutes
+    await poller.read({ isAutomatic: true })
+
+    return state.requests
+  }
+
+  state.isFailing = true
+
+  assert.deepEqual([await readAt(0), await readAt(5), await readAt(14), await readAt(15), await readAt(34)], [1, 2, 2, 3, 3])
+
+  await poller.settled()
+
+  assert.deepEqual(poller.sources().map(source => source.nextAttemptAt), [new Date(start + 35 * 60_000), new Date(start + 35 * 60_000)])
+  state.isFailing = false
+
+  assert.ok(await poller.read())
+  assert.equal(state.requests, 4)
+  assert.equal(await readAt(36), 5)
+
+  await poller.settled()
+
+  assert.deepEqual(poller.sources().map(source => source.nextAttemptAt), [null, null])
+
+  state.isFailing = true
+  state.error = new AppServerError('notFound', 'Couldn\'t start the Codex app server')
+
+  assert.deepEqual([await readAt(38), await readAt(38), await readAt(39)], [6, 7, 8])
   poller.dispose()
 })
 

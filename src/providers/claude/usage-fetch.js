@@ -47,19 +47,20 @@ function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs, needsInitia
  * A fetcher of Claude Code's usage, which runs one fetch at a time.
  * @typedef {object} UsageFetcher
  * @property {(state: CacheState, now: Date, intervalMs: number, needsInitialRead?: boolean) => void} fetchIfDue - Starts a fetch when one is due and none ran within the interval.
- * @property {() => Promise<void>} fetchNow - Fetches now, or joins the fetch already running; rejects when it fails.
+ * @property {() => Promise<void>} fetchNow - Fetches now, whatever the waits, or joins the fetch already running; rejects when it fails.
  */
 
 /**
  * Create a fetcher that runs Claude Code's usage fetch when it's due, or when asked, one at a time and at most once per interval when due.
  * @param {object} options - How to fetch, and what to tell.
- * @param {() => Promise<void>} options.fetch - Has Claude Code fetch the usage.
+ * @param {(how: { isManual: boolean }) => Promise<void>} options.fetch - Has Claude Code fetch the usage, told whether the user asked for it.
  * @param {() => void} options.onFetched - Called after a fetch succeeds, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a fetch starts or finishes.
  * @param {(message: string) => void} options.warn - Logs a new failure message once.
+ * @param {() => Date} [options.now] - Gives the current time for a fetch the user asks for, which tests move.
  * @returns {UsageFetcher} The fetcher.
  */
-function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, warn }) {
+function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, warn, now: currentTime = () => new Date() }) {
   /** The running fetch, when the last one started, and the last failure message. */
   let running = null
   let lastStartedAt = 0
@@ -68,14 +69,15 @@ function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, war
   /**
    * Start a fetch, or join the one running, logging a new failure message once.
    * @param {Date} now - The current time.
+   * @param {boolean} isManual - Whether the user asked for it.
    * @returns {Promise<void>} Resolves once the usage is fetched; rejects when the fetch fails.
    */
-  function start(now) {
+  function start(now, isManual) {
     if (running) return running
 
     lastStartedAt = now.getTime()
 
-    running = fetch()
+    running = fetch({ isManual })
       .then(() => {
         lastError = null
         onFetched()
@@ -109,15 +111,15 @@ function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, war
     fetchIfDue: (state, now, intervalMs, needsInitialRead = false) => {
       if (running || now.getTime() - lastStartedAt < intervalMs || !isFetchDue(state, now, intervalMs, needsInitialRead)) return
 
-      start(now).catch(() => {})
+      start(now, false).catch(() => {})
     },
 
     /**
-     * Fetch now, or join the fetch already running.
+     * Fetch now, whatever the waits, or join the fetch already running.
      * @returns {Promise<void>} Resolves once the usage is fetched; rejects when the fetch fails.
      */
-    fetchNow: () => start(new Date()),
+    fetchNow: () => start(currentTime(), true),
   }
 }
 
-export { createUsageFetcher, fetchIntervalMs, isFetchDue }
+export { createUsageFetcher, fetchIntervalMs, isFetchDue, minimumIntervalMs }

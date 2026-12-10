@@ -21,6 +21,7 @@ import { shownLimit } from '../../src/usage/levels.js'
 import { limitsObservedAt } from '../../src/usage/model.js'
 import { buildItemView } from '../../src/view/item-view.js'
 import { readFakeLog, writeFakeAgy, writeFakeAnswers } from '../support/fake-programs.js'
+import { fakeContext } from '../support/fake-vscode.js'
 
 /** The time used by snapshots and quota resets. */
 const now = new Date('2026-12-06T08:00:00Z')
@@ -606,4 +607,97 @@ test('keeps the terminal feed’s snapshots when its folder can’t be read, and
   assert.deepEqual(await usage.reread(), { outcome: 'answered', hasQuota: false })
   assert.equal(usage.latest(settings, [first], new Date()), null)
   assert.deepEqual(usage.sources(settings).map(state => [state.reason, state.readingAt]), [[null, read.readingAt]])
+})
+
+test('agy usage waits 5, 10 and 20 minutes while it fails, 5 again after a success or a missing agy, in a second window too, and a manual fetch runs while it waits', async t => {
+  /** The fake clock's start and minutes since, the answers in turn, and the runs made. */
+  const start = new Date('2026-12-11T09:00:00Z').getTime()
+  const clock = { minutes: 0 }
+  const answers = []
+  const runs = []
+
+  /** A failure past its deadline, one where `agy` isn't found, and a quota with a quarter used. */
+  const late = { outcome: 'failed', reason: 'timeout' }
+  const missing = { outcome: 'failed', reason: 'notFound' }
+  const quota = { outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }
+
+  /** Global state the windows share, and settings that fetch on their own. */
+  const { globalState } = fakeContext()
+  const settings = { tools: { gemini: { enabled: true } }, geminiCliPath: '/fake/agy', geminiStatusLineDirectory: null, geminiAutoFetch: true }
+
+  /**
+   * Create a focused window's controller on the fake clock, with no random part in its waits.
+   * @returns {ReturnType<typeof createGeminiUsage>} The controller.
+   */
+  const createWindow = () => createGeminiUsage({
+    /** Keep the window focused. */
+    isFocused: () => true,
+
+    /** The test observes runs directly. */
+    onChange: () => {},
+
+    /** The test does not open a hover. */
+    onFetchingChange: () => {},
+
+    /**
+     * Record a run at the fake time, and give the next answer.
+     * @returns {Promise<import('../../src/providers/gemini/cli.js').GeminiFetch>} The answer.
+     */
+    fetch: async () => {
+      runs.push(clock.minutes)
+      return answers.shift() ?? quota
+    },
+    planDirectory: path.join(os.tmpdir(), 'statumo-gemini-no-helper'),
+    globalState,
+    machineId: 'machine-a',
+
+    /**
+     * Read the fake clock.
+     * @returns {Date} The fake time.
+     */
+    now: () => new Date(start + clock.minutes * 60_000),
+
+    /**
+     * Give no random part.
+     * @returns {number} Zero.
+     */
+    random: () => 0,
+  })
+
+  /** The first window. */
+  const usage = createWindow()
+
+  t.after(() => usage.dispose())
+
+  /**
+   * Move the fake clock, and let the window run `agy usage` when it's due.
+   * @param {number} minutes - The minutes since the start.
+   * @returns {Promise<void>} Resolves once any run finishes.
+   */
+  const at = async minutes => {
+    clock.minutes = minutes
+    await usage.refreshIfDue()
+  }
+
+  answers.push(late, late, late, quota, missing, missing, missing, late, late)
+  usage.configure(settings)
+  await usage.fetchNow()
+
+  for (const minutes of [4, 5, 14, 15, 34, 35, 39, 40, 45, 50, 55, 60]) await at(minutes)
+
+  assert.deepEqual(runs, [0, 5, 15, 35, 40, 45, 50, 55, 60])
+  assert.deepEqual(usage.sources(settings)[0].nextAttemptAt, new Date(start + 70 * 60_000))
+
+  /** A second window, focused at minute 62 while the first waits. */
+  const other = createWindow()
+
+  t.after(() => other.dispose())
+  clock.minutes = 62
+  other.configure(settings)
+  await other.refreshIfDue()
+
+  assert.deepEqual(runs, [0, 5, 15, 35, 40, 45, 50, 55, 60])
+  assert.deepEqual(await other.fetchNow(), { outcome: 'answered', hasQuota: true })
+  assert.deepEqual(runs, [0, 5, 15, 35, 40, 45, 50, 55, 60, 62])
+  assert.equal(usage.sources(settings)[0].nextAttemptAt, null)
 })

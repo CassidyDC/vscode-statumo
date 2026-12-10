@@ -119,7 +119,7 @@ async function readPids(pidFolder, count) {
     }))
 
     return written.length === count && written.every(Boolean)
-  }, 10_000, `${count} runs to write their process IDs to ${pidFolder}`)
+  }, 20_000, `${count} runs to write their process IDs to ${pidFolder}`)
 
   return written
 }
@@ -384,8 +384,12 @@ test('stops every program still running when the extension stops, and waits unti
 })
 
 test('stops a program and a child that ignore SIGTERM at each launch site\'s deadline', { skip: isWindows }, async () => {
-  /** Each run, with a deadline long enough for the fake to start its child. */
-  const { runs, settled } = await startStubbornRuns('deadline', { timeoutMs: 3000 })
+  /**
+   * Each run, with a deadline long enough for the fake to start its child, even on a busy machine
+   * where starting seven Node programs at once takes seconds: a run stopped before it wrote its
+   * process IDs would leave nothing to check.
+   */
+  const { runs, settled } = await startStubbornRuns('deadline', { timeoutMs: 10_000 })
 
   await settled
   await assertStopped(runs, 5000)

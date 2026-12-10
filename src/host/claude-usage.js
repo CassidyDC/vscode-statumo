@@ -7,12 +7,14 @@ import * as vscode from 'vscode'
 import { createAccountReader, globalConfigPath } from '../providers/claude/account.js'
 import { fetchClaudeUsage } from '../providers/claude/cli.js'
 import { fetchClaudeResetGrants, summarizeResetGrants } from '../providers/claude/resets.js'
-import { createUsageFetcher, fetchIntervalMs } from '../providers/claude/usage-fetch.js'
+import { createUsageFetcher, fetchIntervalMs, minimumIntervalMs } from '../providers/claude/usage-fetch.js'
 import { readSettings } from '../settings.js'
+import { isWaiting, nextBackoff } from '../usage/backoff.js'
 import { programReason } from '../usage/reasons.js'
 import { createSourceTracker, readClock } from '../usage/sources.js'
 import { locateClaudeCli } from './claude-cli.js'
 import { createClaudeVersionStore } from './claude-version.js'
+import { createWaitStore } from './waits.js'
 
 /**
  * The latest reset read, kept for the account and config file it was made for. A read that answers,
@@ -42,11 +44,13 @@ const fetchInputs = Object.freeze(['usageFetch', 'usageResets'])
  * @param {ResetInventory | null} [options.resetInventory] - The reset read to start with, which tests use to seed the grants.
  * @param {typeof globalThis.fetch} [options.fetch] - Makes the reset request, which tests replace.
  * @param {import('../providers/claude/resets.js').KeychainOptions} [options.keychain] - Where the Keychain is read, which tests replace.
- * @param {{ get: (key: string) => unknown, update: (key: string, value: unknown) => Thenable<void> }} [options.globalState] - Statumo's global state, where the Claude Code version a fetch reads is saved.
- * @param {string} [options.machineId] - The machine's ID, which keys the saved version with the Claude config folder.
+ * @param {{ get: (key: string) => unknown, update: (key: string, value: unknown) => Thenable<void> }} [options.globalState] - Statumo's global state, where the Claude Code version a fetch reads, and each fetch input's wait after failures, are saved.
+ * @param {string} [options.machineId] - The machine's ID, which keys the saved version and waits with the Claude config folder.
+ * @param {() => Date} [options.now] - Gives the current time for the fetches and their waits, which tests move.
+ * @param {() => number} [options.random] - Gives the random part of a lengthened wait, from 0 up to 1, which tests fix.
  * @returns {{ readResets: (state: import('../providers/claude/usage-fetch.js').CacheState, settings: import('../settings.js').Settings, now: Date, accountUuid?: string | null) => (import('../providers/claude/resets.js').ClaudeResets | null), summarizeResets: (owner: { accountUuid: string | null, configFile: string }, now: Date) => (import('../providers/claude/resets.js').ClaudeResets | null), fetchNow: () => Promise<void>, sources: (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[], claudeVersion: (settings: import('../settings.js').Settings) => (import('./claude-version.js').SavedClaudeVersion | null) }} The reset reader, the summary of the kept grants, the fetch command, what the fetches last tried, and the Claude Code version last found.
  */
-function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null, fetch, keychain, globalState, machineId }) {
+function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: initialInventory = null, fetch, keychain, globalState, machineId, now: currentTime = () => new Date(), random = Math.random }) {
   /** Reads the account identity before and after a reset fetch. */
   const readAccount = createAccountReader()
 
@@ -56,8 +60,55 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   /** The Claude Code version last found for each config folder, kept for this machine, or null without global state. */
   const versions = globalState && machineId ? createClaudeVersionStore({ globalState, machineId }) : null
 
+  /** Each fetch input's wait after failures, and how long Anthropic asked Statumo to hold off, kept for this machine and each config folder. */
+  const waits = createWaitStore({ globalState, machineId })
+
   /** The latest reset read, including when the account's inventory was unavailable. */
   let resetInventory = initialInventory
+
+  /**
+   * Give when each fetch input's next automatic attempt is due, while it waits after failures or
+   * Anthropic asked Statumo to hold off, for a config folder. A hold from Anthropic holds off both,
+   * since `claude -p /usage` asks the same endpoint as the reset request.
+   * @param {string} configDirectory - The Claude config folder.
+   * @param {Date} now - The current time.
+   * @returns {{ usageFetch: Date | null, usageResets: Date | null }} When each is due, or null for one that doesn't wait.
+   */
+  function nextAttempts(configDirectory, now) {
+    /** The saved waits, and the hold while it lasts. */
+    const { sources, holdUntil } = waits.read(configDirectory)
+    const hold = holdUntil !== null && holdUntil > now.getTime() ? holdUntil : null
+
+    /**
+     * Give when one input's next automatic attempt is due.
+     * @param {string} id - The input's name.
+     * @returns {Date | null} When it's due, or null when it doesn't wait.
+     */
+    const due = id => {
+      /** When its wait after failures and the hold end. */
+      const ends = [isWaiting(sources[id], now) ? sources[id].nextAt : null, hold].filter(end => end !== null)
+
+      return ends.length ? new Date(Math.max(...ends)) : null
+    }
+    return { usageFetch: due('usageFetch'), usageResets: due('usageResets') }
+  }
+
+  /**
+   * Save one fetch input's wait after an attempt: longer after a failure that counts, and the
+   * normal one after anything else. A hold from Anthropic that has ended is dropped.
+   * @param {string} configDirectory - The Claude config folder.
+   * @param {string} id - The input's name.
+   * @param {Date} at - When the attempt began.
+   * @param {import('../usage/reasons.js').ReasonCode | null} reason - Why it failed, or null when it didn't.
+   * @param {number} intervalMs - The time between fetches.
+   * @returns {void}
+   */
+  function recordWait(configDirectory, id, at, reason, intervalMs) {
+    void waits.update(configDirectory, current => ({
+      sources: { ...current.sources, [id]: nextBackoff(current.sources[id], at, reason, Math.max(intervalMs, minimumIntervalMs), random) },
+      holdUntil: current.holdUntil !== null && current.holdUntil > at.getTime() ? current.holdUntil : null,
+    }))
+  }
 
   /**
    * Work out the reset summary from the grants last read for an account and config file, without
@@ -108,32 +159,49 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   /** The fetcher, which runs one fetch at a time. */
   const fetcher = createUsageFetcher({
     /**
-     * Find Claude Code's command line and have it fetch the usage.
+     * Find Claude Code's command line and have it fetch the usage, then read the resets unless the
+     * reset request waits after failures. A fetch the user asked for reads them whatever the wait.
+     * @param {object} how - How the fetch started.
+     * @param {boolean} how.isManual - Whether the user asked for it.
      * @returns {Promise<void>} Resolves once the usage is fetched.
      * @throws {Error} When there's no command line, or the fetch fails.
      */
-    fetch: async () => {
-      /** When the fetch began, by the wall clock and on the read clock, and the selected profile, Claude Code command line, and environment. */
-      const startedAt = new Date()
+    fetch: async ({ isManual }) => {
+      /** When the fetch began, by the wall clock and on the read clock, and the selected profile, its time between fetches, Claude Code command line, and environment. */
+      const startedAt = currentTime()
       const startedAtMs = readClock()
       const settings = readSettings()
       const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
+      const intervalMs = fetchIntervalMs(settings.claudeUsageRefreshMinutes)
       const located = await locateClaudeCli(settings)
 
       if (!located) {
         tracker.record('usageFetch', startedAt, { reason: 'notFound', durationMs: readClock() - startedAtMs })
+        recordWait(configDirectory, 'usageFetch', startedAt, 'notFound', intervalMs)
         throw new Error('Claude Code’s command line wasn’t found.')
       }
 
       try {
         await fetchClaudeUsage(located.cli, located.env)
       } catch (error) {
-        tracker.record('usageFetch', startedAt, { reason: programReason(error), durationMs: readClock() - startedAtMs })
+        /** Why the fetch failed. */
+        const reason = programReason(error)
+
+        tracker.record('usageFetch', startedAt, { reason, durationMs: readClock() - startedAtMs })
+        recordWait(configDirectory, 'usageFetch', startedAt, reason, intervalMs)
         throw error
       }
 
       // The fetch rewrites Claude Code's usage cache, which the reader reads as its own input.
       tracker.record('usageFetch', startedAt, { hasReading: true, durationMs: readClock() - startedAtMs })
+      recordWait(configDirectory, 'usageFetch', startedAt, null, intervalMs)
+
+      /** When the reset read began, by the wall clock, and whether it waits after failures, which only an automatic fetch respects. */
+      const resetReadAt = currentTime()
+      const resetsWait = !isManual && nextAttempts(configDirectory, resetReadAt).usageResets !== null
+
+      // While the reset request waits, the fetch runs `claude -p /usage` alone and keeps the grants as they are.
+      if (resetsWait) return
 
       /** The account that Claude Code just fetched usage for. */
       const account = await readAccount(configDirectory, usesConfigDirVariable)
@@ -145,8 +213,7 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
        */
       const onVersion = version => void versions?.save(configDirectory, version, new Date())
 
-      /** When the reset read began, by the wall clock and on the read clock, how it ended for this subscription, unless the reset read is off, how long it took, and the identity after the request. */
-      const resetReadAt = new Date()
+      /** When the reset read began on the read clock, how it ended for this subscription, unless the reset read is off, how long it took, and the identity after the request. */
       const resetStartedAt = readClock()
       const result = settings.claudeReadUsageResets && account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain, onVersion }) : null
       const resetMs = readClock() - resetStartedAt
@@ -155,12 +222,23 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
       // A read that sent nothing, as for a token Claude Code renews the next time it runs, isn't an attempt.
       if (result && result.outcome !== 'skipped') tracker.record('usageResets', resetReadAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.grants), durationMs: resetMs })
 
+      // An answer that the account is signed out, or a read that sent nothing, isn't a failure, so it keeps the normal wait.
+      if (result) recordWait(configDirectory, 'usageResets', resetReadAt, result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, intervalMs)
+
+      if (result?.retryAfterMs) {
+        /** When Anthropic's request to hold off ends. */
+        const holdUntil = resetReadAt.getTime() + result.retryAfterMs
+
+        void waits.update(configDirectory, saved => ({ ...saved, holdUntil: Math.max(saved.holdUntil ?? 0, holdUntil) }))
+      }
+
       resetInventory = result && account.accountUuid === current.accountUuid && current.access === 'subscription'
         ? nextInventory(result, { configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid })
         : null
     },
     onFetched: onChange,
     onFetchingChange,
+    now: currentTime,
 
     /**
      * Log a failed fetch.
@@ -174,12 +252,22 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
     /**
      * List what the fetches last tried: `claude -p /usage`, as `usageFetch`, switched off while
      * `statumo.claude.usageRefreshMinutes` is 0, and the reset request, as `usageResets`, switched off
-     * while `statumo.claude.readUsageResets` is. An answer without an eligible reset program gives no
-     * reading, as for an account outside the program.
+     * while `statumo.claude.readUsageResets` is, each with when its next automatic attempt is due
+     * while it waits. An answer without an eligible reset program gives no reading, as for an account
+     * outside the program.
      * @param {import('../settings.js').Settings} settings - The current settings.
      * @returns {import('../usage/sources.js').SourceState[]} Each input's state.
      */
-    sources: settings => tracker.list().map(state => ({ ...state, isOff: state.id === 'usageFetch' ? fetchIntervalMs(settings.claudeUsageRefreshMinutes) === 0 : !settings.claudeReadUsageResets })),
+    sources: settings => {
+      /** When each input's next automatic attempt is due while it waits. */
+      const due = nextAttempts(settings.claudeProfile.configDirectory, currentTime())
+
+      return tracker.list().map(state => ({
+        ...state,
+        nextAttemptAt: due[state.id] ?? null,
+        isOff: state.id === 'usageFetch' ? fetchIntervalMs(settings.claudeUsageRefreshMinutes) === 0 : !settings.claudeReadUsageResets,
+      }))
+    },
 
     /**
      * Give the Claude Code version Statumo last found for the selected config folder on this machine,
@@ -192,6 +280,8 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
     /**
      * Give the hover the current account's resets and refresh usage when the focused window is due.
      * While `statumo.claude.readUsageResets` is off, no first reset read is due and there are no resets.
+     * No fetch starts while `claude -p /usage` waits after failures or Anthropic asked Statumo to hold
+     * off, and no first reset read is due while the reset request waits.
      * @param {import('../providers/claude/usage-fetch.js').CacheState} state - What the Claude reader saw.
      * @param {import('../settings.js').Settings} settings - The current settings.
      * @param {Date} now - The current time.
@@ -206,12 +296,13 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
       // With the reset read off, forget the grants, so turning it back on reads them first.
       if (!settings.claudeReadUsageResets) resetInventory = null
 
-      /** Whether this subscription has already had a reset read in this window. */
+      /** Whether this subscription has already had a reset read in this window, and when each fetch input's next automatic attempt is due while it waits. */
       const subscription = Boolean(accountUuid && state.access === 'subscription')
       const hasRead = subscription && resetInventory?.accountUuid === accountUuid && resetInventory.configFile === configFile
+      const due = nextAttempts(configDirectory, now)
 
-      if (vscode.window.state.focused) {
-        fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead && settings.claudeReadUsageResets)
+      if (vscode.window.state.focused && !due.usageFetch) {
+        fetcher.fetchIfDue(state, now, fetchIntervalMs(settings.claudeUsageRefreshMinutes), subscription && !hasRead && settings.claudeReadUsageResets && !due.usageResets)
       }
 
       return hasRead ? summarizeResets({ accountUuid, configFile }, now) : null

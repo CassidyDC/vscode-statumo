@@ -150,8 +150,8 @@ async function writeProfile({ credentials = true, expiresAt = Date.now() + 3_600
 }
 
 /**
- * Make a stub of `fetch` that answers each request with the next answer: a status and body, or an error it throws.
- * @param {({ status: number, body?: unknown } | Error)[]} answers - The answers, in order.
+ * Make a stub of `fetch` that answers each request with the next answer: a status, body and headers, or an error it throws.
+ * @param {({ status: number, body?: unknown, headers?: Record<string, string> } | Error)[]} answers - The answers, in order.
  * @returns {{ fetch: typeof globalThis.fetch, requests: string[] }} The stub, and the token each request sent.
  */
 function stubFetch(answers) {
@@ -173,7 +173,7 @@ function stubFetch(answers) {
       /** The answer to give. */
       const answer = answers.shift()
       if (answer instanceof Error) throw answer
-      return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status })
+      return new Response(JSON.stringify(answer.body ?? {}), { status: answer.status, headers: answer.headers })
     },
   }
 }
@@ -187,9 +187,10 @@ function stubFetch(answers) {
  * @param {() => void} [options.onChange] - Called after each fetch.
  * @param {object} [options.globalState] - Statumo's global state, where the Claude Code version is saved.
  * @param {string} [options.version] - The version the fake Claude Code prints.
+ * @param {() => Date} [options.now] - Gives the time the fetches and their waits go by.
  * @returns {Promise<ReturnType<typeof createClaudeUsage>>} The controller.
  */
-async function createResetController({ fetch, keychain = { platform: 'linux' }, resetInventory = null, onChange = () => {}, globalState, version }) {
+async function createResetController({ fetch, keychain = { platform: 'linux' }, resetInventory = null, onChange = () => {}, globalState, version, now }) {
   /** The fake extension's folder. */
   const extensionPath = await writeFakeExtension(root, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, { logPath, ...(version && { version }) }))
 
@@ -209,6 +210,13 @@ async function createResetController({ fetch, keychain = { platform: 'linux' }, 
     resetInventory,
     globalState,
     machineId: 'machine-a',
+    now,
+
+    /**
+     * Give no random part, so waits are exact.
+     * @returns {number} Zero.
+     */
+    random: () => 0,
   })
 }
 
@@ -276,8 +284,8 @@ test('lists each fetch’s last attempt, success, reading and failure, switched 
   const usage = await createResetController({ fetch: stub.fetch, globalState, version: '2.1.330' })
 
   assert.deepEqual(usage.sources(settings), [
-    { id: 'usageFetch', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
-    { id: 'usageResets', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
+    { id: 'usageFetch', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, nextAttemptAt: null, isOff: false },
+    { id: 'usageResets', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, nextAttemptAt: null, isOff: false },
   ])
 
   /** When the first fetch began, at the earliest. */
@@ -510,4 +518,142 @@ test('with statumo.claude.readUsageResets off, or of the wrong type, sends no re
 
     await fs.rm(logPath, { force: true })
   }
+})
+
+/**
+ * Count the fake Claude Code's usage fetches.
+ * @returns {Promise<number>} How many ran.
+ */
+async function countUsageFetches() {
+  return (await readFakeLog(logPath)).filter(run => run.args.at(-1) === '/usage').length
+}
+
+test('a 429 with Retry-After holds off the automatic fetch and the reset request for up to an hour, in a second window and after a reload, while a manual fetch still runs', { skip: process.platform === 'win32' }, async t => {
+  clearOverrides(t)
+  await writeProfile()
+  await fs.rm(logPath, { force: true })
+
+  /** The fake clock's start and minutes since, the global state every window shares, and the answers: a 429 asking for an hour, then two resets twice. */
+  const start = new Date('2026-12-11T09:00:00Z').getTime()
+  const clock = { minutes: 0 }
+  const { globalState } = fakeContext()
+  const stub = stubFetch([{ status: 429, headers: { 'Retry-After': '3600' } }, { status: 200, body: grantsAnswer }, { status: 200, body: grantsAnswer }])
+
+  /**
+   * Read the fake clock.
+   * @returns {Date} The fake time.
+   */
+  const now = () => new Date(start + clock.minutes * 60_000)
+
+  /** Resolves after a fetch in the reloaded window. */
+  const fetched = Promise.withResolvers()
+
+  /** The first window, and a second one, on the fake clock. */
+  const first = await createResetController({ fetch: stub.fetch, globalState, now })
+  const second = await createResetController({ fetch: stub.fetch, globalState, now })
+
+  /** A window after a reload, on the fake clock. */
+
+  const reloaded = await createResetController({
+    fetch: stub.fetch,
+    globalState,
+    now,
+
+    /**
+     * Note that a fetch finished.
+     * @returns {void}
+     */
+    onChange: () => fetched.resolve(),
+  })
+
+  /**
+   * Give what the Claude reader sees at the fake time: a cache 20 minutes old, and Claude Code used since.
+   * @returns {import('../../src/providers/claude/usage-fetch.js').CacheState} The state.
+   */
+  const dueState = () => ({ cachedAt: new Date(now().getTime() - 20 * 60_000), activeAt: new Date(now().getTime() - 60_000), access: 'subscription' })
+
+  window.state.focused = true
+  await first.fetchNow()
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [1, 1])
+
+  clock.minutes = 30
+  second.readResets(dueState(), settings, now(), owner.accountUuid)
+  clock.minutes = 59
+  reloaded.readResets(dueState(), settings, now(), owner.accountUuid)
+  await delay(200)
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [1, 1])
+  assert.deepEqual(reloaded.sources(settings).map(state => [state.id, state.nextAttemptAt]), [['usageFetch', new Date(start + 60 * 60_000)], ['usageResets', new Date(start + 60 * 60_000)]])
+
+  await second.fetchNow()
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [2, 2])
+
+  clock.minutes = 61
+  reloaded.readResets(dueState(), settings, now(), owner.accountUuid)
+  await fetched.promise
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [3, 3])
+  assert.deepEqual(reloaded.sources(settings).map(state => state.nextAttemptAt), [null, null])
+})
+
+test('a failing reset request waits longer on its own, and while it waits the automatic fetch runs claude -p alone and keeps the grants', { skip: process.platform === 'win32' }, async t => {
+  clearOverrides(t)
+  await writeProfile()
+  await fs.rm(logPath, { force: true })
+
+  /** The fake clock's start and minutes since, and the stub, whose every reset request fails. */
+  const start = new Date('2026-12-11T09:00:00Z').getTime()
+  const clock = { minutes: 0 }
+  const stub = stubFetch([{ status: 200, body: grantsAnswer }, new TypeError('fetch failed'), new TypeError('fetch failed')])
+
+  /**
+   * Read the fake clock.
+   * @returns {Date} The fake time.
+   */
+  const now = () => new Date(start + clock.minutes * 60_000)
+
+  /** Resolves after each fetch. */
+  let fetched = Promise.withResolvers()
+
+  /** The controller. */
+  const usage = await createResetController({
+    fetch: stub.fetch,
+    now,
+
+    /**
+     * Note that a fetch finished.
+     * @returns {void}
+     */
+    onChange: () => fetched.resolve(),
+  })
+
+  /**
+   * Move the fake clock, and run the fetch that's due with Claude Code used a minute before.
+   * @param {number} minutes - The minutes since the start.
+   * @returns {Promise<void>} Resolves once the fetch finishes.
+   */
+  const fetchAt = async minutes => {
+    clock.minutes = minutes
+    fetched = Promise.withResolvers()
+    usage.readResets({ cachedAt: new Date(now().getTime() - 20 * 60_000), activeAt: new Date(now().getTime() - 60_000), access: 'subscription' }, settings, now(), owner.accountUuid)
+    await fetched.promise
+
+    // The fetcher lets the next fetch start only once this one has settled, just after it reports success.
+    await delay(10)
+  }
+
+  window.state.focused = true
+  await usage.fetchNow()
+  await fetchAt(16)
+  await fetchAt(32)
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [3, 3])
+
+  await fetchAt(48)
+
+  assert.deepEqual([await countUsageFetches(), stub.requests.length], [4, 3])
+  assert.deepEqual(usage.sources(settings).map(state => [state.id, state.reason, state.nextAttemptAt]), [['usageFetch', null, null], ['usageResets', 'unreachable', new Date(start + (32 + 30) * 60_000)]])
+  assert.equal(usage.summarizeResets(owner, now()).availableCount, 2)
 })

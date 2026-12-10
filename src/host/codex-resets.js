@@ -11,6 +11,7 @@ import { consumeReset, createLivePoller, mergeLiveStatus, readLiveStatus } from 
 import { createRememberedReset, forgetDamagedReset, forgetRememberedReset, readRememberedReset, rememberedResetPath, resolveResetAccount, rewriteRememberedReset } from '../providers/codex/remembered-reset.js'
 import { createSourceTracker, readClock, timeRead } from '../usage/sources.js'
 import { formatReset } from '../view/format.js'
+import { createCodexWaits } from './codex-waits.js'
 import { createSharedCodexStatus } from './shared-codex-status.js'
 
 /**
@@ -113,7 +114,8 @@ function notSentText(reason) {
  * Create the Codex live status poller, and the commands that read it now and use a usage reset.
  * @param {object} options - Where settings come from, and what to tell.
  * @param {() => import('../settings.js').Settings} options.readSettings - Reads the current settings.
- * @param {string} [options.storageDirectory] - The profile folder where windows share live readings.
+ * @param {string} [options.storageDirectory] - The profile folder where windows share live readings, and how long the app server's automatic reads wait after failures.
+ * @param {string} [options.machineId] - The machine's ID, which keys each Codex home's wait with the home.
  * @param {() => boolean} options.isFocused - Whether the window has focus.
  * @param {() => void} options.onChange - Called after each live read, and by the fetch command while the app server is off, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a live read starts or finishes.
@@ -123,7 +125,7 @@ function notSentText(reason) {
  * @param {() => Date} [options.now] - Gives the current time for the reset command's remembered reset, which tests move.
  * @returns {{ latest: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, readIfOld: () => Promise<void>, fetchNow: () => Promise<void>, useReset: () => Promise<void>, sources: (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[], dispose: () => void }} The poller, the commands, and what the live reads last tried.
  */
-function createCodexResets({ readSettings, storageDirectory, isFocused, onChange, onFetchingChange, log, account = createCodexAccount(), requestTimeoutMs, now = () => new Date() }) {
+function createCodexResets({ readSettings, storageDirectory, machineId = '', isFocused, onChange, onFetchingChange, log, account = createCodexAccount(), requestTimeoutMs, now = () => new Date() }) {
   /** This window's random ID, which names it in the requests of a remembered reset. */
   const windowId = randomUUID()
 
@@ -176,11 +178,12 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   /** The shared cache's last read, as an input with its attempt, success, reading, and failure. */
   const sharedTracker = createSourceTracker(['sharedStatus'])
 
-  /** The live status poller. */
+  /** The live status poller, whose automatic reads wait longer while the app server keeps failing, in every window. */
   const poller = createLivePoller({
     getTarget,
     isWanted: isFocused,
     onFetchingChange,
+    ...(storageDirectory && { waits: createCodexWaits(storageDirectory, machineId) }),
 
     /**
      * Share a successful read and redraw this window.
@@ -228,7 +231,8 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   }
 
   /**
-   * Fetch while focused if neither this window nor another has a recent reading.
+   * Fetch while focused if neither this window nor another has a recent reading, unless the app
+   * server's reads wait after failures.
    * @returns {Promise<void>} Resolves after any needed read.
    */
   async function readIfOld() {
@@ -236,7 +240,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
     const home = getTarget()?.home
     const status = home ? await latest(home) : null
 
-    if (home && isFocused() && (!status || Date.now() - status.readAt.getTime() > focusReadAgeMs)) await poller.read()
+    if (home && isFocused() && (!status || Date.now() - status.readAt.getTime() > focusReadAgeMs)) await poller.read({ isAutomatic: true })
   }
 
   /**
@@ -260,7 +264,7 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
           try {
             latest = await readLiveStatus(target.request, startedAt, target.readAccess)
           } catch (error) {
-            poller.fail(error, startedAt, readClock() - startedAtMs)
+            poller.fail(error, startedAt, readClock() - startedAtMs, target.home)
             return null
           }
 

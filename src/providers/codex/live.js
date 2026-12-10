@@ -3,6 +3,7 @@
  * @file Read the account's current rate limits and usage resets from the Codex app server, and use a reset.
  */
 
+import { isWaiting, nextBackoff } from '../../usage/backoff.js'
 import { emptyLimits, finiteOrNull, hasLimits as hasAnyLimit, keepLimit, makeLimit } from '../../usage/model.js'
 import { programReason } from '../../usage/reasons.js'
 import { createSourceTracker, readClock } from '../../usage/sources.js'
@@ -346,6 +347,42 @@ function liveReason(error) {
 }
 
 /**
+ * Where the app server's wait after failures is kept for each Codex home, so every window waits.
+ * @typedef {object} LiveWaits
+ * @property {(home: string) => Promise<import('../../usage/backoff.js').Backoff | null>} read - Reads a home's wait, or null when it doesn't wait.
+ * @property {(home: string, backoff: import('../../usage/backoff.js').Backoff | null) => Promise<void>} write - Saves a home's wait, or forgets it with null.
+ */
+
+/**
+ * Keep waits in memory, for a poller with nowhere to share them.
+ * @returns {LiveWaits} The waits.
+ */
+function memoryWaits() {
+  /** Each home's wait. */
+  const waits = new Map()
+
+  return {
+    /**
+     * Read a home's wait.
+     * @param {string} home - The Codex home folder.
+     * @returns {Promise<import('../../usage/backoff.js').Backoff | null>} The wait, or null.
+     */
+    read: async home => waits.get(home) ?? null,
+
+    /**
+     * Save a home's wait, or forget it.
+     * @param {string} home - The Codex home folder.
+     * @param {import('../../usage/backoff.js').Backoff | null} backoff - The wait, or null.
+     * @returns {Promise<void>} Resolves once saved.
+     */
+    write: async (home, backoff) => {
+      if (backoff) waits.set(home, backoff)
+      else waits.delete(home)
+    },
+  }
+}
+
+/**
  * Keep the latest live status for display, reading it again every few minutes while it's wanted.
  *
  * The status belongs to the Codex home folder it was read from, and is dropped when the folder changes.
@@ -353,6 +390,10 @@ function liveReason(error) {
  * own read time, while the other part still replaces its value.
  * A read without the reset details keeps the last ones on display while the folder and the count are unchanged.
  * The kept details are for display only: using a reset reads its own status first.
+ *
+ * While the app server keeps failing, the timer's reads and the reads on focus wait longer: each
+ * failure after the first doubles the wait, up to an hour. A read the user asks for always runs, and
+ * its outcome counts like any other. A Codex program that isn't found keeps the normal wait.
  * @param {object} options - How to read, and what to tell.
  * @param {() => LiveTarget | null} options.getTarget - Gives the current target, or null while Codex is off.
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
@@ -361,9 +402,12 @@ function liveReason(error) {
  * @param {(message: string) => void} options.warn - Logs a new failure once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
  * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each read.
- * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], dispose: () => void }} The poller.
+ * @param {LiveWaits} [options.waits] - Where the wait after failures is kept for each home, by default in memory.
+ * @param {() => Date} [options.now] - Gives the current time for each read and wait, which tests move.
+ * @param {() => number} [options.random] - Gives the random part of a lengthened wait, from 0 up to 1, which tests fix.
+ * @returns {{ latest: () => LiveStatus | null, read: (how?: { isAutomatic?: boolean }) => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null, home?: string | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], settled: () => Promise<void>, dispose: () => void }} The poller.
  */
-function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000, clock = readClock }) {
+function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000, clock = readClock, waits = memoryWaits(), now: currentTime = () => new Date(), random = Math.random }) {
   /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
   let status = null
   let statusHome = null
@@ -378,6 +422,48 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
   /** Each part's last attempt, success, reading, and failure, as `appServerLimits` and `appServerResets`. */
   const tracker = createSourceTracker(['appServerLimits', 'appServerResets'])
+
+  /** The wait last read or saved, and the home it belongs to, and the saves in order. */
+  let lastWait = { home: null, backoff: null }
+  let waitWrites = Promise.resolve()
+
+  /**
+   * Save a home's wait after a read: longer after a failure that counts, and the normal one after
+   * anything else. The count goes on from the wait saved by any window.
+   * @param {string | null | undefined} home - The Codex home folder the read went to.
+   * @param {Date} at - When the read began.
+   * @param {import('../../usage/reasons.js').ReasonCode | null} reason - Why it failed, or null when it didn't.
+   * @returns {void}
+   */
+  function recordWait(home, at, reason) {
+    if (!home) return
+
+    waitWrites = waitWrites
+      .then(async () => {
+        /** The wait after this read. */
+        const backoff = nextBackoff(await waits.read(home), at, reason, intervalMs, random)
+
+        lastWait = { home, backoff }
+        await waits.write(home, backoff)
+      })
+      .catch(error => warn(`Couldn't save how long to wait before reading Codex's live usage again: ${error instanceof Error ? error.message : String(error)}`))
+  }
+
+  /**
+   * Whether a home's automatic reads wait after failures, by the wait any window saved.
+   * @param {string} home - The Codex home folder.
+   * @returns {Promise<boolean>} True while they wait.
+   */
+  async function waitsFor(home) {
+    await waitWrites
+
+    /** The saved wait. */
+    const backoff = await waits.read(home).catch(() => null)
+
+    lastWait = { home, backoff }
+
+    return isWaiting(backoff, currentTime())
+  }
 
   /**
    * Drop the status on display when it belongs to another home folder.
@@ -442,6 +528,9 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     tracker.record('appServerLimits', next.readAt, { reason: lastFailures.limits, hasReading: Boolean(next.limits && hasAnyLimit(next.limits)), durationMs })
     tracker.record('appServerResets', next.readAt, { reason: lastFailures.resets, hasReading: Boolean(next.resets), durationMs })
 
+    // An answer counts as a failure only when neither part can be read.
+    recordWait(home, next.readAt, hasLimits || hasResets ? null : 'invalidResponse')
+
     /** Which parts couldn't be read, those of them with a value kept from an earlier read, and the rest. */
     const unread = [!hasLimits && 'limits', !hasResets && 'usage resets'].filter(Boolean)
     const kept = [!hasLimits && keptLimits && 'limits', !hasResets && last && 'usage resets'].filter(Boolean)
@@ -459,9 +548,10 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
    * @param {unknown} error - The failure.
    * @param {Date} [attemptedAt] - When the read that failed began.
    * @param {number | null} [durationMs] - How long the read took, in milliseconds, or null when it wasn't timed.
+   * @param {string | null} [home] - The Codex home folder the read went to, by default the current one.
    * @returns {void}
    */
-  function fail(error, attemptedAt = new Date(), durationMs = null) {
+  function fail(error, attemptedAt = currentTime(), durationMs = null, home = getTarget()?.home ?? null) {
     /** The failure's reason code and text. */
     const reason = liveReason(error)
     const text = error instanceof Error ? error.message : String(error)
@@ -469,14 +559,18 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     lastFailures = { limits: reason, resets: reason }
     tracker.record('appServerLimits', attemptedAt, { reason, durationMs })
     tracker.record('appServerResets', attemptedAt, { reason, durationMs })
+    recordWait(home, attemptedAt, reason)
     report(`${reason}:${text}`, `Couldn't read Codex's live usage: ${logText(text)}`)
   }
 
   /**
-   * Read the status now, sharing a read already in flight for the same home folder.
-   * @returns {Promise<LiveStatus | null>} This read's status, or null when it fails or Codex is off.
+   * Read the status now, sharing a read already in flight for the same home folder. An automatic
+   * read, from the timer or on focus, doesn't run while the home waits after failures.
+   * @param {object} [how] - What started the read.
+   * @param {boolean} [how.isAutomatic] - Whether the timer or a focus started it, rather than the user.
+   * @returns {Promise<LiveStatus | null>} This read's status, or null when it fails, waits, or Codex is off.
    */
-  function read() {
+  function read({ isAutomatic = false } = {}) {
     /** Where the read goes, or null while Codex is off. */
     const target = getTarget()
 
@@ -486,8 +580,22 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     if (inFlight?.home === target.home) return inFlight.promise
 
+    if (!isAutomatic) return start(target)
+
+    return waitsFor(target.home).then(waiting => {
+      if (waiting || getTarget()?.home !== target.home) return null
+      return inFlight?.home === target.home ? inFlight.promise : start(target)
+    })
+  }
+
+  /**
+   * Start a read for a target.
+   * @param {LiveTarget} target - Where the read goes.
+   * @returns {Promise<LiveStatus | null>} This read's status, or null when it fails.
+   */
+  function start(target) {
     /** When the read began, by the wall clock and on the poller's clock. */
-    const startedAt = new Date()
+    const startedAt = currentTime()
     const startedAtMs = clock()
 
     /** The read. */
@@ -500,7 +608,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
         return next
       } catch (error) {
-        fail(error, startedAt, clock() - startedAtMs)
+        fail(error, startedAt, clock() - startedAtMs, target.home)
         return null
       }
     })().finally(() => {
@@ -518,7 +626,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
   /** The timer that reads the status again. */
   const timer = setInterval(() => {
-    if (isWanted()) void read()
+    if (isWanted()) void read({ isAutomatic: true })
   }, intervalMs)
 
   return {
@@ -538,11 +646,23 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     failures: () => ({ ...lastFailures }),
 
     /**
-     * List each part's last attempt, success, reading, and failure. An answer with no limits, as for
-     * an API-key sign-in, succeeds and gives no reading.
+     * List each part's last attempt, success, reading, and failure, and when the next automatic read
+     * is due while the current home waits after failures. An answer with no limits, as for an
+     * API-key sign-in, succeeds and gives no reading.
      * @returns {import('../../usage/sources.js').SourceState[]} The states of `appServerLimits` and `appServerResets`.
      */
-    sources: tracker.list,
+    sources: () => {
+      /** When the next automatic read is due, by the wait last read or saved for the current home. */
+      const nextAttemptAt = lastWait.home === getTarget()?.home && isWaiting(lastWait.backoff, currentTime()) ? new Date(lastWait.backoff.nextAt) : null
+
+      return tracker.list().map(state => ({ ...state, nextAttemptAt }))
+    },
+
+    /**
+     * Wait until every wait after failures is saved.
+     * @returns {Promise<void>} Resolves once saved.
+     */
+    settled: () => waitWrites,
 
     /**
      * Stop reading.

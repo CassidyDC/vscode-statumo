@@ -35,6 +35,7 @@ async function timeRead(read, clock = readClock) {
  * @property {Date | null} succeededAt - When the last attempt that succeeded ran, or null before the first.
  * @property {Date | null} readingAt - When the input last gave a reading. A read that succeeds and gives nothing leaves it as it was, so a recent success beside an old reading can mean a provider renamed something Statumo can't tell from an empty reading.
  * @property {import('./reasons.js').ReasonCode | null} reason - Why the last attempt failed, or null when it didn't.
+ * @property {Date | null} [nextAttemptAt] - When the next automatic attempt is due while the input waits after failures, or because the provider asked Statumo to hold off, or null while it doesn't wait. Only inputs Statumo tries on a timer have it.
  * @property {boolean} [isOff] - Whether a setting switched the input off.
  * @property {string} [version] - The program version a reason of `unsupportedVersion` is about, as Statumo found it.
  */

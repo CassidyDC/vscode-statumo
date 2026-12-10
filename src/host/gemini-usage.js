@@ -9,7 +9,9 @@ import { fetchGeminiLimits } from '../providers/gemini/cli.js'
 import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../providers/gemini/index.js'
 import { createSnapshotReader, snapshotFolder } from '../providers/gemini/snapshots.js'
 import { refreshIntervalMs } from '../refresh.js'
+import { isWaiting, nextBackoff } from '../usage/backoff.js'
 import { createSourceTracker, readClock } from '../usage/sources.js'
+import { createWaitStore } from './waits.js'
 
 /** How often a focused window can refresh the CLI account's quota. */
 const quotaIntervalMs = 5 * 60_000
@@ -28,9 +30,14 @@ const quotaIntervalMs = 5 * 60_000
  * @param {typeof createSnapshotReader} [options.createReader] - Creates the reader of one folder's terminal snapshots, which keeps what it read between passes.
  * @param {typeof fetchGeminiLimits} [options.fetch] - Query the Antigravity CLI account.
  * @param {string} [options.planDirectory] - The status-line helper's default folder, read for the plan when the CLI supplies the quota.
+ * @param {{ get: (key: string) => unknown, update: (key: string, value: unknown) => Thenable<void> }} [options.globalState] - Statumo's global state, where the quota command's wait after failures is saved.
+ * @param {string} [options.machineId] - The machine's ID, which keys the saved wait with Antigravity's folder.
+ * @param {string} [options.waitFolder] - Antigravity's folder, which keys the saved wait.
+ * @param {() => Date} [options.now] - Gives the current time for the quota command's attempts and waits, which tests move.
+ * @param {() => number} [options.random] - Gives the random part of a lengthened wait, from 0 up to 1, which tests fix.
  * @returns {object} The controller and its lifecycle operations.
  */
-function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader = createSnapshotReader, fetch = fetchGeminiLimits, planDirectory = path.join(os.homedir(), snapshotFolder) }) {
+function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader = createSnapshotReader, fetch = fetchGeminiLimits, planDirectory = path.join(os.homedir(), snapshotFolder), globalState, machineId, waitFolder = path.join(os.homedir(), '.gemini'), now: currentTime = () => new Date(), random = Math.random }) {
   /** The current settings generation and its periodic refresh. */
   let profile = null
   let timer = null
@@ -38,8 +45,34 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
   /** The quota command and the terminal feed's folder, as inputs with their last attempt, how long it took, success, reading, and failure. */
   const tracker = createSourceTracker(['cli', 'terminal'])
 
+  /** The quota command's wait after failures, kept for this machine and Antigravity's folder. */
+  const waits = createWaitStore({ globalState, machineId })
+
   /** The reader of the helper's default folder, created when the plan is first read. */
   let planReader = null
+
+  /**
+   * Save the quota command's wait after an attempt: longer after a failure that counts, and the
+   * normal one after anything else, such as an answer that the account is signed out.
+   * @param {Date} at - When the attempt began.
+   * @param {import('../usage/reasons.js').ReasonCode | null} reason - Why it failed, or null when it didn't.
+   * @returns {void}
+   */
+  function recordWait(at, reason) {
+    void waits.update(waitFolder, saved => ({ ...saved, sources: { ...saved.sources, cli: nextBackoff(saved.sources.cli, at, reason, quotaIntervalMs, random) } }))
+  }
+
+  /**
+   * Give when the quota command's next automatic attempt is due while it waits after failures.
+   * @param {Date} now - The current time.
+   * @returns {Date | null} When it's due, or null while it doesn't wait.
+   */
+  function nextAttemptAt(now) {
+    /** The saved wait. */
+    const backoff = waits.read(waitFolder).sources.cli
+
+    return isWaiting(backoff, now) ? new Date(backoff.nextAt) : null
+  }
 
   /**
    * Read the plan the status-line helper last saw, since `agy usage` doesn't report one.
@@ -75,7 +108,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
 
     selected.running = (async () => {
       /** When this attempt began, used separately from the successful reading time. */
-      selected.attemptedAt = Date.now()
+      selected.attemptedAt = currentTime().getTime()
 
       /** The attempt's time, for the input it tries, and when it began on the read clock. */
       const attemptedAt = new Date(selected.attemptedAt)
@@ -116,8 +149,12 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
           selected.failure = result.reason ?? null
         }
 
+        /** Why the command failed, or null when it answered or said the account is signed out. */
+        const reason = result.outcome === 'failed' ? result.reason ?? 'unexpected' : null
+
         // An answer without Gemini's buckets is what an account without Gemini quota gets, so it gives no reading.
-        tracker.record('cli', attemptedAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.limits?.fiveHour || result.limits?.sevenDay), durationMs })
+        tracker.record('cli', attemptedAt, { reason, hasReading: Boolean(result.limits?.fiveHour || result.limits?.sevenDay), durationMs })
+        recordWait(attemptedAt, reason)
 
         return { outcome: result.outcome, hasQuota: hasQuota(selected) }
       } catch (error) {
@@ -127,6 +164,8 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
 
         selected.failure = error?.code === 'EACCES' || error?.code === 'EPERM' ? 'unreadable' : 'unexpected'
         tracker.record(selected.directory ? 'terminal' : 'cli', attemptedAt, { reason: selected.failure, durationMs: readClock() - startedAt })
+
+        if (!selected.directory) recordWait(attemptedAt, selected.failure)
 
         return { outcome: 'failed', hasQuota: hasQuota(selected) }
       } finally {
@@ -144,11 +183,15 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
   }
 
   /**
-   * Refresh local snapshots, or refresh the CLI quota if the focused window is due for a fetch.
+   * Refresh local snapshots, or refresh the CLI quota if the focused window is due for a fetch and
+   * the quota command doesn't wait after failures in any window.
    * @returns {Promise<GeminiRefresh>} How the read ended, or null when none was due.
    */
   function refreshIfDue() {
-    if (profile?.directory || (profile?.automatic && isFocused() && Date.now() - profile.attemptedAt >= quotaIntervalMs)) {
+    /** The current time. */
+    const now = currentTime()
+
+    if (profile?.directory || (profile?.automatic && isFocused() && now.getTime() - profile.attemptedAt >= quotaIntervalMs && !nextAttemptAt(now))) {
       return refresh(profile)
     }
 
@@ -213,7 +256,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
   /**
    * List what the active source last tried: the terminal feed's folder, as `terminal`, while
    * `statumo.gemini.statusLineDirectory` is set, and otherwise `agy usage`, as `cli`, switched off
-   * while `statumo.gemini.autoFetch` is.
+   * while `statumo.gemini.autoFetch` is, with when its next automatic attempt is due while it waits.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @returns {import('../usage/sources.js').SourceState[]} The active input's state.
    */
@@ -221,7 +264,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
     /** The active input's name. */
     const id = settings.geminiStatusLineDirectory ? 'terminal' : 'cli'
 
-    return tracker.list().filter(state => state.id === id).map(state => (id === 'cli' ? { ...state, isOff: !settings.geminiAutoFetch } : state))
+    return tracker.list().filter(state => state.id === id).map(state => (id === 'cli' ? { ...state, nextAttemptAt: nextAttemptAt(currentTime()), isOff: !settings.geminiAutoFetch } : state))
   }
 
   /** Cancel the current source and release its timer. */

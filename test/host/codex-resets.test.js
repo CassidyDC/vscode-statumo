@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { createCodexResets } from '../../src/host/codex-resets.js'
+import { createCodexWaits } from '../../src/host/codex-waits.js'
 import { fingerprintAccount } from '../../src/providers/codex/account.js'
 import { forgetRememberedReset, readRememberedReset, rememberedResetPath, rewriteRememberedReset } from '../../src/providers/codex/remembered-reset.js'
 import { createTools } from '../../src/providers/index.js'
@@ -1295,4 +1296,43 @@ test('with statumo.codex.readAppServer off, starts no app server, shows the logs
     'Statumo shows the limits in Codex’s session logs, since `statumo.codex.readAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.',
     'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.readAppServer` is off. Turn the setting on to use a reset.',
   ])
+})
+
+test('while the app server waits after failures, no window reads it on focus, and the fetch command and the reset command\'s fresh read still run and count', async t => {
+  /** The shared storage folder, the Codex home, and the wait another window saved after three failures. */
+  const storage = mkdtempSync(path.join(root, 'storage-'))
+  const home = newHome()
+  const waits = createCodexWaits(storage, '')
+
+  await waits.write(home, { failures: 3, nextAt: Date.now() + 3_600_000 })
+
+  /** The fake Codex's log, whose every read fails, and two focused windows. */
+  const logPath = await installFakeCodex({ [methods.read]: { error: { code: -32603, message: 'boom' } } })
+  const first = createResets(homeGetter(home), storage, { isFocused: true }).resets
+  const second = createResets(homeGetter(home), storage, { isFocused: true }).resets
+
+  t.after(() => [first, second].forEach(resets => resets.dispose()))
+
+  /**
+   * Count the reads the app server got.
+   * @returns {Promise<number>} How many.
+   */
+  const reads = async () => (await readFakeLog(logPath)).filter(request => request.method === methods.read).length
+
+  await first.readIfOld()
+  await second.readIfOld()
+
+  assert.equal(await reads(), 0)
+
+  await first.fetchNow()
+  await first.readIfOld()
+
+  assert.equal(await reads(), 1)
+
+  await second.useReset()
+  await second.readIfOld()
+
+  assert.equal(await reads(), 2)
+  assert.deepEqual(messages(), ['Couldn’t read Codex usage. See the Statumo output for details.', 'Couldn’t read Codex usage resets. See the Statumo output for details.'])
+  assert.equal((await waits.read(home)).failures, 5)
 })

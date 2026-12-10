@@ -57,7 +57,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 **Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:165](../../../src/providers/claude/cli.js#L165), [src/providers/gemini/cli.js:104](../../../src/providers/gemini/cli.js#L104)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
 - `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:117](../../../src/providers/claude/cli.js#L117), [src/providers/claude/cli.js:179](../../../src/providers/claude/cli.js#L179));
-- the Keychain read with `security` ([src/providers/claude/resets.js:65](../../../src/providers/claude/resets.js#L65));
+- the Keychain read with `security` ([src/providers/claude/resets.js:66](../../../src/providers/claude/resets.js#L66));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:181](../../../src/providers/codex/app-server.js#L181)).
 
@@ -70,7 +70,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper. When it's this step, it adds the whole helper as step 13 describes it, the group stop and `deactivate`'s registry included.
 
-**Test.** Pass the platform and the `security` path into the Keychain read, which was fixed to `/usr/bin/security` and ran only on `darwin`, so its test runs on CI's Ubuntu ([resets.js:49](../../../src/providers/claude/resets.js#L49)). Steps 3 and 13 of the anti-fragility plan need the same, and whichever step is done first adds it. Add a minimal fake `agy` and a fake `security` to `test/support/fake-programs.js`, which step 3 of the anti-fragility plan extends, and have every fake program log its working folder beside its arguments. Unit tests that each program, `claude -p /usage`, `agy usage` and the Keychain read included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
+**Test.** Pass the platform and the `security` path into the Keychain read, which was fixed to `/usr/bin/security` and ran only on `darwin`, so its test runs on CI's Ubuntu ([resets.js:50](../../../src/providers/claude/resets.js#L50)). Steps 3 and 13 of the anti-fragility plan need the same, and whichever step is done first adds it. Add a minimal fake `agy` and a fake `security` to `test/support/fake-programs.js`, which step 3 of the anti-fragility plan extends, and have every fake program log its working folder beside its arguments. Unit tests that each program, `claude -p /usage`, `agy usage` and the Keychain read included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
 **Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict the click commands and the three `enabled` settings. `true` would let an untrusted project set the command a click runs, or turn a provider back on.
 

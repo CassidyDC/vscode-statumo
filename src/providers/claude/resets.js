@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseJson } from '../../files/files.js'
 import { runProgram } from '../../programs.js'
+import { parseRetryAfter } from '../../usage/backoff.js'
 import { dateOrNull } from '../../usage/model.js'
 import { programReason } from '../../usage/reasons.js'
 import { readClaudeVersion } from './cli.js'
@@ -156,6 +157,7 @@ function summarizeResetGrants(grants, now) {
  * @property {import('../../usage/reasons.js').FetchOutcome} outcome - How the read ended.
  * @property {ClaudeResetGrant[] | null} [grants] - The grants when it answered, or null when the account reports none.
  * @property {import('../../usage/reasons.js').ReasonCode} [reason] - Why it failed.
+ * @property {number} [retryAfterMs] - How long Anthropic asked Statumo to wait, in milliseconds, up to an hour, when it answered with a 429 and a `Retry-After` header Statumo can read.
  */
 
 /**
@@ -216,7 +218,14 @@ async function fetchClaudeResetGrants(profile, { cli, env }, { fetch = globalThi
 
   if (response.status === 401 || response.status === 403) return { outcome: 'signedOut' }
 
-  if (response.status === 429 || response.status >= 500) return { outcome: 'failed', reason: 'unreachable' }
+  if (response.status === 429) {
+    /** How long Anthropic asked Statumo to wait, when it said. */
+    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'), new Date())
+
+    return { outcome: 'failed', reason: 'unreachable', ...(retryAfterMs !== null && { retryAfterMs }) }
+  }
+
+  if (response.status >= 500) return { outcome: 'failed', reason: 'unreachable' }
 
   if (!response.ok) return { outcome: 'failed', reason: 'refused' }
 
