@@ -4,6 +4,8 @@
 
 Statumo reads files and runs programs that belong to Claude Code, Codex, and Antigravity. None of them promises a stable format, so any update can change or remove an input. The goal is that when one input fails, Statumo loses only what that input supplied, shows the rest with its true age, and says why something is missing.
 
+Statumo's own parts can fail too. The mod and the helpers run inside the providers' tools, two versions of Statumo can read the same files, and a setting can hold a value of the wrong type. Phases 4 to 6 hold those failures to the same goal, and add ways to recover before a fix ships.
+
 **What already holds.** Keep these, and don't rebuild them:
 
 - The Codex and Claude fetches run off the refresh loop, and a failed one keeps the last reading ([live.js:229-232](../../../src/providers/codex/live.js#L229-L232), [usage-fetch.js:83-89](../../../src/providers/claude/usage-fetch.js#L83-L89)).
@@ -33,6 +35,15 @@ Statumo reads files and runs programs that belong to Claude Code, Codex, and Ant
 | Claude Code too old for the Usage mod | Cached limits and no context, with a warning only at install | The hover and the report say why | 7 |
 | Claude Code newer than the Usage mod was checked with, and the mod reports nothing | Cached limits and no context, with no reason | The report shows the installed version beside the newest one checked | 7, 10 |
 | A sign-in change | The previous account's readings, from any source that carries no account | Readings from before the change are ignored where Statumo can see the change | 8 |
+| The status-line helper's plan, beside `agy usage` quota | The newest plan from a reading of any age, when every reading names one account | Only a plan read in the last 7 days | 8 |
+| A slow file write in the Usage mod | Claude Code waits for it before a turn or session goes on | Claude Code goes on at once, and the writes follow in order | 12 |
+| A program that ignores the stop at its deadline, or leaves programs it started | They keep running | Statumo stops the program's whole process group, and forces it after a grace period | 13 |
+| A setting of the wrong type in `settings.json` | Statumo doesn't start | The setting counts as unset | 14 |
+| A source that keeps failing | Tried again at its usual interval, forever | Each failure doubles the wait, up to an hour | 15 |
+| Gemini's status-line readings | Kept forever, and all read every 3 seconds in every window | Deleted after 30 days, and read again only when changed | 16 |
+| A file written by another version of Statumo or the mod | Read as if it had the reader's format | Each file names its format, and a reader skips a newer one | 17 |
+| `claude plugin list` output Statumo can't read | An offer to install the mod every day, even when it's installed | No offer | 18 |
+| A mod update the user declines | The marketplace keeps pointing at a deleted folder | The marketplace is repointed anyway | 18 |
 
 **Behavior to keep.** These already work. Where one has no test, add a regression test in the step that touches its code:
 
@@ -78,7 +89,7 @@ Steps 2, 3 and 4 name the cases for their inputs. Three inputs can't be told apa
 - Gemini's quota, where missing buckets are what an account without Gemini quota gets ([readings.js:57](../../../src/providers/gemini/readings.js#L57));
 - Claude's reset request, where an answer without an eligible reset program is what an account outside the program gets ([resets.js:76](../../../src/providers/claude/resets.js#L76)).
 
-**Before publishing 0.1.0.** Steps 4, 5 and 6 come first. Step 4 is already in the [pre-publish plan](pre-publish-plan.md). A Codex reset can't be undone, and a launcher left pointing at a deleted folder stops Codex from starting. The other steps can follow the release.
+**Before publishing 0.1.0.** Steps 4, 5, 6, 12 and 17 come first. Step 4 is already in the [pre-publish plan](pre-publish-plan.md). A Codex reset can't be undone, and a launcher left pointing at a deleted folder stops Codex from starting. Step 12 keeps the mod from slowing Claude Code down. Step 17 has to ship first, so every published build checks a file's format. The other steps can follow the release.
 
 ---
 
@@ -391,6 +402,7 @@ These tests skip Windows.
 | Codex's logs | None. |
 | Gemini's terminal feed | A fingerprint of the account's email. |
 | `agy usage` | None. |
+| The status-line helper's plan, shown with `agy usage` quota | The helper's account fingerprint, which `agy usage` gives nothing to match. The plan is used when every reading in the helper's folder names one account, however old the reading ([gemini-usage.js:36-42](../../../src/host/gemini-usage.js#L36-L42), [gemini/index.js:77](../../../src/providers/gemini/index.js#L77)). After a switch in the CLI that no terminal session has reported yet, the old account's plan shows beside the new account's quota. |
 
 **Finding.** Codex's sign-in file gives the account without a request. A local `auth.json` holds `tokens.account_id`, checked by key name only. The app server's public source compares the backend's account ID with that value before it trusts account-bound content. An API-key sign-in has no tokens, so it has no account to compare.
 
@@ -408,10 +420,10 @@ These tests skip Windows.
   - Keep that time in the shared file, so other windows and a restart apply it too. Don't delete the shared file, which another window may have just written.
   - Drop a live answer whose `accountId` is present and has a different fingerprint. The sign-in changed while the read was in flight.
   - With no account ID in the sign-in file, behave as today.
-- **Gemini.** The CLI's quota relies on `signedOut` from step 3.
+- **Gemini.** The CLI's quota relies on `signedOut` from step 3. Take the helper's plan for `agy usage` quota only from a reading observed in the last 7 days, the length of Gemini's weekly window. Step 16 deletes readings older than 30 days, which retires an old account's readings without the user's help. Replace the README's advice to delete them by hand ([README.md:127](../../../README.md#L127)) with a note that after a switch in the CLI, the plan can show the previous account's for up to 7 days, until a terminal session reports the new one.
 - Say in the README that a Claude sign-in change made while VS Code is closed can show the previous account's limits until the next reading.
 
-**Test.** For Claude and Codex, a sign-in change clears what was kept for the previous account. A second window that starts after a Codex change ignores the older log limits. A sign-in file with no account ID changes nothing, and a live answer for another account is dropped.
+**Test.** For Claude and Codex, a sign-in change clears what was kept for the previous account. A second window that starts after a Codex change ignores the older log limits. A sign-in file with no account ID changes nothing, and a live answer for another account is dropped. For Gemini, a plan read 8 days ago isn't shown beside `agy usage` quota, and one read yesterday is.
 
 **Changelog.** `Fixed`: after a sign-in change, Statumo no longer shows the previous account's limits where it can tell the accounts apart.
 
@@ -455,6 +467,10 @@ These tests skip Windows.
 - Add Statumo's version, the VS Code version, the platform, and each program's version beside the newest version Statumo was checked with. Say so when the installed one is newer. The command runs each program's `--version` in the temp folder with a 5-second deadline. The user starts it, so list it under what waits for the user in the README's Privacy section.
 - Build the report from an allowlist of fields. It never includes raw responses, transcripts, chat titles, paths, account or reset IDs, email addresses, or credentials.
 - Hold the log to the same rule at its default level. Log a reason code and the input's name there, and stop logging the reset's ID. Log raw file errors and program messages only at the debug level, which the user turns on.
+- Give the report a **Report an Issue** button. It opens VS Code's issue reporter for Statumo (`workbench.action.openIssueReporter`) with the report as the issue's body, so a user's failure arrives with what step 11 needs to make a fixture. The user sees the text before sending it.
+- When step 9's note is for `invalidResponse`, the hover links to this command. A changed shape is the failure most worth hearing about.
+
+**Check, in the VM.** On VS Code 1.100 and a current version, check that the issue reporter opens for Statumo with the report filled in. If 1.100 ignores the body, copy the report to the clipboard there and say so.
 
 **Test.** Put a recognizable string in every input: a path, an email address, an ID, a token, and a chat title. Check that neither the report nor the log at its default level contains any of them, and that the report lists a provider that has no usage.
 
@@ -484,7 +500,7 @@ These tests skip Windows.
   - GitHub turns off a scheduled workflow in a public repository after 60 days without activity. Say so in the workflow's header comment, and check that it's still on before each release.
   - A scheduled workflow runs only from the default branch, so the check starts once this reaches `main`.
 - **What the check doesn't cover.** It reads Codex's app server protocol only. Claude Code and Antigravity publish nothing comparable that needs no sign-in. Their changes are caught by the changed-shapes rule, by the last-reading times from step 7, and by fixtures.
-- **Wider checks.** Add them only when a failure calls for one. The wrapper on macOS arm64, and anything that opens a VS Code window, runs in the `statumo-test` VM. When changing extension-host behavior, check VS Code 1.100, the minimum, and a current version.
+- **Wider checks.** Add them only when a failure calls for one. The wrapper on macOS arm64, and anything that opens a VS Code window, runs in the `statumo-test` VM. Step 21 runs the smoke test on VS Code 1.100, the minimum, and on a current version in CI.
 
 **Finding.** On codex-cli 0.174.0-alpha.17, the build that ships with the Codex extension, the generated schema names every account method, thread method, field, status flag, and outcome that [live.js](../../../src/providers/codex/live.js) and [waiting-protocol.js](../../../src/providers/codex/waiting-protocol.js) read. It generates the same schema with an empty Codex home, so it needs no sign-in. The extension's build can differ from the repository's, so a failure in the scheduled check is a warning to test with the extension's build, not proof that it broke.
 
@@ -496,18 +512,247 @@ The public repository carries the same kind of schema files, such as `codex-rs/a
 
 ---
 
+## Phase 4: Contain Statumo's own failures
+
+### 12. Keep the Usage mod off Claude Code's critical path
+
+**Status:** Not started.
+
+**Problem.** Each of the mod's handlers finishes its own work before it passes the event on ([register.js:424-481](../../../claude-mod/hooks/register.js#L424-L481)). That work reads the session's details and its context use, then writes files. The handlers swallow errors, but not slowness. A slow disk, a full one, or a slow `$.session.usage()` holds up the start of every turn and session, and every measure event, for as long as it takes. Nothing limits how long.
+
+**Fix.**
+
+- Put each handler's work in one queue for the mod, added to when the event arrives, and pass the event on at once without waiting for it.
+  - Today the waiting is also what keeps the events in order. Without one queue, a slow turn start could finish after its turn's end and leave the session marked working.
+  - The runtime already supports work after a handler returns: the heartbeat calls `$` long after ([register.js:266](../../../claude-mod/hooks/register.js#L266)).
+- Give each queued task 10 seconds, using a one-shot timer from the runtime when it offers one. Record what the runtime offers. Without a timer, a hung task holds up only the mod's queue, never Claude Code.
+- Bump the mod's version in `plugin.json`, so Statumo offers the update ([plan.js:116-119](../../../src/mod/plan.js#L116-L119)).
+
+**Test.** In `test/claude-mod/register.test.js`, give the fake runtime a file write that doesn't finish until the test lets it. Check that:
+
+- every handler passes its event on before the write finishes;
+- a turn's start and end, both held up, still leave the session idle once the writes finish;
+- with a timer in the fake runtime, a write that never finishes is given up after 10 seconds, and the next task runs.
+
+**Changelog.** `Fixed`: the Usage mod no longer holds up Claude Code while it writes its files.
+
+### 13. Stop a program and everything it started
+
+**Status:** Not started.
+
+**Problem.** Each program Statumo runs is stopped with one `SIGTERM` at its deadline: `claude` ([cli.js:43](../../../src/providers/claude/cli.js#L43)), `codex app-server` ([app-server.js:106](../../../src/providers/codex/app-server.js#L106)), `agy` ([gemini/cli.js:46](../../../src/providers/gemini/cli.js#L46)), and the Keychain read ([resets.js:38](../../../src/providers/claude/resets.js#L38)). A program that ignores the signal keeps running, and so does any program it started. With the Codex poll every 5 minutes, a program that always hangs that way leaves one more process behind each time. When the extension stops, programs still running are left alone, except Gemini's, which an abort signal stops.
+
+**Fix.**
+
+- On macOS and Linux, start each program in its own process group. At its deadline, send `SIGTERM` to the group. If the program hasn't exited 2 seconds later, send `SIGKILL` to the group.
+- On Windows, keep today's stop. Say so in a comment.
+- When the extension stops, stop every program still running the same way.
+- Keep the deadlines as they are.
+
+**Test.** Add to `test/support/fake-programs.js` a program that starts a child, ignores `SIGTERM`, and writes both process IDs to a file. Run it through each launcher with a short deadline, and check that neither process is running afterward. These tests skip Windows.
+
+**Changelog.** `Fixed`: a program that doesn't stop at its deadline is forced to, with any programs it started.
+
+### 14. Keep one failure from stopping the extension
+
+**Status:** Not started. Step 1 changes the same loop, so do this step with it or after it.
+
+**Problem.**
+
+- A setting of the wrong type stops Statumo from starting. A number in `statumo.codex.homeDirectory`, for example, makes `readSettings` throw, since `resolveFolder` calls `trim` on it ([settings.js:90](../../../src/settings.js#L90), [paths.js:35](../../../src/files/paths.js#L35)). `activate` reads the settings before it registers anything ([extension.js:113](../../../src/extension.js#L113)), so no item and no command appears.
+- The refresh loop reads the settings and the folders outside the per-tool `try` ([refresh.js:101-102](../../../src/refresh.js#L101-L102)). When either throws, the pass rejects, and nothing catches it.
+- `activate` sets up every provider in one block ([extension.js:41-129](../../../src/extension.js#L41-L129)). One that throws stops the rest.
+- A throw while drawing an item is logged as **Couldn't read … usage** ([refresh.js:68-73](../../../src/refresh.js#L68-L73)), which points at the wrong cause.
+
+**Check, in the VM.** Put a number in `statumo.codex.homeDirectory` and a string in `statumo.warningThreshold` in `settings.json`, then reload the window. Record whether VS Code passes the values on as they are, and what Statumo shows.
+
+**Fix.**
+
+- `readSettings` never throws. Each setting of the wrong type counts as unset, and its default applies. Log each such setting once.
+- Read the settings and folders inside the loop's `try`. A pass that can't read them is skipped and logged once, and the next pass tries again.
+- Set up each provider's controllers on their own. One that throws is replaced by one that reports nothing, its failure is logged and kept as `unexpected` for step 7, and the other providers and every command still start.
+- Catch a throw from drawing apart from one from reading, and log it as a drawing failure.
+
+**Test.**
+
+- In `test/settings.test.js`, a value of each wrong type for each setting gives the default.
+- In `test/refresh.test.js`, a settings read that throws once is logged once, and the next pass draws.
+- A controller that throws at setup leaves the other items and all commands working.
+- A render that throws is logged as a drawing failure.
+
+**Changelog.** `Fixed`: a setting with a value of the wrong type no longer stops Statumo from starting.
+
+### 15. Wait longer while a source keeps failing
+
+**Status:** Not started.
+
+**Problem.** A source that fails is tried again at its usual interval, however many times it has failed:
+
+- `claude -p /usage` and the reset request to Anthropic, every 5 minutes at most ([usage-fetch.js:110](../../../src/providers/claude/usage-fetch.js#L110));
+- `agy usage`, every 5 minutes ([gemini-usage.js:14](../../../src/host/gemini-usage.js#L14));
+- the Codex app server, every 5 minutes ([live.js:247](../../../src/providers/codex/live.js#L247)), and again on focus when the last reading is more than a minute old ([codex-resets.js:22](../../../src/host/codex-resets.js#L22)).
+
+A 429 from Anthropic counts as a failure in step 3, but nothing waits longer because of it.
+
+**Fix.**
+
+- After each failure in a row, double the source's wait, up to 1 hour, and add up to 10% at random so windows don't retry together. A success returns the wait to normal.
+- Focus reads follow the same wait.
+- A manual fetch always runs, and its outcome counts like any other.
+- When Anthropic answers with a 429 and a `Retry-After` header, wait at least that long before the next reset request. Skip only the reset request while it waits, and keep its grants as step 3 does.
+- A source that answers `signedOut` in step 3 isn't failing, so it keeps its normal wait.
+
+**Test.** With a controlled clock, a source that fails three times is tried at 5, 10 and 20 minutes, and a success brings back 5. A manual fetch runs while the source waits. A 429 with `Retry-After: 3600` holds off the next reset request for an hour, while `claude -p /usage` still runs.
+
+**Changelog.** `Changed`: Statumo waits longer between attempts while a source keeps failing.
+
+### 16. Bound the work each pass does
+
+**Status:** Not started.
+
+**Problem.**
+
+- Gemini's status-line helper writes one file for each account, chat and working folder ([snapshots.js:120-121](../../../src/providers/gemini/snapshots.js#L120-L121)), and nothing deletes them. In terminal mode, every window reads every file every 3 seconds, focused or not, and opens each one again even when it hasn't changed ([snapshots.js:207-226](../../../src/providers/gemini/snapshots.js#L207-L226), [gemini-usage.js:132](../../../src/host/gemini-usage.js#L132)).
+- The reads run on the extension host, which every extension shares, and no one knows how long a pass takes. Files read whole grow with use: `.claude.json` is 287 KB on the developer's machine and grows with project history.
+
+**Fix.**
+
+- Delete Gemini readings that haven't changed in 30 days, in the daily prune that already deletes Claude's session files ([extension.js:135-150](../../../src/extension.js#L135-L150)). Prune the configured folder and the helper's default folder, and delete only files named as the helper names them.
+- Read a Gemini reading again only when its modified time or size changes, through `createCachedJson`.
+- Time each pass and each tool's read. Log once when a pass takes more than 1 second, naming the slowest tool. Give each input's last read time to step 7's `sources()`, for step 10's report.
+- Don't limit file sizes until the timings show a need.
+
+**Test.** The prune deletes an old reading and leaves a recent one and a file with another name. An unchanged reading isn't opened again. A slow pass is logged once.
+
+**Changelog.** `Fixed`: Statumo deletes Gemini status-line readings that haven't changed in 30 days. Say so in the README's Gemini and Privacy sections.
+
+---
+
+## Phase 5: Tolerate mixed versions
+
+### 17. Name the format of every file Statumo writes
+
+**Status:** Not started. Do this before publishing, so every published build checks a file's format.
+
+**Problem.** Two versions of Statumo's parts often run at once:
+
+- After an update, windows that haven't reloaded keep running the old extension.
+- Claude Code sessions that are already running keep the old mod until they restart.
+- A user who declines a mod update keeps the old mod indefinitely.
+- VS Code, VS Code Insiders and Cursor each run their own Statumo, and all of them read the one mod's files in a Claude profile. The mod comes from the newest of them, since Statumo never installs an older mod ([plan.js:116-119](../../../src/mod/plan.js#L116-L119)).
+
+Two kinds of file name their format, and their readers accept only that one: the Codex waiting files ([waiting-files.js:80](../../../src/providers/codex/waiting-files.js#L80)) and Gemini's readings ([snapshots.js:80](../../../src/providers/gemini/snapshots.js#L80)). The rest name none: the mod's session, status and limits files, and the shared Codex status ([shared-codex-status.js:17-34](../../../src/host/shared-codex-status.js#L17-L34)). A reader can't tell a file in another format from one in its own.
+
+**Fix.**
+
+- Add a `version` to each file that has none. A file without one is in the format from before versions.
+- Every reader accepts its current format, the one before it, and a file without a version. It skips a file in a newer format, keeps its last value, and records `unsupportedVersion` for step 7, worded as "written by a newer Statumo or Usage mod".
+- When a format changes, readers accept the previous one for at least one release, and writers write only the current one. This applies to the Codex waiting files and Gemini's readings too, which accept only their own format today. Keep Gemini's `statumo-v1` folder name, since the helper's path names it.
+- Write the rule in `claude-mod/README.md` and beside each format's version constant.
+- Bump the mod's version in `plugin.json`.
+
+**Test.** For each file, a reader accepts a file in its current format, in the one before, and without a version. It skips one in a newer format and reports `unsupportedVersion`. The mod's test also checks that files from the previous mod still read.
+
+**Changelog.** `Changed`: Statumo's files name their format, so two versions of Statumo can run at once. Update the formats in `claude-mod/README.md`.
+
+### 18. Keep the Usage mod's installer accurate
+
+**Status:** Not started.
+
+**Problem.**
+
+- **The marketplace isn't repointed while an update waits.** Statumo repoints the marketplace only when the mod needs no install or update ([prompt.js:207-209](../../../src/mod/prompt.js#L207-L209)), and does nothing for 24 hours after an offer ([prompt.js:190](../../../src/mod/prompt.js#L190)). A user who declines an update keeps a marketplace that names a deleted folder.
+- **Two builds repoint it back and forth.** With Statumo in two VS Code builds, each sees the other's folder as stale ([plan.js:88-90](../../../src/mod/plan.js#L88-L90)) and repoints the marketplace on every start.
+- **Output Statumo can't read looks like no mod.** When `claude plugin list` gives no list, or entries in another shape, the mod counts as not installed ([plan.js:58-65](../../../src/mod/plan.js#L58-L65)). Statumo then offers to install it every day, even when it's installed. The marketplace list has the same gap ([plan.js:72-78](../../../src/mod/plan.js#L72-L78)).
+
+**Fix.**
+
+- Repoint the marketplace on every start when the mod is installed, before the offer's checks, whatever the user chose about updates.
+- Repoint it only when the folder it names is gone, or holds an older mod than the bundled one.
+- Apply the changed-shapes rule to both lists. Output that isn't a list, or a list whose entries hold none of the keys Statumo reads, is `invalidResponse`. Then Statumo makes no offer and doesn't repoint, and logs it once.
+
+**Test.** In `test/mod/plan.test.js` and `test/mod/prompt.test.js`:
+
+- a declined update still repoints a stale marketplace;
+- a marketplace that names an existing folder with a newer mod is left alone;
+- unreadable output for either list makes no offer and no change.
+
+**Changelog.** `Fixed`: Statumo no longer offers to install the Usage mod when it can't read Claude Code's plugin list, and keeps the mod's marketplace pointing at a folder that exists.
+
+---
+
+## Phase 6: Recover and release
+
+### 19. Let users switch off one source
+
+**Status:** Not started.
+
+**Problem.** When a provider change breaks a source before Statumo ships a fix, the user can't stop just that source. The Codex app server and the reset request to Anthropic stop only when the whole provider is off, or for Claude, when every usage fetch is. Two sources already have switches: `statumo.claude.usageRefreshMinutes` set to 0, and `statumo.gemini.autoFetch`.
+
+**Fix.**
+
+- Add `statumo.codex.readAppServer`, on by default. Off, Statumo never starts the app server: Codex shows the logs' limits, the hover hides **Usage Resets**, and the reset and fetch commands say the setting is off.
+- Add `statumo.claude.readUsageResets`, on by default. Off, Statumo sends no reset request, and the hover hides **Usage Resets**. The setting also lets a user keep Statumo from sending their sign-in token to Anthropic.
+- Add a Troubleshooting section to the README: each source, the switch that stops it, and what the item shows without it. It also says how to install an earlier version with **Install Specific Version…**.
+- Step 10's report names the switch as the recovery step for a source that keeps failing.
+
+**Test.** With each switch off, no request is made, the rest of the usage shows, and the commands give their message.
+
+**Changelog.** `Added`: both settings. Add them to the README's Settings section and Privacy section.
+
+### 20. Ship compatibility changes to a pre-release first
+
+**Status:** Not started. This follows 0.1.0.
+
+**Problem.** Every user gets each release at once. A change to how Statumo reads a provider is tested against the provider versions on the developer's machine, and users run many others.
+
+**Fix.**
+
+- Publish changes to how Statumo reads a provider with `vsce publish --pre-release` first, and the next release once a pre-release has run for a week without a report.
+- Number pre-releases with an odd minor version and releases with an even one, as the Marketplace asks, since it accepts no suffix such as `-beta`.
+- Say in the README how to switch to the pre-release.
+- Add the steps to the pre-publish plan's release step, for releases after 0.1.0.
+
+**Test.** None.
+
+**Changelog.** None. The README says how to switch.
+
+### 21. Run CI where users run Statumo
+
+**Status:** Not started.
+
+**Problem.**
+
+- CI runs on Ubuntu alone ([ci.yml](../../../.github/workflows/ci.yml)). The Keychain read, the launchers and the Codex wrapper are for macOS, and only the VM checks them.
+- The smoke test runs on the newest VS Code alone, since `runTests` gets no version ([run.js:71](../../../test-host/run.js#L71)). Statumo supports 1.100 and later.
+- The workflow's actions are named by tag, which a tag's owner can move. Nothing updates them or the dev dependencies.
+
+**Fix.**
+
+- Run the unit tests and the smoke test on `macos-latest` as well as Ubuntu. The macOS job needs no `xvfb-run`.
+- Run the smoke test on VS Code 1.100.0 and on `stable`, with a `STATUMO_VSCODE_VERSION` variable that `run.js` passes to `runTests`.
+- Name each action by its commit SHA, with the tag in a comment.
+- Add `.github/dependabot.yml` for `github-actions` and `npm`, weekly, with the npm updates in one group.
+
+**Test.** CI passes on both systems and both VS Code versions.
+
+**Changelog.** None.
+
+---
+
 ## Left out
 
 - **Catching a rejection from `getCodexLive` in the adapter.** `getCodexLive` reads a cached file and an in-memory value ([codex-resets.js:112-122](../../../src/host/codex-resets.js#L112-L122)), so it doesn't reject when the app server fails. Step 1 covers a rejection from any source.
 - **Stopping a reset when the Codex home changes after the confirmation.** The reset is used in the home it was read from, and the dialog names that reset. A test covers this, and it stays.
 - **Working out from the list of resets whether one was used.** The list can be capped. Step 5 asks the server with the same key.
-- **Further checks on the Usage mod installer.** It already checks the Claude Code version, the profile, and the opt-out.
+- **Further checks on the Usage mod installer.** It already checks the Claude Code version, the profile, and the opt-out. Step 18 covers the marketplace and output it can't read.
 
 ## Verification
 
 - After each commit: `npm run lint` and `npm test`.
 - Each fix first reproduces its failure in a test, through the real wiring: a fake program, the real reader, or the refresh loop. Don't inject a failure the extension can't produce.
-- In the VM, check what users see for steps 1, 3, 4, 5, 6, 9 and 10. Use the fake Codex program for steps 4 and 5.
+- In the VM, check what users see for steps 1, 3, 4, 5, 6, 9, 10, 14 and 19. Use the fake Codex program for steps 4 and 5.
 - One check needs an account signed in inside the VM, which the user provides: the second `agy usage` run in step 3.
 - Steps 1 to 6 can be done in any order. The first one done adds the reason codes and the changed-shapes rule as shared code for the rest. Step 3's Gemini test waits for its VM check.
 - Step 7 comes before steps 9 and 10. Step 8's Gemini part needs step 3. Step 11 can be done at any time.
+- Step 14 goes with step 1 or after it, since both change the loop. Step 15's handling of `signedOut` and of the kept grants needs step 3. Steps 12 and 17 both bump the mod's version, once if they ship together. Step 20 follows 0.1.0. Steps 13, 16, 18, 19 and 21 can be done at any time.
