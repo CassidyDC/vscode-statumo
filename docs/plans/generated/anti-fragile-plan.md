@@ -99,16 +99,16 @@ Steps 2, 3, 4 and 18 name the cases for their inputs. Three inputs can't be told
 
 ### 1. Redraw the last usage when a read fails
 
-**Status:** Done. The VM check passed on 2026-12-11; what step 9 shows for a kept limit waits for step 9.
+**Status:** Done. The VM check passed on 2026-12-11, and step 9's check showed a kept limit past its reset as **Unknown**.
 
-**Problem.** When a tool's read rejects, the refresh loop logs the failure and skips the redraw ([refresh.js:145-168](../../../src/refresh.js#L145-L168)). The item keeps the text and hover built at the last success. A waiting arrow outlives its expiry, and a collapsed item keeps showing **Resets 2:30 PM** after 2:30. After a profile change, the item can keep the previous profile's drawing.
+**Problem.** When a tool's read rejects, the refresh loop logs the failure and skips the redraw ([refresh.js:155-178](../../../src/refresh.js#L155-L178)). The item keeps the text and hover built at the last success. A waiting arrow outlives its expiry, and a collapsed item keeps showing **Resets 2:30 PM** after 2:30. After a profile change, the item can keep the previous profile's drawing.
 
 **Fix.**
 
 - Each tool gives a scope key built from what its read depends on: the workspace folders, plus the Claude profile, the Codex home, or Gemini's feed folder and CLI path.
 - The loop keeps each tool's last usage with its key. When a read fails and the key still matches, it redraws that usage with the current settings and clock. The view's existing rules then expire Claude's waits, working chats, and idle context.
 - Mark a kept limit as expired once its reset time passes. When it has no reset time, mark it one window length after it was observed. Keep its observed time with it, as `observedAt`, the field step 7 also uses, so step 9 can show when it was last read. Until step 9, the view shows an expired limit as not reported.
-  - Claude Code and Codex show 0% after a reset, in the item and in the hover ([segments.js:67](../../../src/view/segments.js#L67), [sections.js:56-59](../../../src/view/tooltip/sections.js#L56-L59)). That assumes a reader that would have seen new usage, so it applies only to what a successful read returns. During an outage, 0% would read as a fresh window.
+  - Claude Code and Codex show 0% after a reset, in the item and in the hover ([segments.js:68](../../../src/view/segments.js#L68), [sections.js:79-82](../../../src/view/tooltip/sections.js#L79-L82)). That assumes a reader that would have seen new usage, so it applies only to what a successful read returns. During an outage, 0% would read as a fresh window.
   - A read that succeeds with an input's last good value doesn't count either. Otherwise the Fable limit from a usage cache that can't be read would show 0% for as long as the outage lasts.
   - Give each limit reading an `isKept` flag, which says the reading was kept after its source failed. It describes the reading, not an attempt, so it fits step 7's rule for `ToolUsage`. Step 1 sets it on the usage it redraws after a rejection, and steps 2, 3 and 4 set it on the values they keep, with the time each was observed. The view shows a kept limit past its reset as not reported, not as 0%, in the item and the hover. Gemini already shows an empty ring there.
   - The flag, its view rule and the expiry rule are shared code. Whichever of steps 1 to 4 is done first adds them, as with the reason codes. Otherwise step 4, which comes before 0.1.0, could set a flag nothing reads, and a kept live limit past its reset would show 0%.
@@ -583,14 +583,14 @@ The tests are in [sources.test.js](../../../test/usage/sources.test.js), [claude
 
 ### 9. Explain a degraded reading in the hover and the screen reader label
 
-**Status:** Not started.
+**Status:** Done. Nothing is left; step 10 adds the link to its report on an `invalidResponse` note.
 
-**Problem.** When a source fails, the item looks as it does when the source is healthy. The only trace is one line in the output channel. The hover and the label also give two different states the same words: a window that was never reported and a window whose kept reading ran out both read as not reported yet ([sections.js:54](../../../src/view/tooltip/sections.js#L54), [item-view.js:148](../../../src/view/item-view.js#L148)).
+**Problem.** When a source fails, the item looks as it does when the source is healthy. The only trace is one line in the output channel. The hover and the label also give two different states the same words: a window that was never reported and a window whose kept reading ran out both read as not reported yet ([sections.js:75](../../../src/view/tooltip/sections.js#L75), [item-view.js:90](../../../src/view/item-view.js#L90)).
 
 **Fix.**
 
 - Show a note only when it changes what the user can trust: the last attempt at a source failed, and the reading on display was observed before that attempt. For example, when the live read times out and the logs' limits are older, the hover's footer says “Using session-log limits from 11:45. Live refresh timed out.” When the logs' reading is newer than the failed attempt, there's no note.
-  - The draw path gets only the usage today: `render` ([status-item.js:155](../../../src/view/status-item.js#L155)), its saved `lastRender`, `buildItemView` and `buildTooltip`. Have them take the tool's `sources()` too, and the loop pass them in, so the note and the `unsupportedVersion` hover have something to read.
+  - The draw path gets only the usage today: `render` ([status-item.js:156](../../../src/view/status-item.js#L156)), its saved `lastRender`, `buildItemView` and `buildTooltip`. Have them take the tool's `sources()` too, and the loop pass them in, so the note and the `unsupportedVersion` hover have something to read.
 - Give the reading's own time in the note, never the attempt's.
 - Say the same in the screen reader label.
 - Give each of a window's five states its own wording in the hover and the label:
@@ -606,11 +606,28 @@ The tests are in [sources.test.js](../../../test/usage/sources.test.js), [claude
 
 **Changelog.** `Added`: the hover and the screen reader label say when a reading is older because its source failed.
 
+**Outcome.** The notes are in [notes.js](../../../src/view/notes.js). `failureNotes` pairs each reading on display that carries its `observedAt`, the shown windows, the context unless it's idle past the cut-off, and the resets by Claude's kept `observedAt` or Codex's `readAt`, with each input whose last attempt failed after it. `inputReadings` says which readings each input supplies or could replace: `limits`, `usageCache`, `usageFetch` and `transcripts` for Claude's limits, `sessions` for its context, `usageResets` for its resets; `logs`, `appServerLimits`, `appServerResets` and `sharedStatus` for Codex; `cli` or `terminal` for Gemini; and the loop's `read` for all of them. An input a setting switched off (`isOff`) gives no note, and neither does `unsupportedVersion`, which has its own. Readings from one source and time share a note, such as **Using session-log limits and context from 9:45 AM. The session logs couldn't be opened.** The time is the reading's own, on the `statumo.timeFormat` clock, with the date once it isn't today. `versionNote` gives **No context: the Claude Code Statumo found, 2.1.300, is older than the 2.1.326 the Usage mod needs.** `sourceNotes` puts that note first.
+
+- **The draw path.** The loop's `draw` passes `toolSources`, the same list `loop.sources` gives, to `render`, which keeps it in `lastRender` and passes it to `buildItemView` and `buildTooltip`. The hover puts the notes after the footer's table as dimmed italic lines, and the label reads them after the usage.
+- **The five states.** Reported: the percent, or 0% with **Last reset** after a reset, as before. Inferred: the hover adds **Inferred: Claude Code stopped a turn at this limit.**, or **Inferred: Codex reported a usage-limit error.** for a Codex reading, and the label reads `(inferred)` after the percent, or after `reached` in a collapsed item. Not reported yet: as before. Unknown: a kept reading that ran out shows **Unknown** with **Last read** and its time in the hover, and `unknown, last read` and the time in the label. The item keeps the empty ring for it, as for a window not reported yet. Not part of the plan: left out, as before.
+- **Gemini's token count** reads **About 48.3k / 1m tokens** while `isTokenCountEstimated` is set.
+- **README.** The hover paragraph describes the notes, **Unknown**, and inferred limits.
+
+The tests are in [tooltip.test.js](../../../test/view/tooltip.test.js), [item-view.test.js](../../../test/view/item-view.test.js) and [refresh.test.js](../../../test/refresh.test.js), whose kept-limit tests now expect **Unknown** and the note for the rejected read.
+
+**Outcome, the VM check.** Run on 2026-12-11 in `statumo-test`, with VS Code 1.148 and a build of the working tree, on Claude fixtures in a config folder of their own, with `statumo.claude.usageRefreshMinutes` at 0. The labels were read from the accessibility tree.
+
+- **Unknown, with a note.** The Usage mod's `limits.json` had the 5-hour limit at 40%, resetting in 90 seconds, and the weekly at 60%. Once Statumo had read it, `{not json` was written over it, and the check waited past the reset. The hover's 5-hour section said **Unknown**, with **Last read 11:23 PM** across from its heading, the weekly section kept 60%, and the footer ended with **Using Usage mod limits from 11:23 PM. The Usage mod's limits file gave data Statumo can't read.** The label was `Claude Code idle, context 24% used, 5-hour limit unknown, last read 11:23 PM, weekly limit 60% used. Using Usage mod limits from 11:23 PM. The Usage mod's limits file gave data Statumo can't read.` With a good file, the label had no note.
+- **A newer format.** A good file, then one with `version: 2`, kept the good file's 30% and 60%, with **Using Usage mod limits from 11:26 PM. The Usage mod's limits file is from a newer Statumo or Usage mod.**
+- **Inferred, and not reported yet.** A `limits.json` with only the weekly limit at 97%, and a transcript whose newest row stopped a turn at the weekly limit, collapsed the item to **Resets Dec 13, 11:26 PM**. The hover's 5-hour section said **Not reported yet**, and the weekly section showed 100% with **Inferred: Claude Code stopped a turn at this limit.** The collapsed label first read `weekly limit reached`, with no mark, so it now reads `Claude Code weekly limit reached (inferred), resets Dec 13 at 11:27 PM`, which a rebuilt package showed.
+
+The `unsupportedVersion` note and Gemini's estimate weren't set up in the VM, since the first needs a saved Claude Code version below 2.1.326 and the second the status-line helper's readings; the unit tests cover both. The VM's settings and fixtures were restored afterward, and the build stays installed.
+
 ### 10. Add an integration diagnostics report
 
 **Status:** Not started.
 
-**Problem.** Someone whose item is missing or out of date has only the output channel to go on. That channel holds what shouldn't be pasted into an issue: file paths in read errors ([refresh.js:149](../../../src/refresh.js#L149)), the last line Claude Code printed as an error ([claude/cli.js:67-68](../../../src/providers/claude/cli.js#L67-L68)), and the reset's ID ([codex-resets.js:296](../../../src/host/codex-resets.js#L296)).
+**Problem.** Someone whose item is missing or out of date has only the output channel to go on. That channel holds what shouldn't be pasted into an issue: file paths in read errors ([refresh.js:159](../../../src/refresh.js#L159)), the last line Claude Code printed as an error ([claude/cli.js:67-68](../../../src/providers/claude/cli.js#L67-L68)), and the reset's ID ([codex-resets.js:296](../../../src/host/codex-resets.js#L296)).
 
 **Fix.**
 
@@ -764,9 +781,9 @@ The mod API types that ship with Claude Code 2.1.337 say how long. An agent's fi
 **Problem.**
 
 - A setting of the wrong type stops Statumo from starting. A number in `statumo.codex.homeDirectory`, for example, makes `readSettings` throw, since `resolveFolder` calls `trim` on it ([settings.js:180](../../../src/settings.js#L180), [paths.js:35](../../../src/files/paths.js#L35)). `activate` reads the settings before it registers anything ([extension.js:372](../../../src/extension.js#L372)), so no item and no command appears.
-- The refresh loop reads the settings and the folders outside the per-tool `try` ([refresh.js:196-197](../../../src/refresh.js#L196-L197)). When either throws, the pass rejects, and nothing catches it.
+- The refresh loop reads the settings and the folders outside the per-tool `try` ([refresh.js:206-207](../../../src/refresh.js#L206-L207)). When either throws, the pass rejects, and nothing catches it.
 - `activate` sets up every provider in one block ([extension.js:274-388](../../../src/extension.js#L274-L388)). One that throws stops the rest.
-- A throw while drawing an item is logged as **Couldn't read … usage** ([refresh.js:104-116](../../../src/refresh.js#L104-L116)), which points at the wrong cause.
+- A throw while drawing an item is logged as **Couldn't read … usage** ([refresh.js:114-126](../../../src/refresh.js#L114-L126)), which points at the wrong cause.
 
 **Check, in the VM.** Put a number in `statumo.codex.homeDirectory` and a string in `statumo.warningThreshold` in `settings.json`, then reload the window. Record whether VS Code passes the values on as they are, and what Statumo shows.
 
@@ -1149,7 +1166,7 @@ Going back a version doesn't always undo the mod. Claude Code runs the mod from 
 
 - After each commit: `npm run lint` and `npm test`.
 - Each fix first reproduces its failure in a test, through the real wiring: a fake program, the real reader, or the refresh loop. Don't inject a failure the extension can't produce, apart from step 14's loop guard and provider setup, and step 1's stubbed read.
-- In the VM, check what users see for steps 1, 3, 4, 5, 6, 9, 10, 14 and 19. For steps 1 and 9, that's a kept limit past its reset showing as not reported, and then each state of step 9 with its hover text. Use the fake Codex program for steps 4 and 5. Step 18's check of Claude Code runs there too, with a made-up API key and no account.
+- In the VM, check what users see for steps 1, 3, 4, 5, 6, 9, 10, 14 and 19. For steps 1 and 9, that's a kept limit past its reset showing as not reported, then, after step 9, as unknown, and each state of step 9 with its hover text. Use the fake Codex program for steps 4 and 5. Step 18's check of Claude Code runs there too, with a made-up API key and no account.
 - Some checks need an account signed in inside the VM, which the user provides: the second `agy usage` run in step 3, both checks in step 12, and in step 6 a real Codex chat and Antigravity's status line. Step 6's launchers are otherwise checked with the fake Codex extension.
 - Steps 1 to 6 can be done in any order. Whichever step that records a reason code is done first, step 17 included, adds the codes and the changed-shapes rule as shared code for the rest, and the first of steps 1 to 4 adds `isKept`, `observedAt` and the expiry rule. Step 3's Gemini test uses its VM check's signed-out run, which needs no account.
 - Step 7 comes before steps 9 and 10. Step 8's Gemini part needs step 3. Step 11 can be done at any time.

@@ -6,6 +6,7 @@
 import { resolveActivity } from '../../usage/activity.js'
 import { collapseTarget } from '../../usage/collapse.js'
 import { hasFiveHourWindow } from '../../usage/model.js'
+import { sourceNotes } from '../notes.js'
 import { geminiIconIds } from '../rings.js'
 import { commandIconLink, tooltipTitle } from './html.js'
 import { contextSection, footerSection, limitSection, resetSection } from './sections.js'
@@ -22,7 +23,8 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
 
 /**
  * Build a tool's hover tooltip as Markdown with HTML: a title with an optional refresh icon, then context and each window
- * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom.
+ * in sections divided by rules, each with a progress bar, and the session and reading details at the bottom,
+ * followed by a note for each reading a failed source left older, and for a Claude Code too old for the Usage mod.
  * The Fable window only has a section once it's reported, the 5-hour window has none when the plan
  * has no such window, and the usage resets only have one once they're read.
  *
@@ -34,9 +36,10 @@ import { contextSection, footerSection, limitSection, resetSection } from './sec
  * @param {string | null} [refreshCommand] - The command the refresh icon on the title runs, or null for no icon.
  * @param {boolean} [isRefreshing] - Whether the refresh command's provider is currently fetching usage.
  * @param {import('../../usage/activity.js').Activity} [activity] - What the session is doing, as the item shows it.
+ * @param {readonly import('../../usage/sources.js').SourceState[]} [sources] - What the tool last tried with each input, which the notes come from.
  * @returns {string} The tooltip's Markdown.
  */
-function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefreshing = false, activity = resolveActivity(usage.session, now)) {
+function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefreshing = false, activity = resolveActivity(usage.session, now), sources = []) {
   /** The refresh control's content, shown in the same cell while fetching. */
   const refresh = refreshCommand && (isRefreshing
     ? '<span class="codicon codicon-loading codicon-modifier-spin" title="Refreshing usage"></span>'
@@ -55,7 +58,7 @@ function buildTooltip(name, usage, settings, now, refreshCommand = null, isRefre
     limitSection('sevenDay', usage.limits.sevenDay, settings, now),
     usage.limits.sevenDayFable && limitSection('sevenDayFable', usage.limits.sevenDayFable, settings, now, Boolean(collapseTarget(usage.limits, now))),
     usage.resets && resetSection(usage.resets, now),
-    footerSection(usage, now, activity),
+    footerSection(usage, now, activity, sourceNotes(usage, sources, settings, now)),
   ].filter(Boolean).join('\n\n---\n\n')
 }
 

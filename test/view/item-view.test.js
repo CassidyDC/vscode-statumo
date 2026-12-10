@@ -211,3 +211,78 @@ test('crosses the logo with the waiting arrow, reads the wait aloud, and names i
   assert.equal(compact.isWaiting, true)
   assert.equal(compact.label, 'Claude Code waiting for approval, 5-hour limit reached, resets today at 2:30 PM')
 })
+
+test('reads each state of a window aloud in its own words', () => {
+  /**
+   * Read the label for one 5-hour reading, with a reported weekly limit beside it.
+   * @param {object | null} fiveHour - The 5-hour reading.
+   * @param {object} [limits] - Other limit fields to replace.
+   * @returns {string} The label.
+   */
+  const labelFor = (fiveHour, limits = {}) => buildItemView({ label: 'Codex', name: 'Codex' }, {
+    session: null,
+    limits: { fiveHour, sevenDay: { percentUsed: 20, resetsAt: new Date(2026, 10, 27, 9, 0) }, ...limits },
+    plan: null,
+    access: null,
+  }, thresholds, now).label
+
+  /** A reading whose reset passed at 9:30, read at 8:30. */
+  const passed = { percentUsed: 40, resetsAt: new Date(2026, 10, 22, 9, 30), observedAt: new Date(2026, 10, 22, 8, 30) }
+
+  /** The label for each state: reported, reported at 0% after its reset, inferred, not reported yet, unknown, and not part of the plan. */
+  const labels = [
+    labelFor({ percentUsed: 40, resetsAt: new Date(2026, 10, 22, 14, 30) }),
+    labelFor(passed),
+    labelFor({ percentUsed: 100, resetsAt: new Date(2026, 10, 22, 14, 30), source: 'log', isInferred: true }),
+    labelFor(null),
+    labelFor({ ...passed, isKept: true }),
+    labelFor(null, { noFiveHour: true }),
+  ]
+
+  assert.deepEqual(labels, [
+    'Codex no context yet, 5-hour limit 40% used, weekly limit 20% used',
+    'Codex no context yet, 5-hour limit 0% used, weekly limit 20% used',
+    'Codex 5-hour limit reached (inferred), resets today at 2:30 PM',
+    'Codex no context yet, 5-hour limit not reported yet, weekly limit 20% used',
+    'Codex no context yet, 5-hour limit unknown, last read 8:30 AM, weekly limit 20% used',
+    'Codex no context yet, weekly limit 20% used',
+  ])
+
+  assert.equal(new Set(labels).size, labels.length)
+
+  /** An inferred limit below 100%, as when a reading after the stop was higher, which the item doesn't collapse at. */
+  const weekly = buildItemView({ label: 'Codex', name: 'Codex', collapseOnLimit: false }, {
+    session: null,
+    limits: { fiveHour: null, sevenDay: { percentUsed: 100, resetsAt: new Date(2026, 10, 27, 9, 0), source: 'transcript', isInferred: true } },
+    plan: null,
+    access: null,
+  }, thresholds, now)
+  assert.match(weekly.label, /weekly limit 100% used \(inferred\)$/)
+})
+
+test('reads a note on a reading a failed source left older after the usage', () => {
+  /** When the logs' limits were read, and the usage they make up. */
+  const logsAt = new Date(2026, 10, 22, 9, 45)
+  const usage = { session: null, limits: { fiveHour: { percentUsed: 40, resetsAt: new Date(2026, 10, 22, 14, 30), source: 'log', observedAt: logsAt }, sevenDay: null }, plan: null, access: null }
+
+  /** The live refresh timed out after the logs' reading, and then before it. */
+  const after = [{ id: 'appServerLimits', attemptedAt: now, durationMs: null, succeededAt: null, readingAt: null, reason: 'timeout' }]
+  const before = [{ ...after[0], attemptedAt: new Date(2026, 10, 22, 9, 40) }]
+
+  /** The item's content each way. */
+  const view = buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, usage, thresholds, now, false, after)
+
+  assert.equal(view.label, 'Codex no context yet, 5-hour limit 40% used, weekly limit not reported yet. Using session-log limits from 9:45 AM. Live refresh timed out.')
+  assert.match(view.tooltip, /Using session-log limits from 9:45 AM\. Live refresh timed out\./)
+  assert.equal(buildItemView({ id: 'codex', label: 'Codex', name: 'Codex' }, usage, thresholds, now, false, before).label, 'Codex no context yet, 5-hour limit 40% used, weekly limit not reported yet')
+})
+
+test('reads the Claude Code version that is too old for the Usage mod', () => {
+  /** The mod's inputs, marked with the version Statumo found. */
+  const sources = [{ id: 'sessions', attemptedAt: now, durationMs: null, succeededAt: now, readingAt: null, reason: 'unsupportedVersion', version: '2.1.300' }]
+
+  /** The item's content with no session. */
+  const view = buildItemView({ id: 'claude', label: 'Claude', name: 'Claude Code' }, { session: null, limits: { fiveHour: null, sevenDay: null }, plan: null, access: null }, thresholds, now, false, sources)
+
+  assert.match(view.label, /^Claude Code no context yet, .*\. No context: the Claude Code Statumo found, 2\.1\.300, is older than the 2\.1\.326 the Usage mod needs\.$/)
+})

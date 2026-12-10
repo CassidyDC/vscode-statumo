@@ -6,8 +6,9 @@
 import { fetchUsageCommandIds } from '../commands.js'
 import { resolveActivity, waitingLabel } from '../usage/activity.js'
 import { collapseTarget } from '../usage/collapse.js'
-import { getToolLevel, isContextStale } from '../usage/levels.js'
+import { getToolLevel, isContextStale, isLimitExpired } from '../usage/levels.js'
 import { formatCompactReset, formatReset } from './format.js'
+import { sourceNotes } from './notes.js'
 import { compactFableRingIcon, compactRingIcon, compactWeeklyFableRingIcon, compactWeeklyRingIcon, spinnerIconId, waitingIconId } from './rings.js'
 import { buildSegments, windowNames } from './segments.js'
 import { buildTooltip } from './tooltip/index.js'
@@ -73,6 +74,25 @@ function compactIcons(context, windows) {
 }
 
 /**
+ * How a screen reader reads one window: its percent used, marked when it was inferred instead of
+ * reported, unknown with when it was last read once a kept reading ran out, or not reported yet.
+ * @param {import('./segments.js').WindowSegment} window - The window's segment.
+ * @param {Date} now - The current time.
+ * @param {'12h' | '24h'} [timeFormat] - Which clock to read the time on.
+ * @returns {string} The window's part of the label.
+ */
+function windowLabel(window, now, timeFormat) {
+  /** The window's name. */
+  const name = windowNames[window.key]
+
+  if (window.percent !== null) return `${name} ${window.percent}% used${window.limit?.isInferred && !window.isStale ? ' (inferred)' : ''}`
+
+  if (!isLimitExpired(window.limit, window.key, now)) return `${name} not reported yet`
+
+  return `${name} unknown${window.limit.observedAt ? `, last read ${formatCompactReset(window.limit.observedAt, now, timeFormat)}` : ''}`
+}
+
+/**
  * What a tool's status bar item shows.
  * @typedef {object} ItemView
  * @property {string} text - The provider label followed by its usage or reset time.
@@ -93,14 +113,18 @@ function compactIcons(context, windows) {
  * @param {import('./tooltip/index.js').TooltipSettings & { tools?: Record<string, import('../settings.js').ToolSettings> }} settings - The thresholds, reset times, and status bar display preferences.
  * @param {Date} now - The current time.
  * @param {boolean} [isRefreshing] - Whether this provider is currently fetching usage.
+ * @param {readonly import('../usage/sources.js').SourceState[]} [sources] - What the tool last tried with each input, from which the hover and the label say when a reading is older because its source failed.
  * @returns {ItemView} The item's content.
  */
-function buildItemView(tool, usage, settings, now, isRefreshing = false) {
+function buildItemView(tool, usage, settings, now, isRefreshing = false, sources = []) {
   /** What the session is doing, the full tooltip, and the limit that blocks usage, if any. */
   const activity = resolveActivity(usage.session, now)
   const refreshCommand = usage.canFetch === false ? null : fetchUsageCommandIds[tool.id] ?? null
-  const tooltip = buildTooltip(tool.name, usage, settings, now, refreshCommand, isRefreshing, activity)
+  const tooltip = buildTooltip(tool.name, usage, settings, now, refreshCommand, isRefreshing, activity, sources)
   const target = tool.collapseOnLimit === false ? null : collapseTarget(usage.limits, now)
+
+  /** The notes on the tool's sources, which the label reads after the usage. */
+  const notes = sourceNotes(usage, sources, settings, now).map(note => ` ${note}`).join('')
 
   /** Whether the session waits on the person, and how a screen reader reads the wait. */
   const isWaiting = activity.state === 'waiting'
@@ -123,6 +147,9 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
     const reset = target.resetsAt ? `Resets ${formatCompactReset(target.resetsAt, now, settings.timeFormat)}` : 'Reset time unknown'
     const when = target.resetsAt ? `resets ${formatReset(target.resetsAt, now, { timeFormat: settings.timeFormat })}` : 'reset time unknown'
 
+    /** How a screen reader reads the full limit, marked when it was inferred instead of reported. */
+    const reached = `${windowNames[target.window]} reached${usage.limits[target.window]?.isInferred ? ' (inferred)' : ''}`
+
     return {
       text: [...provider, reset].join(gap),
       isCollapsed: true,
@@ -130,7 +157,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
       isWaiting,
       tooltip,
       level: 'error',
-      label: `${tool.name} ${[waiting, isWorking && 'working', `${windowNames[target.window]} reached`, when].filter(Boolean).join(', ')}`,
+      label: `${tool.name} ${[waiting, isWorking && 'working', reached, when].filter(Boolean).join(', ')}${notes && `.${notes}`}`,
     }
   }
 
@@ -145,7 +172,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
   const parts = [
     ...(waiting ? [waiting] : activity.state ? [activity.state] : []),
     context.percent === null ? noContext : `context ${context.percent}% used`,
-    ...windows.map(window => `${windowNames[window.key]} ${window.percent === null ? 'not reported yet' : `${window.percent}% used`}`),
+    ...windows.map(window => windowLabel(window, now, settings.timeFormat)),
   ]
 
   return {
@@ -155,7 +182,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false) {
     isWaiting,
     tooltip,
     level: getToolLevel(usage.limits, settings, now),
-    label: `${tool.name} ${parts.join(', ')}`,
+    label: `${tool.name} ${parts.join(', ')}${notes && `.${notes}`}`,
   }
 }
 

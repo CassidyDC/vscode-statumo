@@ -92,8 +92,18 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
   let isDisposed = false
 
   /**
-   * Draw a tool's item, or hide it and log a new drawing failure message once when preparing the
-   * usage or drawing it throws.
+   * List what a tool last tried with each input: its read as a whole, as `read`, then each input the tool reads.
+   * @param {import('./providers/index.js').Tool} tool - The tool.
+   * @param {import('./settings.js').Settings} settings - The settings that say which inputs are switched off.
+   * @returns {import('./usage/sources.js').SourceState[]} Each input's state.
+   */
+  function toolSources(tool, settings) {
+    return [...reads.get(tool.id).list(), ...(tool.sources?.(settings) ?? [])]
+  }
+
+  /**
+   * Draw a tool's item with its sources, or hide it and log a new drawing failure message once when
+   * preparing the usage, listing the sources, or drawing it throws.
    * @param {import('./providers/index.js').Tool} tool - The tool.
    * @param {import('./view/status-item.js').StatusItem} item - The tool's item.
    * @param {() => import('./usage/model.js').ToolUsage | null} prepare - Gives the usage to draw.
@@ -103,7 +113,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
    */
   function draw(tool, item, prepare, settings, now) {
     try {
-      item.render(prepare(), settings, now)
+      item.render(prepare(), settings, now, toolSources(tool, settings))
       lastDrawErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */
@@ -292,7 +302,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
       /** The tool. */
       const tool = tools.find(candidate => candidate.id === toolId)
 
-      return tool ? [...reads.get(toolId).list(), ...(tool.sources?.(settings) ?? [])] : []
+      return tool ? toolSources(tool, settings) : []
     },
 
     /**

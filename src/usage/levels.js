@@ -41,7 +41,8 @@ function isLimitExpired(limit, key, now) {
 
 /**
  * The reading a window shows: none once a kept reading has run out, so the view shows the window as
- * not reported, not as 0%, while the reading itself and its observed time stay in the usage.
+ * unknown, not as 0%, while the reading itself and its observed time stay in the usage for the
+ * hover and the label to say when it was last read.
  * @param {import('./model.js').LimitReading | null | undefined} limit - The window's reading.
  * @param {import('../view/segments.js').WindowKey} key - Which window.
  * @param {Date} now - The current time.

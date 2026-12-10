@@ -36,7 +36,7 @@ function foregroundColorId(view, highlightWaiting) {
 /**
  * A tool's status bar item.
  * @typedef {object} StatusItem
- * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date) => void} render - Draws the tool's usage, collapses it while a limit is full, or hides the item when there's no usage.
+ * @property {(usage: import('../usage/model.js').ToolUsage | null, settings: import('../settings.js').Settings, now: Date, sources?: readonly import('../usage/sources.js').SourceState[]) => void} render - Draws the tool's usage, collapses it while a limit is full, or hides the item when there's no usage. The tool's sources let the hover and the label say when a reading is older because its source failed.
  * @property {(isRefreshing: boolean) => void} setRefreshing - Updates the hover's refresh control immediately.
  * @property {() => void} hide - Hides the item.
  * @property {() => boolean} isAnimating - Whether the item shows a spinner for a working session.
@@ -119,9 +119,10 @@ function createStatusItem(tool, position) {
    * @param {import('../usage/model.js').ToolUsage | null} usage - The tool's usage.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @param {Date} now - The current time.
+   * @param {readonly import('../usage/sources.js').SourceState[]} [sources] - What the tool last tried with each input.
    * @returns {void}
    */
-  function render(usage, settings, now) {
+  function render(usage, settings, now, sources = []) {
     /** The tool's settings. */
     const { enabled, clickCommand } = settings.tools[tool.id]
 
@@ -131,7 +132,7 @@ function createStatusItem(tool, position) {
     }
 
     /** What the item shows now, the command a click runs, and its foreground's theme color. */
-    const view = buildItemView(tool, usage, settings, now, isRefreshing)
+    const view = buildItemView(tool, usage, settings, now, isRefreshing, sources)
     const command = clickCommand || undefined
     const color = foregroundColorId(view, settings.highlightWaitingChats)
 
@@ -152,7 +153,7 @@ function createStatusItem(tool, position) {
     last.view = view
     last.command = command
     last.color = color
-    lastRender = { usage, settings, now }
+    lastRender = { usage, settings, now, sources }
 
     if (!last.isShown) item.show()
 
@@ -173,7 +174,7 @@ function createStatusItem(tool, position) {
 
       isRefreshing = fetching
 
-      if (lastRender) render(lastRender.usage, lastRender.settings, lastRender.now)
+      if (lastRender) render(lastRender.usage, lastRender.settings, lastRender.now, lastRender.sources)
     },
 
     /**

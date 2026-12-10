@@ -11,7 +11,7 @@ import { createClaudeUsage } from '../src/host/claude-usage.js'
 import { createTools } from '../src/providers/index.js'
 import { refreshIntervalMs, startRefreshLoop } from '../src/refresh.js'
 import { readSettings } from '../src/settings.js'
-import { formatResetCountdown } from '../src/view/format.js'
+import { formatCompactReset, formatResetCountdown } from '../src/view/format.js'
 import { ringIcon } from '../src/view/rings.js'
 import { createStatusItem } from '../src/view/status-item.js'
 import { reset, setConfiguration, statusBarItems } from './support/fake-vscode.js'
@@ -576,16 +576,21 @@ test('redraws the last usage against the current clock while reads reject, and r
   // Two hours on, the 5-hour limit has reset, the wait has gone unconfirmed, and one grant has expired.
   await passAt(loop, minutesIn(120))
 
-  /** The hover and the weekly countdown after the first failed pass. */
+  /** The hover after the first failed pass, when the kept limits were read, and the note on them. */
   const firstHover = fakes.claude.tooltip.value
+  const readAt = formatCompactReset(minutesIn(0), minutesIn(120))
+  const note = `Using limits from ${readAt}. The last read failed unexpectedly.`
 
   assert.equal(fakes.claude.isShown, true)
   assert.ok(fakes.claude.text.includes(ringIcon('5h', null)))
   assert.doesNotMatch(fakes.claude.text, /\s0%/)
-  assert.match(fakes.claude.accessibilityInformation.label, /5-hour limit not reported yet/)
+  assert.ok(fakes.claude.accessibilityInformation.label.includes(`5-hour limit unknown, last read ${readAt}`))
+  assert.ok(fakes.claude.accessibilityInformation.label.endsWith(`weekly limit 20% used. ${note}`))
   assert.doesNotMatch(fakes.claude.accessibilityInformation.label, /waiting/)
-  assert.match(hoverSection(fakes.claude, '5-hour limit'), /Not reported yet/)
+  assert.match(hoverSection(fakes.claude, '5-hour limit'), />Unknown</)
+  assert.ok(hoverSection(fakes.claude, '5-hour limit').includes(`Last read ${readAt}`))
   assert.doesNotMatch(hoverSection(fakes.claude, '5-hour limit'), /<h2>0%/)
+  assert.ok(firstHover.split('\n\n---\n\n').at(-1).includes(note))
   assert.ok(hoverSection(fakes.claude, 'Weekly limit').includes(formatResetCountdown(minutesIn(3 * 1440), minutesIn(120))))
   assert.match(hoverSection(fakes.claude, 'Usage Resets'), /<h2>2 /)
   assert.deepEqual(loop.readFailure('claude'), { reason: 'unexpected', attemptedAt: minutesIn(120), succeededAt: minutesIn(0) })
@@ -600,13 +605,15 @@ test('redraws the last usage against the current clock while reads reject, and r
   await passAt(loop, minutesIn(240))
 
   assert.match(fakes.claude.text, /\s5%\s/)
+  assert.doesNotMatch(fakes.claude.tooltip.value, /Using limits/)
+  assert.doesNotMatch(fakes.claude.accessibilityInformation.label, /Using limits/)
   assert.equal(loop.readFailure('claude'), null)
   assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(240), durationMs: 0, succeededAt: minutesIn(240), readingAt: minutesIn(240), reason: null })
   assert.deepEqual(loop.sources('missing'), [])
   assert.match(fakes.codex.text, /\s4%/)
 })
 
-test('shows a kept limit with no reset time as not reported one window length after it was observed', async t => {
+test('shows a kept limit with no reset time as unknown one window length after it was observed', async t => {
   useClock(t)
 
   /** Whether the read has run once. */
@@ -635,8 +642,8 @@ test('shows a kept limit with no reset time as not reported one window length af
 
   await passAt(loop, minutesIn(240))
 
-  assert.match(fakes.claude.accessibilityInformation.label, /5-hour limit not reported yet/)
-  assert.match(hoverSection(fakes.claude, '5-hour limit'), /Not reported yet/)
+  assert.ok(fakes.claude.accessibilityInformation.label.includes(`5-hour limit unknown, last read ${formatCompactReset(minutesIn(-60), minutesIn(240))}`))
+  assert.match(hoverSection(fakes.claude, '5-hour limit'), />Unknown</)
 })
 
 test('drops a kept Codex wrapper status once it is too old, going idle or back to the log’s activity', async t => {

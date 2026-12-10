@@ -348,3 +348,114 @@ test('says when Codex\'s resets were read once that\'s more than 10 minutes ago'
   assert.match(readAgo(25), />Next: Full reset, expires Dec 2 · Read 25m ago</)
   assert.match(buildTooltip('Codex', makeUsage({ resets: { availableCount: 2, credits: null, readAt: new Date(now.getTime() - 3_600_000) } }), thresholds, now), />Read 1h ago</)
 })
+
+/**
+ * Build what a tool last tried with one input.
+ * @param {string} id - The input's name.
+ * @param {Date} attemptedAt - When the last attempt ran.
+ * @param {import('../../src/usage/reasons.js').ReasonCode | null} reason - Why it failed, or null when it didn't.
+ * @param {object} [fields] - Other fields to add, such as `isOff` or `version`.
+ * @returns {import('../../src/usage/sources.js').SourceState} The input's state.
+ */
+function source(id, attemptedAt, reason, fields = {}) {
+  return { id, attemptedAt, durationMs: null, succeededAt: reason ? null : attemptedAt, readingAt: null, reason, ...fields }
+}
+
+/**
+ * Find a tooltip's section for one rate-limit window.
+ * @param {string} tooltip - The tooltip.
+ * @param {string} name - The window's name, such as `5-hour limit`.
+ * @returns {string} The section's HTML, or an empty string when there is none.
+ */
+function windowSection(tooltip, name) {
+  return tooltip.split('\n\n---\n\n').find(section => section.includes(`\u00a0${name}<`)) ?? ''
+}
+
+test('gives each state of a window its own text', () => {
+  /** A kept reading that ran out at its reset, read at 8:30. */
+  const expired = { percentUsed: 40, resetsAt: new Date(2026, 10, 22, 9, 30), observedAt: new Date(2026, 10, 22, 8, 30), isKept: true }
+
+  /** A 100% inferred from a turn Claude Code stopped at the limit. */
+  const inferred = { percentUsed: 100, resetsAt: new Date(2026, 10, 27, 9, 0), observedAt: new Date(2026, 10, 22, 9, 50), source: 'transcript', isInferred: true }
+
+  /** The tooltip with the 5-hour window unknown and the weekly window inferred. */
+  const tooltip = buildTooltip('Claude Code', makeUsage({ limits: { fiveHour: expired, sevenDay: inferred } }), thresholds, now)
+
+  /** A window never reported, a reported window at 0% after its reset, and a reported one. */
+  const missing = windowSection(buildTooltip('Codex', makeUsage({ limits: { fiveHour: null, sevenDay: null } }), thresholds, now), '5-hour limit')
+  const reset = windowSection(buildTooltip('Codex', makeUsage({ limits: { ...makeUsage().limits, fiveHour: { ...expired, isKept: false } } }), thresholds, now), '5-hour limit')
+  const reported = windowSection(buildTooltip('Codex', makeUsage(), thresholds, now), '5-hour limit')
+
+  assert.match(windowSection(tooltip, '5-hour limit'), />Last read 8:30 AM<.*>Unknown</)
+  assert.doesNotMatch(windowSection(tooltip, '5-hour limit'), /Not reported yet|<h2>/)
+  assert.match(windowSection(tooltip, 'Weekly limit'), /<h2>100% .*Inferred: Claude Code stopped a turn at this limit\./)
+  assert.match(missing, />Not reported yet</)
+  assert.doesNotMatch(missing, /Unknown|Last read/)
+  assert.match(reset, />Last reset today at 9:30 AM<.*<h2>0% /)
+  assert.match(reported, /<h2>16% /)
+  assert.doesNotMatch(reported, /Inferred|Unknown|Not reported/)
+
+  /** A Codex limit inferred from a usage-limit error. */
+  const codexInferred = makeUsage({ limits: { ...makeUsage().limits, sevenDay: { ...inferred, source: 'log' } } })
+
+  assert.match(windowSection(buildTooltip('Codex', codexInferred, thresholds, now), 'Weekly limit'), /Inferred: Codex reported a usage-limit error\./)
+})
+
+test('notes a reading older than a failed attempt at its source, with the reading’s own time', () => {
+  /** Codex usage whose limits and context come from the logs, read at 9:45. */
+  const logsAt = new Date(2026, 10, 22, 9, 45)
+  const usage = makeUsage({ limits: { fiveHour: { ...makeUsage().limits.fiveHour, source: 'log', observedAt: logsAt }, sevenDay: { ...makeUsage().limits.sevenDay, source: 'log', observedAt: logsAt } } })
+
+  /** The live refresh timed out at 9:58, after the logs' reading. */
+  const timedOut = [source('logs', now, null), source('appServerLimits', new Date(2026, 10, 22, 9, 58), 'timeout')]
+  const footer = buildTooltip('Codex', usage, thresholds, now, null, false, undefined, timedOut).split('\n\n---\n\n').at(-1)
+
+  assert.match(footer, /<p><em><span[^>]*>Using session-log limits from 9:45 AM\. Live refresh timed out\.<\/span><\/em><\/p>$/)
+  assert.doesNotMatch(footer, /9:58/)
+
+  /** A failed attempt before the logs' reading, one switched off, and one that succeeded leave no note. */
+  const earlier = [source('appServerLimits', new Date(2026, 10, 22, 9, 40), 'timeout')]
+  const off = [source('appServerLimits', now, 'timeout', { isOff: true })]
+  const succeeded = [source('appServerLimits', now, null)]
+
+  for (const sources of [earlier, off, succeeded, []]) assert.doesNotMatch(buildTooltip('Codex', usage, thresholds, now, null, false, undefined, sources), /Using /)
+})
+
+test('combines readings from one source and time into one note, and names a changed format', () => {
+  /** When the logs' limits and context were read. */
+  const logsAt = new Date(2026, 10, 22, 9, 45)
+
+  /** Usage whose limits and context both come from the logs. */
+  const usage = makeUsage({
+    session: { ...makeUsage().session, context: { ...makeUsage().session.context, source: 'log', observedAt: logsAt } },
+    limits: { fiveHour: { ...makeUsage().limits.fiveHour, source: 'log', observedAt: logsAt }, sevenDay: { ...makeUsage().limits.sevenDay, source: 'log', observedAt: logsAt } },
+  })
+
+  /** The tooltip after the logs couldn't be read, and after another window's status came in a newer format. */
+  const unreadable = buildTooltip('Codex', usage, thresholds, now, null, false, undefined, [source('logs', now, 'unreadable')])
+  const newer = buildTooltip('Codex', usage, thresholds, now, null, false, undefined, [source('sharedStatus', now, 'newerFormat')])
+
+  assert.equal(unreadable.match(/Using /g).length, 1)
+  assert.match(unreadable, />Using session-log limits and context from 9:45 AM\. The session logs couldn’t be opened\.</)
+  assert.match(newer, />Using session-log limits from 9:45 AM\. Another window’s live status is from a newer Statumo or Usage mod\.</)
+})
+
+test('names the Claude Code version when it is too old for the Usage mod', () => {
+  /** The mod's inputs, marked with the version Statumo found. */
+  const sources = ['sessions', 'statuses', 'limits'].map(id => source(id, now, 'unsupportedVersion', { version: '2.1.300' }))
+
+  /** The tooltip with no session, as the mod reports nothing. */
+  const tooltip = buildTooltip('Claude Code', makeUsage({ session: null }), thresholds, now, null, false, undefined, sources)
+
+  assert.equal(tooltip.match(/2\.1\.300/g).length, 1)
+  assert.match(tooltip, />No context: the Claude Code Statumo found, 2\.1\.300, is older than the 2\.1\.326 the Usage mod needs\.</)
+  assert.doesNotMatch(tooltip, /Using /)
+})
+
+test('marks an estimated token count', () => {
+  /** A Gemini session whose token count was worked out from its percentage. */
+  const usage = makeUsage({ session: { ...makeUsage().session, context: { tokens: 48_300, window: 1_000_000, percent: 4.83, isTokenCountEstimated: true } } })
+
+  assert.match(buildTooltip('Gemini', usage, thresholds, now), />About 48\.3k \/ 1m tokens</)
+  assert.doesNotMatch(buildTooltip('Codex', makeUsage(), thresholds, now), /About /)
+})
