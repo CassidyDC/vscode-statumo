@@ -15,23 +15,23 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
 
 **Permissions.** VS Code has no permission prompt for extensions. An installed extension runs with the user's full account privileges. So "permissions" means what Statumo asks before doing, and what it documents:
 
-- **Asked first:** installing the Usage mod, and using a Codex usage reset.
+- **Asked first:** installing the Usage mod, removing it (step 5), replacing a newer mod with this version's from the install command (step 19 of the [anti-fragility plan](anti-fragile-plan.md)), and using a Codex usage reset.
 - **Started by the user, with no confirmation:** **Fetch … Usage Now** and the hover's refresh icon.
 - **Done without asking, and documented in the README's Privacy section:**
   - reading Claude's sign-in token from the Keychain or `.credentials.json`, and sending it to Anthropic to ask for Claude's usage resets;
   - fetching Claude's usage once at the first focus, for the account's first reset read, even before Claude Code is used;
-  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and a fingerprint of Codex's account ID (step 5 of the [anti-fragility plan](anti-fragile-plan.md)), and of Claude's once its step 8 ships;
+  - reading `~/.claude.json` and `~/.codex/auth.json`, keeping only the plan, the billing type, whether an API key is saved, Codex's `auth_mode`, and a fingerprint of Codex's account ID, from `auth.json` or the app server's answer (step 5 of the [anti-fragility plan](anti-fragile-plan.md)), and of Claude's once its step 8 ships;
   - reading the end of Claude Code transcripts: the followed session's, for its title, and the newest session's, for usage-limit stops;
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
   - running `codex app-server` every 5 minutes while a window has focus;
   - running `agy usage` every 5 minutes while a window has focus, when `statumo.gemini.autoFetch` is on;
   - running `claude --version` at each Claude usage fetch, to name the client version in the reset request, and once more in the search on the PATH when the Claude Code extension isn't installed;
-  - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, after an update, and when the mod's folder is gone, to check the mod (step 18 of the anti-fragility plan);
+  - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, after an update, when the mod's folder is gone, and when the Claude item is turned on, to check the mod (step 18 of the anti-fragility plan);
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
   - pointing the `statumo` marketplace at this build's copy of the mod, after an update, when the folder it names is gone or fails to load, holds an older mod, or sits outside any extensions folder, as after a manual install from a checkout, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
   - rewriting the opt-in Codex and Gemini launchers after an update (step 6 of the anti-fragility plan);
-  - keeping a Codex reset's ID and key in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
+  - keeping a Codex reset's ID, key and expiry, when each request was sent, and which window sent it, in the Codex home until its outcome is known (step 5 of the anti-fragility plan).
 
 This plan lists the work to finish before publishing. Steps 1, 2 and 5 matter most. Each step is its own commit, and every commit follows `AGENTS.md`:
 
@@ -68,7 +68,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - The `description` says that in Restricted Mode a click runs only the command set in user settings, and the providers follow user settings only.
 - The path settings are `machine`-scoped, so a workspace can't set them, and step 19 of the anti-fragility plan makes the source switches `application`-scoped. The rest change only what's drawn.
 
- Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
+Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
 **Test.** Pass the platform and the `security` path into the Keychain read, which today is fixed to `/usr/bin/security` and runs only on `darwin` ([resets.js:33-38](../../../src/providers/claude/resets.js#L33-L38)), so its test runs on CI's Ubuntu. Step 3 of the anti-fragility plan needs the same, and whichever step is done first adds it. Unit tests that each program, `claude -p /usage`, `agy usage` and the Keychain read included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
@@ -78,7 +78,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 ### 2. Check remote windows
 
-**Status:** Not started.
+**Status:** Not started. The check of shared state needs step 18 of the anti-fragility plan done first, and that step's per-machine key rests on what this check finds.
 
 **Problem.** No `extensionKind` is declared, so in a Remote SSH, WSL or Dev Container window Statumo runs on the remote side and reads that machine's `~/.claude` and `~/.codex`. That's where Claude Code and Codex run in those windows too, so it should work, but it hasn't been tried.
 
@@ -110,7 +110,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
 
-**Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` with an unknown-method error, then with a changed shape. Check what step 4 of the anti-fragility plan expects: the Codex item still shows the logs' limits; **Usage Resets** still shows the answer's resets when only the limits changed shape, and hides when no read has succeeded; the output channel has at most one line for each distinct failure; and there are no error pop-ups.
+**Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` in the four ways step 4 of the anti-fragility plan lists: an unknown-method error, a renamed `usedPercent`, no `rateLimits`, and no answer by the deadline. Check what that step expects: the Codex item still shows the logs' limits; **Usage Resets** still shows the answer's resets when only the limits changed shape, and hides when no read has succeeded; the output channel has at most one line for each distinct failure; and there are no error pop-ups.
 
 **Fix.** Whatever the check turns up.
 
@@ -196,7 +196,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too, from step 8's release workflow, with the same package and Trusted Publishing.
 
-**Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show. Record the VS Code version Cursor reports, which step 21 of the anti-fragility plan needs before it raises the minimum.
+**Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show. Record the VS Code version Cursor reports.
 
 ---
 
