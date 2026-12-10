@@ -9,6 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createClaudeReader, pruneClaudeSessions } from '../../src/providers/claude/index.js'
+import { createLimitsReader } from '../../src/providers/claude/limits.js'
+import { createSessionReader, createStatusReader, modFileFormats } from '../../src/providers/claude/sessions.js'
 import { emptyScan, foldTranscript } from '../../src/providers/claude/transcript.js'
 import { shownLimit } from '../../src/usage/levels.js'
 import { buildItemView } from '../../src/view/item-view.js'
@@ -887,4 +889,121 @@ test('Claude: a limits entry of a known kind without a percentage keeps the last
 
   assert.equal(await read(), null)
   assert.equal(readClaudeUsage.failures().limits, null)
+})
+
+/**
+ * The formats a build reads in the first version of a change to the mod's files: format 2 is new,
+ * and the mod it ships still writes 1.
+ * @type {import('../../src/files/formats.js').FileFormats}
+ */
+const teaching = { write: 1, oldest: 1, newest: 2 }
+
+/**
+ * The formats a build reads once the mod writes format 2, two formats after the files without one.
+ * @type {import('../../src/files/formats.js').FileFormats}
+ */
+const switched = { write: 2, oldest: 1, newest: 2 }
+
+test('Claude: the mod\'s files are read in the current and the previous format, with an added field, and in a format a reader was taught early', async () => {
+  /** The config folder, a session's status file, and a time a minute ago. */
+  const configDirectory = path.join(root, 'claude-formats-current')
+  const statusPath = path.join(configDirectory, 'statumo', 'sessions', 'session-a.status', 'process-a.json')
+  const minuteAgo = new Date(Date.now() - 60_000)
+
+  assert.deepEqual(modFileFormats, { write: 1, oldest: 0, newest: 1 })
+
+  for (const [version, formats] of [[undefined, modFileFormats], [1, modFileFormats], [1, teaching], [2, teaching]]) {
+    await writeSession(configDirectory, 'session-a', { version, cwd: '/work/project', activity: 'idle', added: 'field' }, minuteAgo)
+    await writeFile(statusPath, JSON.stringify({ version, waiting: 'input', statusAt: minuteAgo.getTime(), added: 'field' }))
+    await writeFile(path.join(configDirectory, 'statumo', 'limits.json'), JSON.stringify({ version, rateLimits: [{ kind: 'five_hour', percentUsed: 30 }], added: 'field' }))
+
+    /** Fresh readers in these formats. */
+    const readSessions = createSessionReader(formats)
+    const readStatuses = createStatusReader(formats)
+    const readLimits = createLimitsReader(formats)
+
+    assert.equal((await readSessions(configDirectory))[0]?.cwd, '/work/project', `session, version ${version}`)
+    assert.equal(readSessions.reason(), null)
+    assert.equal((await readStatuses(configDirectory, 'session-a'))[0]?.waiting, 'input', `status, version ${version}`)
+    assert.equal(readStatuses.reason(), null)
+    assert.equal((await readLimits(configDirectory))?.limits.fiveHour.percentUsed, 30, `limits, version ${version}`)
+    assert.equal(readLimits.reason(), null)
+  }
+})
+
+test('Claude: a mod file in a newer format is skipped with newerFormat, keeping its last value, and one two formats back with olderFormat', async () => {
+  /** The config folder, the session's status file, and readers in the current formats and in a build after the mod switched. */
+  const configDirectory = path.join(root, 'claude-formats-other')
+  const statusPath = path.join(configDirectory, 'statumo', 'sessions', 'session-b.status', 'process-b.json')
+  const readSessions = createSessionReader()
+  const readStatuses = createStatusReader()
+  const readLimits = createLimitsReader()
+
+  await writeSession(configDirectory, 'session-b', { version: 1, cwd: '/work/project', activity: 'working' }, new Date(Date.now() - 2_000))
+  await writeFile(statusPath, JSON.stringify({ version: 1, waiting: 'approval', statusAt: Date.now() }), new Date(Date.now() - 2_000))
+  await writeFile(path.join(configDirectory, 'statumo', 'limits.json'), JSON.stringify({ version: 1, rateLimits: [{ kind: 'five_hour', percentUsed: 30 }] }), new Date(Date.now() - 2_000))
+  await readSessions(configDirectory)
+  await readStatuses(configDirectory, 'session-b')
+  await readLimits(configDirectory)
+
+  await writeSession(configDirectory, 'session-b', { version: 2, cwd: '/work/renamed' })
+  await writeFile(statusPath, JSON.stringify({ version: 2, waiting: null, statusAt: Date.now() }))
+  await writeFile(path.join(configDirectory, 'statumo', 'limits.json'), JSON.stringify({ version: 2, rateLimits: [{ kind: 'five_hour', percentUsed: 80 }] }))
+
+  /** The last limits, kept after the file moved to a newer format. */
+  const limits = await readLimits(configDirectory)
+
+  assert.equal((await readSessions(configDirectory))[0].cwd, '/work/project')
+  assert.equal(readSessions.reason(), 'newerFormat')
+  assert.equal((await readStatuses(configDirectory, 'session-b'))[0].waiting, 'approval')
+  assert.equal(readStatuses.reason(), 'newerFormat')
+  assert.equal(limits.limits.fiveHour.percentUsed, 30)
+  assert.equal(limits.limits.fiveHour.isKept, true)
+  assert.equal(readLimits.reason(), 'newerFormat')
+
+  // A build after the mod switched to format 2 skips a file from before versions, two formats back.
+  await writeSession(configDirectory, 'session-b', { cwd: '/work/project' })
+  await writeFile(statusPath, JSON.stringify({ waiting: null, statusAt: Date.now() }))
+  await writeFile(path.join(configDirectory, 'statumo', 'limits.json'), JSON.stringify({ rateLimits: [{ kind: 'five_hour', percentUsed: 80 }] }))
+
+  /** Readers in the switched build. */
+  const laterSessions = createSessionReader(switched)
+  const laterStatuses = createStatusReader(switched)
+  const laterLimits = createLimitsReader(switched)
+
+  assert.deepEqual(await laterSessions(configDirectory), [])
+  assert.equal(laterSessions.reason(), 'olderFormat')
+  assert.deepEqual(await laterStatuses(configDirectory, 'session-b'), [])
+  assert.equal(laterStatuses.reason(), 'olderFormat')
+  assert.equal(await laterLimits(configDirectory), null)
+  assert.equal(laterLimits.reason(), 'olderFormat')
+})
+
+test('Claude: a session or status file in a newer format counts only for a live session, judged by when it changed', async () => {
+  /** The config folder, an ended session's file, a time an hour ago, and the reader. */
+  const configDirectory = path.join(root, 'claude-formats-ended')
+  const hourAgo = new Date(Date.now() - 3_600_000)
+  const statusPath = path.join(configDirectory, 'statumo', 'sessions', 'session-c.status', 'process-c.json')
+  const readSessions = createSessionReader()
+  const readStatuses = createStatusReader()
+
+  await writeSession(configDirectory, 'session-c', { version: 2, activity: 'idle' }, hourAgo)
+  await writeFile(statusPath, JSON.stringify({ version: 2, waiting: null, statusAt: hourAgo.getTime() }), hourAgo)
+
+  assert.deepEqual(await readSessions(configDirectory), [])
+  assert.equal(readSessions.reason(), null)
+  assert.deepEqual(await readStatuses(configDirectory, 'session-c'), [])
+  assert.equal(readStatuses.reason(), null)
+
+  // An idle session still open confirms its status every minute, so its status file shows it's live.
+  await writeFile(statusPath, JSON.stringify({ version: 2, waiting: null, statusAt: Date.now() }))
+
+  assert.deepEqual(await readSessions(configDirectory), [])
+  assert.equal(readSessions.reason(), 'newerFormat')
+  assert.deepEqual(await readStatuses(configDirectory, 'session-c'), [])
+  assert.equal(readStatuses.reason(), 'newerFormat')
+
+  // The same files, read four minutes later, are past the cut-offs.
+  await readSessions(configDirectory, new Date(Date.now() + 4 * 60_000))
+  assert.equal(readSessions.reason(), null)
 })

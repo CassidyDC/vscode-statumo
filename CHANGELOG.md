@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Name the format of every file Statumo, its helpers, and the Usage mod write, so two versions of Statumo can run at once, as when a window hasn't reloaded after an update or VS Code and Cursor share one Claude profile. A file in a format this version can't read is skipped, keeping its last reading, instead of being read as if it were in its own format, and files from earlier versions still read. A format changes only when an older reader would misread the file, and every reader learns a new format a version before any writer uses it. The Usage mod 0.6.0 names its files' format; its README describes the rule.
 - Read `true` in `statumo.claude.usageRefreshMinutes`, or any other value that isn't a number or text that reads as one, as off, where `true` fetched every 5 minutes. Read the text `"false"` in `statumo.claude.enabled`, or any other value that isn't `true` or `false`, as off for the Usage mod offer as well as the item.
 - Work in Restricted Mode windows, where a workspace can't set the command a click on an item runs or turn on an item you switched off. Statumo now runs every program in a private folder in its own storage, so no project's Claude Code or Codex settings load into them.
 - Name Claude's Max 20x plan Ultra in the hover, its new name.

@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { heartbeatMs, statusDirectory, statusExpiryMs, statusVersion, writerName } from './waiting-files.js'
+import { heartbeatMs, statusDirectory, statusExpiryMs, waitingFormats, writerName } from './waiting-files.js'
 import { createWaitingProtocol } from './waiting-protocol.js'
 
 /** The largest frame to inspect and the maximum number of bytes queued away from the pipes. */
@@ -178,9 +178,10 @@ async function pruneWriters(directory) {
 
 /**
  * Write atomic snapshots for one connection without blocking either of its streams.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The format to write.
  * @returns {{publish: function, close: function}} Operations to update and retire a writer.
  */
-function createPublisher() {
+function createPublisher(formats = waitingFormats) {
   /** The writer's unique file name, including the PID used to prune abandoned writers. */
   const name = `${process.pid}-${randomUUID()}.json`
 
@@ -231,7 +232,7 @@ function createPublisher() {
         const temporary = `${file}.tmp`
 
         /** Only the status, confirmation time, and identities are written. */
-        const snapshot = JSON.stringify({ version: statusVersion, codexHome, confirmedAt: Date.now(), threads })
+        const snapshot = JSON.stringify({ version: formats.write, codexHome, confirmedAt: Date.now(), threads })
 
         await fs.writeFile(temporary, snapshot, { mode: 0o600 })
         await fs.rename(temporary, file)

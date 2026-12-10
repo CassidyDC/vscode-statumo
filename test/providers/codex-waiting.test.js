@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { readWaitingSnapshots, statusDirectory, statusExpiryMs } from '../../src/providers/codex/waiting-files.js'
+import { readWaitingSnapshots, statusDirectory, statusExpiryMs, writerName } from '../../src/providers/codex/waiting-files.js'
 import { createWaitingProtocol } from '../../src/providers/codex/waiting-protocol.js'
 import { createCodexWaiting } from '../../src/providers/codex/waiting.js'
 
@@ -123,7 +123,7 @@ test('Codex waiting: relays exact bytes and retires the writer on exit', { skip:
   cli.stdin.write(messages.subarray(-6))
 
   /** The writer's on-disk state after the handshake. */
-  const reading = await waitFor(async () => (await readWaitingSnapshots(home))[0]?.statuses.get(threadId))
+  const reading = await waitFor(async () => (await readWaitingSnapshots(home)).snapshots[0]?.statuses.get(threadId))
 
   assert.deepEqual(reading, { activity: 'working', waiting: 'approval' })
   assert.deepEqual(Buffer.concat(output), messages)
@@ -140,7 +140,7 @@ test('Codex waiting: relays exact bytes and retires the writer on exit', { skip:
   const oversized = Buffer.from(`{"method":"ignored","content":"${'x'.repeat(4 * 1024 * 1024)}"}\n${JSON.stringify(active('waitingOnUserInput'))}\n`)
 
   cli.stdin.write(oversized)
-  await waitFor(async () => (await readWaitingSnapshots(home))[0]?.statuses.get(threadId)?.waiting === 'input')
+  await waitFor(async () => (await readWaitingSnapshots(home)).snapshots[0]?.statuses.get(threadId)?.waiting === 'input')
   assert.deepEqual(Buffer.concat(output), Buffer.concat([messages, oversized]))
 
   await fs.chmod(directory, 0o755)
@@ -151,7 +151,7 @@ test('Codex waiting: relays exact bytes and retires the writer on exit', { skip:
   cli.stdin.write(unavailable)
   await waitFor(() => Buffer.concat(output).length === messages.length + oversized.length + unavailable.length)
   assert.deepEqual(Buffer.concat(output).subarray(-unavailable.length), unavailable)
-  assert.deepEqual(await readWaitingSnapshots(home), [])
+  assert.deepEqual(await readWaitingSnapshots(home), { snapshots: [], reason: null })
 
   await fs.chmod(directory, 0o700)
   cli.stdin.end()
@@ -185,11 +185,11 @@ test('Codex waiting: a stalled source cannot delay status access or revive a sup
     /**
      * Simulate a fast or permanently stalled filesystem.
      * @param {string} home - The selected profile.
-     * @returns {Promise<object[]>} This test's profile reads.
+     * @returns {Promise<import('../../src/providers/codex/waiting-files.js').WaitingSnapshots>} This test's profile reads.
      */
     read: async home => {
       reads.push(home)
-      return home === '/old' ? first.promise : snapshots
+      return home === '/old' ? first.promise : { snapshots, reason: null }
     },
   })
 
@@ -198,7 +198,7 @@ test('Codex waiting: a stalled source cannot delay status access or revive a sup
   assert.equal(reader.latest('/old', threadId, new Date(now)), null)
   reader.setHome('/new')
   await waitFor(() => reader.latest('/new', 'other-thread', new Date(now)))
-  first.resolve([{ confirmedAt: now, statuses: new Map([[threadId, approval]]) }])
+  first.resolve({ snapshots: [{ confirmedAt: now, statuses: new Map([[threadId, approval]]) }], reason: null })
   await delay(0)
   assert.equal(reader.latest('/old', threadId, new Date(now)), null)
   assert.equal(reader.latest('/new', threadId, new Date(now)), null)
@@ -210,4 +210,41 @@ test('Codex waiting: a stalled source cannot delay status access or revive a sup
   reader.dispose()
   reader.setHome('/old')
   assert.deepEqual(reads, ['/old', '/new'])
+})
+
+test('Codex waiting: reads its own and the previous format, refuses a file without a version, and reports a live writer\'s newer format', { skip: process.platform === 'win32' }, async t => {
+  /** A private Codex home and its status folder, a writer's file, and the formats of a build that teaches readers format 2. */
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-waiting-format-')))
+  const directory = await statusDirectory(home, true)
+  const file = path.join(directory, `${process.pid}-00000000-0000-4000-8000-000000000000.json`)
+  const teaching = { write: 1, oldest: 1, newest: 2 }
+  const now = Date.now()
+
+  t.after(() => fs.rm(home, { recursive: true, force: true }))
+  assert.match(path.basename(file), writerName)
+
+  /**
+   * Write the writer's file with a format and any added fields.
+   * @param {object} fields - The fields to change.
+   * @returns {Promise<void>} Resolves once it's written.
+   */
+  const write = fields => fs.writeFile(file, JSON.stringify({ version: 1, codexHome: home, confirmedAt: now, threads: [{ threadId, activity: 'working', waiting: null }], ...fields }), { mode: 0o600 })
+
+  await write({ extra: 'added' })
+  assert.equal((await readWaitingSnapshots(home)).snapshots.length, 1)
+
+  // A reader built in the first version of a change reads the new format and the old one.
+  await write({ version: 2 })
+  assert.equal((await readWaitingSnapshots(home, { formats: teaching })).snapshots.length, 1)
+  await write({})
+  assert.equal((await readWaitingSnapshots(home, { formats: teaching })).snapshots.length, 1)
+
+  // These files always named their format, so one without a version is refused.
+  await write({ version: undefined })
+  assert.deepEqual(await readWaitingSnapshots(home), { snapshots: [], reason: null })
+
+  // A newer format counts only while its writer is live.
+  await write({ version: 2 })
+  assert.deepEqual(await readWaitingSnapshots(home), { snapshots: [], reason: 'newerFormat' })
+  assert.deepEqual(await readWaitingSnapshots(home, { now: new Date(Date.now() + statusExpiryMs + 1_000) }), { snapshots: [], reason: null })
 })

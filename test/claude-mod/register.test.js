@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { createLimitsReader } from '../../src/providers/claude/limits.js'
-import { createSessionReader, createStatusReader } from '../../src/providers/claude/sessions.js'
+import { createSessionReader, createStatusReader, modFileFormats } from '../../src/providers/claude/sessions.js'
 
 /**
  * How many fresh copies of the mod the tests have loaded, so each gets its own module state.
@@ -20,9 +20,10 @@ const loads = { count: 0 }
 /**
  * Load a fresh copy of the mod, as Claude Code does in a new process or on a reload, and collect the
  * hooks it registers by pattern.
+ * @param {number} [version] - The file format the copy writes, in place of its own.
  * @returns {Promise<Map<string, Function>>} The hooks.
  */
-async function loadMod() {
+async function loadMod(version) {
   /** The hooks the copy registers. */
   const hooks = new Map()
 
@@ -34,7 +35,7 @@ async function loadMod() {
   register((name, hook) => {
     assert.ok(!hooks.has(name), `${name} registered twice`)
     hooks.set(name, hook)
-  })
+  }, {}, version)
 
   return hooks
 }
@@ -708,4 +709,74 @@ test('writes a status file per process, so Statumo sees when two processes repor
   const waits = (await readWaits(configDirectory, 'session-u')).map(({ waiting }) => waiting).sort()
 
   assert.deepEqual(waits, ['approval', null])
+})
+
+test('names the format Statumo reads in every file it writes', async () => {
+  /** The config folder, the session's transcript, and the fake runtime. */
+  const configDirectory = path.join(root, 'format')
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-u'), id: 'session-u' })
+
+  await runHook('session.start', $, {})
+  await runHook('session.measure', $, { context: {}, rateLimits: [{ kind: 'five_hour', percentUsed: 16 }] })
+
+  /** The status files' folder. */
+  const statuses = path.join(configDirectory, 'statumo', 'sessions', 'session-u.status')
+
+  /** Each file the mod wrote. */
+  const files = [
+    path.join(configDirectory, 'statumo', 'sessions', 'session-u.json'),
+    path.join(configDirectory, 'statumo', 'limits.json'),
+    ...(await fs.readdir(statuses)).map(name => path.join(statuses, name)),
+  ]
+
+  assert.equal(files.length, 3)
+
+  for (const file of files) assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).version, modFileFormats.write, file)
+})
+
+test('Statumo still reads the files of the previous mod, which name no format', async () => {
+  /** The config folder, its session files' folder, and the chat time, as the mod before 0.6.0 wrote them. */
+  const configDirectory = path.join(root, 'previous-mod')
+  const sessions = path.join(configDirectory, 'statumo', 'sessions')
+  const chatAt = Date.now() - 1_000
+
+  await fs.mkdir(path.join(sessions, 'session-v.status'), { recursive: true })
+  await fs.writeFile(path.join(sessions, 'session-v.json'), JSON.stringify({ cwd: '/work/project', transcriptPath: transcriptIn(configDirectory, 'session-v'), context: { tokens: 10, window: 100, percent: 10 }, activity: 'working', chatAt }))
+  await fs.writeFile(path.join(sessions, 'session-v.status', 'process-v.json'), JSON.stringify({ waiting: 'approval', statusAt: chatAt }))
+  await fs.writeFile(path.join(configDirectory, 'statumo', 'limits.json'), JSON.stringify({ rateLimits: [{ kind: 'seven_day', percentUsed: 39 }] }))
+
+  /** The readers, and what they read. */
+  const readSessions = createSessionReader()
+  const readLimits = createLimitsReader()
+  const [session] = await readSessions(configDirectory)
+  const limits = await readLimits(configDirectory)
+
+  assert.deepEqual([session.id, session.activity, session.updatedAt.getTime()], ['session-v', 'working', chatAt])
+  assert.equal(readSessions.reason(), null)
+  assert.deepEqual(await readWaits(configDirectory, 'session-v'), [{ waiting: 'approval' }])
+  assert.equal(limits.limits.sevenDay.percentUsed, 39)
+  assert.equal(readLimits.reason(), null)
+})
+
+test('a mod that writes a newer format is read by a Statumo taught it, and skipped with newerFormat by one that isn\'t', async () => {
+  /** The config folder, a copy of the mod that writes format 2, and its fake runtime. */
+  const configDirectory = path.join(root, 'newer-mod')
+  const newer = await loadMod(2)
+  const { $ } = fakeRuntime({ transcriptPath: transcriptIn(configDirectory, 'session-w'), id: 'session-w' })
+
+  await runHook('session.start', $, {}, newer)
+  await runHook('session.measure', $, { context: { tokens: 5 }, rateLimits: [{ kind: 'five_hour', percentUsed: 16 }] }, newer)
+
+  /** Readers that know format 2, and readers that don't. */
+  const taught = { write: 1, oldest: 1, newest: 2 }
+  const readSessions = createSessionReader()
+  const readLimits = createLimitsReader()
+
+  assert.equal((await createSessionReader(taught)(configDirectory))[0].id, 'session-w')
+  assert.equal((await createLimitsReader(taught)(configDirectory)).limits.fiveHour.percentUsed, 16)
+  assert.equal((await createStatusReader(taught)(configDirectory, 'session-w')).length, 1)
+  assert.deepEqual(await readSessions(configDirectory), [])
+  assert.equal(readSessions.reason(), 'newerFormat')
+  assert.equal(await readLimits(configDirectory), null)
+  assert.equal(readLimits.reason(), 'newerFormat')
 })

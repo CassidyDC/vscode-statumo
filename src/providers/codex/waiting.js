@@ -18,8 +18,8 @@ import { readWaitingSnapshots, statusExpiryMs } from './waiting-files.js'
  * Read the wrapper's snapshots in the background without delaying usage rendering.
  * @param {object} options - Controls for the background reader.
  * @param {() => void} options.onChange - Refresh the view after changes to status.
- * @param {(home: string) => Promise<object[]>} [options.read] - Read the snapshots for a profile.
- * @returns {{setHome: function, latest: function, dispose: function}} The reader and its lifecycle operations.
+ * @param {(home: string) => Promise<import('./waiting-files.js').WaitingSnapshots>} [options.read] - Read the snapshots for a profile.
+ * @returns {{setHome: function, latest: function, dispose: function, reason: function}} The reader, its lifecycle operations, and why its last read skipped a writer.
  */
 function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
   /** The selected profile, its current reads, and the timer for the next pass. */
@@ -32,16 +32,19 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
    * @param {object} profile - The private state for this selection.
    */
   async function poll(profile) {
-    /** The latest complete reads, or an empty set after an unavailable status source. */
+    /** The latest complete reads, or an empty set after an unavailable status source, and why a writer was skipped. */
     let snapshots = []
+    let reason = null
 
     try {
-      snapshots = await read(profile.home)
+      ({ snapshots, reason } = await read(profile.home))
     } catch {
       // The rollout scanner supplies activity when the status source is unavailable.
     }
 
     if (target !== profile) return
+
+    profile.reason = reason
 
     /** Compare the visible state and ownership without reacting to heartbeat-only writes. */
     const signature = JSON.stringify(snapshots.map(({ statuses }) => JSON.stringify([...statuses].sort())).sort())
@@ -63,7 +66,7 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
     if (disposed || (target?.home ?? null) === home) return
 
     clearTimeout(timer)
-    target = home ? { home, signature: '[]', snapshots: [] } : null
+    target = home ? { home, signature: '[]', snapshots: [], reason: null } : null
 
     if (target) void poll(target)
   }
@@ -92,13 +95,22 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
     return { ...statuses.get(threadId), statusAt: new Date(confirmedAt) }
   }
 
+  /**
+   * Give why the last read skipped a writer: `newerFormat` when a live writer wrote a format newer
+   * than this build reads, or null.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} The reason code, or null.
+   */
+  function reason() {
+    return target?.reason ?? null
+  }
+
   /** Stop reading and discard any snapshots or reads still in progress. */
   function dispose() {
     setHome(null)
     disposed = true
   }
 
-  return { setHome, latest, dispose }
+  return { setHome, latest, dispose, reason }
 }
 
 export { createCodexWaiting }

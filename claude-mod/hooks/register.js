@@ -4,6 +4,23 @@
  */
 
 /**
+ * The format of the files the mod writes, named in each file's `version`. Change it only when a reader
+ * of the previous format would misread a file, such as a field renamed or given a new meaning; an
+ * added field leaves it alone, since Statumo ignores fields it doesn't know. A change ships in two
+ * versions: the first teaches Statumo's readers, in `src/providers/claude/sessions.js`, the new format
+ * while the mod keeps writing the old one, and only a later version switches the mod. Files from a
+ * mod older than 0.6.0 name no format, which Statumo reads as 0. `README.md` gives the whole rule.
+ * @type {number}
+ */
+const fileFormat = 1
+
+/**
+ * The format this copy of the mod writes: `fileFormat`, unless a test registers it with another.
+ * @type {{ version: number }}
+ */
+const writing = { version: fileFormat }
+
+/**
  * How often an open session's status file, and a working session's file, are rewritten, so Statumo can tell a live
  * process from one that died.
  * @type {number}
@@ -142,9 +159,9 @@ async function writeSession($, id, entry, rateLimits = []) {
   /** When the chat last changed. */
   const chatAt = await readNow($)
 
-  await $.fs.write(`${where.folder}/sessions/${id}.json`, JSON.stringify({ cwd: where.cwd, transcriptPath: where.transcriptPath, context: entry.context, activity: entry.activity, chatAt }))
+  await $.fs.write(`${where.folder}/sessions/${id}.json`, JSON.stringify({ version: writing.version, cwd: where.cwd, transcriptPath: where.transcriptPath, context: entry.context, activity: entry.activity, chatAt }))
 
-  if (rateLimits.length) await $.fs.write(`${where.folder}/limits.json`, JSON.stringify({ rateLimits }))
+  if (rateLimits.length) await $.fs.write(`${where.folder}/limits.json`, JSON.stringify({ version: writing.version, rateLimits }))
 }
 
 /**
@@ -159,7 +176,7 @@ async function writeStatus($, id, entry) {
   const where = await place($)
   if (!where || where.id !== id) return
 
-  await $.fs.write(`${where.folder}/sessions/${id}.status/${processId}.json`, JSON.stringify({ waiting: entry.waiting, statusAt: await readNow($) }))
+  await $.fs.write(`${where.folder}/sessions/${id}.status/${processId}.json`, JSON.stringify({ version: writing.version, waiting: entry.waiting, statusAt: await readNow($) }))
   entry.hasStatus = true
 }
 
@@ -181,7 +198,7 @@ async function removeStatus($, id) {
   try {
     await $.fs.remove(statusPath)
   } catch {
-    await $.fs.write(statusPath, JSON.stringify({ waiting: null, statusAt: await readNow($), isEnded: true }))
+    await $.fs.write(statusPath, JSON.stringify({ version: writing.version, waiting: null, statusAt: await readNow($), isEnded: true }))
   }
 }
 
@@ -483,9 +500,12 @@ async function turnComplete($, event, next) {
 /**
  * Register the mod's hooks.
  * @param {(name: string, hook: Function) => void} on - Registers a hook for an event.
+ * @param {unknown} [options] - The mod's options, which Claude Code passes and the mod doesn't use.
+ * @param {number} [version] - The format the mod writes, which only a test sets.
  * @returns {void}
  */
-export function register(on) {
+export function register(on, options, version = fileFormat) {
+  writing.version = version
   on('session.*', sessionEvent)
   on('turn.start', turnStart)
   on('turn.complete', turnComplete)

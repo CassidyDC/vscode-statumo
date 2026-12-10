@@ -1,14 +1,32 @@
 /**
  * Claude Code session files.
  * @file Read the session files the Usage mod writes to `statumo/sessions/`, newest first, read each process's status for a session, and delete old files.
- * A folder or file that can't be read keeps its last listing or reading.
+ * A folder or file that can't be read keeps its last listing or reading, and a file in a format Statumo doesn't read is skipped.
  */
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createCachedJson } from '../../files/cached-json.js'
 import { listNames, listNamesOrNull, statFile } from '../../files/files.js'
+import { defaultWorkingStaleMs, statusStaleMs } from '../../usage/activity.js'
 import { dateOrNull, finiteOrNull } from '../../usage/model.js'
+
+/**
+ * The formats of the Usage mod's session, status, and limits files that this build reads, and the one
+ * its mod writes, by the rule in `formats.js`: a version changes only when a reader of the previous
+ * one would misread the file, a reader accepts the newest format it knows and the one before, and a
+ * change reaches every reader before the mod writes it. Files from a mod older than 0.6.0 name no
+ * format, which is format 0. The mod's `register.js` names the same version it writes, and
+ * `claude-mod/README.md` the rule.
+ * @type {Readonly<import('../../files/formats.js').FileFormats>}
+ */
+const modFileFormats = Object.freeze({ write: 1, oldest: 0, newest: 1 })
+
+/**
+ * The reason codes for a file skipped for its format, which count only for a session that's live.
+ * @type {readonly string[]}
+ */
+const formatCodes = Object.freeze(['newerFormat', 'olderFormat'])
 
 /**
  * One session file, dated by when its chat last changed.
@@ -128,16 +146,40 @@ function createJsonLister() {
 }
 
 /**
- * Give why a read of some files failed: the listing, or the first file that failed.
+ * Give why a read of some files failed: the listing, or the first file that failed. A file skipped for
+ * its format counts only when it's current, since the files of ended sessions stay for days.
  * @param {boolean} isListingKept - Whether the folder couldn't be listed.
  * @param {import('../../files/cached-json.js').CachedJsonReader<unknown>} reader - The files' reader.
  * @param {readonly string[]} filePaths - The files read.
- * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+ * @param {(filePath: string) => Promise<boolean>} isCurrent - Whether a file skipped for its format belongs to a live session.
+ * @returns {Promise<import('../../usage/reasons.js').ReasonCode | null>} `unreadable`, `invalidResponse`, `newerFormat`, `olderFormat`, or null.
  */
-function filesReason(isListingKept, reader, filePaths) {
+async function filesReason(isListingKept, reader, filePaths, isCurrent) {
   if (isListingKept) return 'unreadable'
 
-  return filePaths.map(reader.reason).find(Boolean) ?? null
+  for (const filePath of filePaths) {
+    /** Why the file's last read failed. */
+    const reason = reader.reason(filePath)
+
+    if (reason && (!formatCodes.includes(reason) || await isCurrent(filePath))) return reason
+  }
+
+  return null
+}
+
+/**
+ * Whether a file changed within a cut-off. A file skipped for its format can't be read, so its
+ * modified time stands in for the time inside it.
+ * @param {string} filePath - The file.
+ * @param {number} cutoffMs - How long ago it may have changed.
+ * @param {Date} now - The current time.
+ * @returns {Promise<boolean>} True when it changed within the cut-off.
+ */
+async function isRecent(filePath, cutoffMs, now) {
+  /** The file's stats, or undefined when it's gone or can't be read. */
+  const stats = await statFile(filePath).catch(() => undefined)
+
+  return Boolean(stats) && now.getTime() - stats.mtimeMs <= cutoffMs
 }
 
 /**
@@ -151,21 +193,45 @@ function statusFolder(configDirectory, id) {
 }
 
 /**
- * Create a reader of the session files, reusing each file's reading while it's unchanged.
- * @returns {((configDirectory: string) => Promise<ClaudeSession[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the valid session files, newest first, and gives why its last read failed.
+ * Whether a session file skipped for its format belongs to a live session: one whose file changed
+ * within the cut-off for a working session, or with a process whose status file changed within the
+ * cut-off for a status, by the rules in `activity.js`.
+ * @param {string} filePath - The session file.
+ * @param {Date} now - The current time.
+ * @returns {Promise<boolean>} True when the session is live.
  */
-function createSessionReader() {
+async function isLiveSession(filePath, now) {
+  if (await isRecent(filePath, defaultWorkingStaleMs, now)) return true
+
+  /** The session's status files' folder, and their names. */
+  const statuses = filePath.replace(/\.json$/u, statusFolderSuffix)
+  const names = (await listNamesOrNull(statuses)) ?? []
+
+  for (const name of names.filter(entry => entry.endsWith('.json'))) {
+    if (await isRecent(path.join(statuses, name), statusStaleMs, now)) return true
+  }
+
+  return false
+}
+
+/**
+ * Create a reader of the session files, reusing each file's reading while it's unchanged.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
+ * @returns {((configDirectory: string, now?: Date) => Promise<ClaudeSession[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the valid session files, newest first, and gives why its last read failed.
+ */
+function createSessionReader(formats = modFileFormats) {
   /** The session files' reader, the folder's lister, and why the last read failed. */
-  const reader = createCachedJson(toSession)
+  const reader = createCachedJson(toSession, formats)
   const lister = createJsonLister()
   let lastReason = null
 
   /**
    * Read every valid session file, newest first.
    * @param {string} configDirectory - The Claude config folder.
+   * @param {Date} [now] - The current time, which tells a live session's file from an ended one's.
    * @returns {Promise<ClaudeSession[]>} The sessions.
    */
-  async function readSessions(configDirectory) {
+  async function readSessions(configDirectory, now = new Date()) {
     /** The session files. */
     const filePaths = await lister.list(sessionsFolder(configDirectory))
 
@@ -174,7 +240,7 @@ function createSessionReader() {
     /** Each file's reading, or null for a file that's gone or invalid. */
     const readings = await Promise.all(filePaths.map(reader.read))
 
-    lastReason = filesReason(lister.isKept(), reader, filePaths)
+    lastReason = await filesReason(lister.isKept(), reader, filePaths, filePath => isLiveSession(filePath, now))
 
     return readings
       .map((reading, index) => reading && { id: path.basename(filePaths[index], '.json'), reading })
@@ -185,7 +251,7 @@ function createSessionReader() {
 
   /**
    * Give why the last read of the session files failed.
-   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, `newerFormat`, `olderFormat`, or null.
    */
   const reason = () => lastReason
   return Object.assign(readSessions, { reason })
@@ -194,11 +260,12 @@ function createSessionReader() {
 /**
  * Create a reader of a session's status files, one from each Claude Code process that reports the
  * session, reusing each file's reading while it's unchanged.
- * @returns {((configDirectory: string, id: string) => Promise<ClaudeProcessStatus[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the statuses of the processes that haven't ended, and gives why its last read failed.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
+ * @returns {((configDirectory: string, id: string, now?: Date) => Promise<ClaudeProcessStatus[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the statuses of the processes that haven't ended, and gives why its last read failed.
  */
-function createStatusReader() {
+function createStatusReader(formats = modFileFormats) {
   /** The status files' reader, the folder's lister, and why the last read failed. */
-  const reader = createCachedJson(toStatus)
+  const reader = createCachedJson(toStatus, formats)
   const lister = createJsonLister()
   let lastReason = null
 
@@ -206,9 +273,10 @@ function createStatusReader() {
    * Read the session's status from each process that hasn't ended.
    * @param {string} configDirectory - The Claude config folder.
    * @param {string} id - The session's id.
+   * @param {Date} [now] - The current time, which tells a live process's status file from one whose process quit.
    * @returns {Promise<ClaudeProcessStatus[]>} The statuses, each dated by when its process last confirmed it.
    */
-  async function readStatuses(configDirectory, id) {
+  async function readStatuses(configDirectory, id, now = new Date()) {
     /** The session's status files. */
     const filePaths = await lister.list(statusFolder(configDirectory, id))
 
@@ -217,7 +285,7 @@ function createStatusReader() {
     /** Each file's reading, or null for a file that's gone, invalid, or from an ended process. */
     const readings = await Promise.all(filePaths.map(reader.read))
 
-    lastReason = filesReason(lister.isKept(), reader, filePaths)
+    lastReason = await filesReason(lister.isKept(), reader, filePaths, filePath => isRecent(filePath, statusStaleMs, now))
 
     return readings
       .filter(reading => reading?.value)
@@ -226,7 +294,7 @@ function createStatusReader() {
 
   /**
    * Give why the last read of the status files failed.
-   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, `newerFormat`, `olderFormat`, or null.
    */
   const reason = () => lastReason
   return Object.assign(readStatuses, { reason })
@@ -280,4 +348,4 @@ async function pruneClaudeSessions({ configDirectory, maxAgeMs, statusMaxAgeMs =
   return deleted
 }
 
-export { createSessionReader, createStatusReader, pruneClaudeSessions }
+export { createSessionReader, createStatusReader, modFileFormats, pruneClaudeSessions }

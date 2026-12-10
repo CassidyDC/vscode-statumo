@@ -5,6 +5,7 @@
 
 import fs from 'node:fs/promises'
 import { parseJson, statFile } from './files.js'
+import { judgeFormat } from './formats.js'
 
 /**
  * A file's converted value, and the file's modified time when that value was read.
@@ -19,7 +20,7 @@ import { parseJson, statFile } from './files.js'
  * @template T
  * @typedef {object} CachedJsonReader
  * @property {(filePath: string) => Promise<JsonReading<T> | null>} read - Reads a file, or resolves null when it's missing or has never held a valid value.
- * @property {(filePath: string) => import('../usage/reasons.js').ReasonCode | null} reason - Gives why a file's last read failed, `unreadable` or `invalidResponse`, or null when it didn't.
+ * @property {(filePath: string) => import('../usage/reasons.js').ReasonCode | null} reason - Gives why a file's last read failed, `unreadable`, `invalidResponse`, `newerFormat` or `olderFormat`, or null when it didn't.
  * @property {(filePaths: Iterable<string>) => void} retain - Forgets every cached file not in the list.
  * @property {(filePath: string) => void} forget - Forgets one cached file.
  */
@@ -33,11 +34,16 @@ import { parseJson, statFile } from './files.js'
  * changes. A file that can't be stat-ed or read keeps it too, with `unreadable`, and is read again at
  * the next call, since a fixed permission doesn't change the file's modified time. A missing file
  * reads as null at once.
+ *
+ * With `formats`, a file in a format the reader doesn't accept is skipped the same way, keeping the
+ * last good reading until it changes, with `newerFormat` for a newer format or `olderFormat` for an
+ * older one.
  * @template T
  * @param {(data: any) => T | undefined} convert - Turns the parsed JSON into a value, or returns undefined to reject it.
+ * @param {import('./formats.js').FileFormats} [formats] - The formats the reader accepts, for a file that names its format.
  * @returns {CachedJsonReader<T>} The reader.
  */
-function createCachedJson(convert) {
+function createCachedJson(convert, formats) {
   /**
    * Each file's size and modified time when last read, the reading kept for it, and why that read failed.
    * @type {Map<string, { mtimeMs: number, size: number, reading: JsonReading<T> | null, reason: import('../usage/reasons.js').ReasonCode | null }>}
@@ -72,17 +78,31 @@ function createCachedJson(convert) {
   }
 
   /**
-   * Convert parsed JSON, counting a converter that throws as one that rejects the file.
+   * The reason code for each format judgment that skips a file.
+   * @type {Readonly<Record<string, import('../usage/reasons.js').ReasonCode>>}
+   */
+  const formatReasons = Object.freeze({ newer: 'newerFormat', older: 'olderFormat', invalid: 'invalidResponse' })
+
+  /**
+   * Convert parsed JSON, counting a converter that throws as one that rejects the file, and skipping
+   * a file in a format the reader doesn't accept.
    * @param {any} data - The parsed JSON, or undefined when the file isn't valid JSON.
-   * @returns {T | undefined} The value, or undefined.
+   * @returns {{ value: T | undefined, reason: import('../usage/reasons.js').ReasonCode | null }} The value, or undefined with why the file was rejected.
    */
   function convertSafely(data) {
-    if (data === undefined) return undefined
+    if (data === undefined) return { value: undefined, reason: 'invalidResponse' }
+
+    /** How the file's format compares with what the reader accepts. */
+    const format = formats ? judgeFormat(data, formats) : 'current'
+
+    if (format !== 'current') return { value: undefined, reason: formatReasons[format] }
 
     try {
-      return convert(data)
+      /** The converted value. */
+      const value = convert(data)
+      return { value, reason: value === undefined ? 'invalidResponse' : null }
     } catch {
-      return undefined
+      return { value: undefined, reason: 'invalidResponse' }
     }
   }
 
@@ -120,13 +140,13 @@ function createCachedJson(convert) {
       return error?.code === 'ENOENT' ? clear(filePath) : keep(filePath)
     }
 
-    /** The converted value, or undefined when the file is broken or rejected. */
-    const value = convertSafely(parseJson(text))
+    /** The converted value, or undefined with why the file is broken or rejected. */
+    const { value, reason: failure } = convertSafely(parseJson(text))
 
     /** The new reading, or the last good one when the file is broken or rejected. */
     const reading = value === undefined ? (cached?.reading ?? null) : { value, mtimeMs: stats.mtimeMs }
 
-    cache.set(filePath, { mtimeMs: stats.mtimeMs, size: stats.size, reading, reason: value === undefined ? 'invalidResponse' : null })
+    cache.set(filePath, { mtimeMs: stats.mtimeMs, size: stats.size, reading, reason: failure })
     unreadable.delete(filePath)
 
     return reading
@@ -135,7 +155,7 @@ function createCachedJson(convert) {
   /**
    * Give why a file's last read failed.
    * @param {string} filePath - The file.
-   * @returns {import('../usage/reasons.js').ReasonCode | null} `unreadable` for a file that couldn't be stat-ed or read, `invalidResponse` for one that's broken or rejected, or null.
+   * @returns {import('../usage/reasons.js').ReasonCode | null} `unreadable` for a file that couldn't be stat-ed or read, `invalidResponse` for one that's broken or rejected, `newerFormat` or `olderFormat` for one skipped for its format, or null.
    */
   function reason(filePath) {
     return unreadable.has(filePath) ? 'unreadable' : (cache.get(filePath)?.reason ?? null)

@@ -82,4 +82,4 @@ function waitingLabel(reason) {
   return 'Waiting for you'
 }
 
-export { isWaiting, resolveActivity, statusStaleMs, waitingLabel }
+export { defaultWorkingStaleMs, isWaiting, resolveActivity, statusStaleMs, waitingLabel }

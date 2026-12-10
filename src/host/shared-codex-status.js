@@ -11,6 +11,16 @@ import { mergeLiveStatus } from '../providers/codex/live.js'
 import { dateOrNull } from '../usage/model.js'
 
 /**
+ * The formats of the shared Codex status file, by the rule in `formats.js`: a version changes only
+ * when a reader of the previous one would misread the file, a reader accepts the newest format it
+ * knows and the one before, and a change reaches every reader before any writer. Files from before
+ * 0.1.0 name no format, which is format 0. Each write is a whole, fresh reading, so a window that
+ * can't read a file in a newer format writes its own reading over it.
+ * @type {Readonly<import('../files/formats.js').FileFormats>}
+ */
+const sharedStatusFormats = Object.freeze({ write: 1, oldest: 0, newest: 1 })
+
+/**
  * Restore the dates in a saved status. A status saved by an older Statumo has one `readAt` for the
  * whole answer, which both parts take.
  * @param {any} data - The stored status.
@@ -48,11 +58,12 @@ function restoreStatus(data) {
 /**
  * Open the profile's shared Codex readings, in separate files for each Codex home.
  * @param {string} directory - The extension's global storage folder.
- * @returns {{ read: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, write: (home: string, status: import('../providers/codex/live.js').LiveStatus) => Promise<void> }} The shared cache.
+ * @param {import('../files/formats.js').FileFormats} [formats] - The formats it reads and writes.
+ * @returns {{ read: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, write: (home: string, status: import('../providers/codex/live.js').LiveStatus) => Promise<void>, reason: (home: string) => import('../usage/reasons.js').ReasonCode | null }} The shared cache.
  */
-function createSharedCodexStatus(directory) {
+function createSharedCodexStatus(directory, formats = sharedStatusFormats) {
   /** The reader, which reuses unchanged readings. */
-  const reader = createCachedJson(restoreStatus)
+  const reader = createCachedJson(restoreStatus, formats)
 
   /**
    * Find the file for a Codex home.
@@ -71,24 +82,42 @@ function createSharedCodexStatus(directory) {
   }
 
   /**
+   * Give why the last read of a Codex home's file failed. A file in an older format than this build
+   * reads counts as none, since the next write replaces it.
+   * @param {string} home - The Codex home folder.
+   * @returns {import('../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, `newerFormat`, or null.
+   */
+  function reason(home) {
+    /** Why the file's last read failed. */
+    const failure = reader.reason(file(home))
+
+    return failure === 'olderFormat' ? null : failure
+  }
+
+  /**
    * Publish a reading atomically so other windows never read a partial file. Each part keeps the
-   * newer of this reading and the one another window may already have published, by its own read time.
+   * newer of this reading and the one another window may already have published, by its own read
+   * time. A file in a format this build can't read counts as none, so this reading replaces it.
    * @param {string} home - The Codex home folder.
    * @param {import('../providers/codex/live.js').LiveStatus} status - The reading.
    * @returns {Promise<void>} Resolves once the reading is available.
    */
   async function write(home, status) {
-    /** The reading another window may already have published, and the two merged. */
-    const previous = await read(home)
+    /** The reading another window may already have published, unless it's in a format this build can't read. */
+    const published = await read(home)
+    const isOtherFormat = ['newerFormat', 'olderFormat'].includes(reader.reason(file(home)))
+    const previous = isOtherFormat ? null : published
+
+    /** The two readings merged. */
     const merged = mergeLiveStatus(previous, status)
 
     /** Whether the merged reading adds nothing to the published one. */
     const isUnchanged = previous && ['limitsReadAt', 'resetsReadAt', 'readAt'].every(key => merged[key]?.getTime() === previous[key]?.getTime())
 
-    if (!isUnchanged) await writeJsonAtomically(file(home), merged)
+    if (!isUnchanged) await writeJsonAtomically(file(home), { version: formats.write, ...merged })
   }
 
-  return { read, write }
+  return { read, write, reason }
 }
 
-export { createSharedCodexStatus }
+export { createSharedCodexStatus, sharedStatusFormats }

@@ -40,7 +40,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
    */
   async function readPlan() {
     try {
-      return soleAccountPlan(await read(planDirectory, new Date()))
+      return soleAccountPlan((await read(planDirectory, new Date())).readings)
     } catch {
       return null
     }
@@ -71,13 +71,14 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
       try {
         if (selected.directory) {
-          /** The current observations written by interactive CLI sessions. */
-          const snapshots = await read(selected.directory, new Date())
+          /** The current observations written by interactive CLI sessions, and why one was skipped. */
+          const { readings, byFile, reason } = await read(selected.directory, new Date(), { kept: selected.byFile })
 
           if (selected !== profile) return null
 
-          selected.snapshots = snapshots
-          selected.failure = null
+          selected.snapshots = readings
+          selected.byFile = byFile
+          selected.failure = reason
           return { outcome: 'answered', hasQuota: hasQuota(selected) }
         }
 
@@ -153,7 +154,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
     onFetchingChange(false)
 
-    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], quota: null, plan: null, failure: null }
+    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], byFile: new Map(), quota: null, plan: null, failure: null }
     timer = setInterval(() => void refreshIfDue(), refreshIntervalMs)
     timer.unref()
     void refreshIfDue()

@@ -55,6 +55,16 @@ function statusPayload(cwd, overrides = {}) {
   }
 }
 
+/**
+ * Read the usable snapshots in a folder.
+ * @param {string} directory - The snapshot folder.
+ * @param {Date} time - The current time.
+ * @returns {Promise<object[]>} The usable readings.
+ */
+async function readingsIn(directory, time) {
+  return (await readSnapshots(directory, time)).readings
+}
+
 test('reads exact Gemini bucket IDs from agy usage and keeps unknown and expired windows empty', () => {
   /** A result shaped like the CLI's structured command response. */
   const result = {
@@ -96,7 +106,7 @@ test('uses the workspace chat and the same account’s newest quota without stor
   await writeReading(directory, statusPayload(first), now.getTime() - 100)
 
   /** The local files and both workspace readings. */
-  const snapshots = await readSnapshots(directory, now)
+  const snapshots = await readingsIn(directory, now)
   const usage = selectSnapshotUsage(snapshots, [first], now)
 
   assert.equal(usage.session.updatedAt.getTime(), now.getTime() - 400)
@@ -110,7 +120,7 @@ test('uses the workspace chat and the same account’s newest quota without stor
     conversation_id: 'other-chat', quota: { 'gemini-weekly': { ...weekly, disabled: true } },
   }), now.getTime())
 
-  assert.equal(selectSnapshotUsage(await readSnapshots(directory, now), [first], now).limits.sevenDay, null)
+  assert.equal(selectSnapshotUsage(await readingsIn(directory, now), [first], now).limits.sevenDay, null)
 
   for (const name of await fs.readdir(directory)) {
     /** The saved snapshot. */
@@ -118,6 +128,61 @@ test('uses the workspace chat and the same account’s newest quota without stor
 
     assert.doesNotMatch(raw, /example\.test|private transcript|private credential/u)
   }
+})
+
+test('reads its own and the previous format, refuses one without a version, and skips a newer one, keeping its last reading', { skip: process.platform === 'win32' }, async t => {
+  /** An isolated snapshot folder, the one file the payload writes, and the formats of a build that teaches readers format 2. */
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-format-'))
+  const teaching = { write: 1, oldest: 1, newest: 2 }
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+
+  await writeReading(directory, statusPayload(first), now.getTime() - 400, teaching)
+
+  /** The file the reading went to, and what it holds. */
+  const [name] = await fs.readdir(directory)
+  const file = path.join(directory, name)
+  const stored = JSON.parse(await fs.readFile(file, 'utf8'))
+
+  assert.equal(stored.version, 1)
+
+  /**
+   * Rewrite the stored reading with changes, keeping it private.
+   * @param {object} changes - The fields to change.
+   * @returns {Promise<void>} Resolves once it's written.
+   */
+  const rewrite = changes => fs.writeFile(file, JSON.stringify({ ...stored, ...changes }), { mode: 0o600 })
+
+  /** The first read, whose readings a later read keeps. */
+  const kept = await readSnapshots(directory, now)
+
+  assert.equal(kept.readings.length, 1)
+  assert.equal(kept.reason, null)
+
+  // A reader built in the first version of a change reads the new format, while its writer keeps the old.
+  await rewrite({ version: 2, extra: 'added' })
+  assert.equal((await readSnapshots(directory, now, { formats: teaching })).readings.length, 1)
+
+  // A field added to the current format leaves the reading readable.
+  await rewrite({ extra: 'added' })
+  assert.equal((await readSnapshots(directory, now)).readings.length, 1)
+
+  // A file without a version is refused, since these files always named their format.
+  await rewrite({ version: undefined })
+  assert.deepEqual(await readSnapshots(directory, now), { readings: [], byFile: new Map(), reason: null })
+
+  // A newer format is skipped with its last reading kept, and reported while it's the newest file.
+  await rewrite({ version: 2 })
+
+  /** The read of the newer file. */
+  const newer = await readSnapshots(directory, now, { kept: kept.byFile })
+
+  assert.equal(newer.reason, 'newerFormat')
+  assert.deepEqual(newer.readings, kept.readings)
+
+  await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat' }), now.getTime() - 100)
+  await fs.utimes(file, new Date(now.getTime() - 60_000), new Date(now.getTime() - 60_000))
+  assert.equal((await readSnapshots(directory, now)).reason, null)
 })
 
 test('keeps a known plan through readings that leave it out and shows only one account’s newest plan', { skip: process.platform === 'win32' }, async t => {
@@ -129,20 +194,20 @@ test('keeps a known plan through readings that leave it out and shows only one a
   await writeReading(directory, statusPayload(first, { plan_tier: 'Antigravity Starter Quota' }), now.getTime() - 400)
   await writeReading(directory, statusPayload(first, { plan_tier: undefined, conversation_title: 'Renamed chat' }), now.getTime() - 300)
 
-  assert.equal(soleAccountPlan(await readSnapshots(directory, now)), 'Antigravity Starter Quota')
-  assert.equal(selectSnapshotUsage(await readSnapshots(directory, now), [first], now).plan, 'Antigravity Starter Quota')
+  assert.equal(soleAccountPlan(await readingsIn(directory, now)), 'Antigravity Starter Quota')
+  assert.equal(selectSnapshotUsage(await readingsIn(directory, now), [first], now).plan, 'Antigravity Starter Quota')
 
   await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat', plan_tier: 'Pro' }), now.getTime() - 200)
 
   /** Readings from two chats of the same account, the newer with an upgraded plan. */
-  const upgraded = await readSnapshots(directory, now)
+  const upgraded = await readingsIn(directory, now)
 
   assert.equal(soleAccountPlan(upgraded), 'Pro')
   assert.equal(selectSnapshotUsage(upgraded, [first], now).plan, 'Pro')
 
   await writeReading(directory, statusPayload(second, { email: 'other@example.test', plan_tier: 'Ultra' }), now.getTime() - 100)
 
-  assert.equal(soleAccountPlan(await readSnapshots(directory, now)), null)
+  assert.equal(soleAccountPlan(await readingsIn(directory, now)), null)
   assert.equal(soleAccountPlan([]), null)
 })
 
@@ -158,7 +223,7 @@ test('the packaged helper forwards a custom formatter’s input and supports con
   const result = spawnSync(process.execPath, [helper, '--passthrough'], {
     input, encoding: 'utf8', env: { ...process.env, STATUMO_GEMINI_STATUS_DIRECTORY: directory },
   })
-  const usage = selectSnapshotUsage(await readSnapshots(directory, new Date()), [first], new Date())
+  const usage = selectSnapshotUsage(await readingsIn(directory, new Date()), [first], new Date())
   const tool = createTools().find(entry => entry.id === 'gemini')
   const view = buildItemView(tool, usage, viewSettings, new Date())
 
@@ -170,7 +235,7 @@ test('the packaged helper forwards a custom formatter’s input and supports con
   assert.doesNotMatch(view.tooltip, /statumo\.fetchGeminiUsage/u)
 
   await fs.rm(directory, { recursive: true })
-  assert.deepEqual(await readSnapshots(directory, new Date()), [])
+  assert.deepEqual(await readingsIn(directory, new Date()), [])
 })
 
 test('keeps the quota display and offers a refresh when the CLI’s Gemini bucket is exhausted', () => {
@@ -244,11 +309,11 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
     /**
      * Return the helper's readings for one account.
      * @param {string} directory - The folder being read.
-     * @returns {Promise<object[]>} The snapshot fixtures.
+     * @returns {Promise<import('../../src/providers/gemini/snapshots.js').GeminiSnapshots>} The snapshot fixtures.
      */
     read: async directory => {
       reads.push(directory)
-      return [{ account: 'a'.repeat(64), plan: 'Antigravity Starter Quota', limitsUpdatedAt: now.getTime(), session: null }]
+      return { readings: [{ account: 'a'.repeat(64), plan: 'Antigravity Starter Quota', limitsUpdatedAt: now.getTime(), session: null }], byFile: new Map(), reason: null }
     },
 
     /** Report a weekly quota with a quarter used. */

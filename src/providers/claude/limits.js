@@ -6,6 +6,7 @@
 import path from 'node:path'
 import { createCachedJson } from '../../files/cached-json.js'
 import { dateOrNull, emptyLimits, hasLimits, keepLimit, makeLimit } from '../../usage/model.js'
+import { modFileFormats } from './sessions.js'
 
 /**
  * Which window each rate-limit kind Claude reports fills; other kinds, such as a gateway's `spend_limit`, are ignored.
@@ -46,12 +47,13 @@ function toLimits(data) {
 
 /**
  * Create a reader of the limits file, reusing the last reading while the file is unchanged, and
- * keeping it, marked as kept, while the file can't be read or has a shape Statumo can't read.
+ * keeping it, marked as kept, while the file can't be read or has a shape or format Statumo can't read.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
  * @returns {((configDirectory: string) => Promise<ClaudeLimits | null>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the limits for a Claude config folder, and gives why its last read failed.
  */
-function createLimitsReader() {
+function createLimitsReader(formats = modFileFormats) {
   /** The limits file's reader, and the file last read. */
-  const reader = createCachedJson(toLimits)
+  const reader = createCachedJson(toLimits, formats)
   let lastPath = null
 
   /**
@@ -80,7 +82,7 @@ function createLimitsReader() {
 
   /**
    * Give why the last read of the limits file failed.
-   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, or null.
+   * @returns {import('../../usage/reasons.js').ReasonCode | null} `unreadable`, `invalidResponse`, `newerFormat`, `olderFormat`, or null.
    */
   const reason = () => (lastPath ? reader.reason(lastPath) : null)
   return Object.assign(readLimits, { reason })

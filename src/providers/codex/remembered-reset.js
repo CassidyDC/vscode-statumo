@@ -6,28 +6,16 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { judgeFormat } from '../../files/formats.js'
 import { fingerprintAccount } from './account.js'
 
 /**
- * The formats of the remembered reset's file: the one this build writes, and the oldest and newest
- * it reads.
- *
- * A format's version changes only when a reader of the previous format would misread the file, such
- * as a field renamed or given a new meaning; an added field leaves it alone. A reader accepts the
- * newest format it knows, which can be one ahead of what its build writes, and the one before that.
- * A format change ships in two versions: the first teaches every reader the new format while its
- * writer keeps the old one, and only a later version switches the writer. This file has named its
- * format from the start, so a file without one is damaged. A file in a newer format holds a reset
+ * The formats of the remembered reset's file, by the rule in `formats.js`: a version changes only
+ * when a reader of the previous one would misread the file, a reader accepts the newest format it
+ * knows and the one before, and a change reaches every reader before any writer. This file has named
+ * its format from the start, so a file without one is damaged. A file in a newer format holds a reset
  * whose outcome a newer Statumo is waiting on, so no window replaces or deletes it.
- * @typedef {object} ResetFileFormats
- * @property {number} write - The version this build writes.
- * @property {number} oldest - The oldest version it reads.
- * @property {number} newest - The newest version it reads.
- */
-
-/**
- * The formats this build writes and reads.
- * @type {Readonly<ResetFileFormats>}
+ * @type {Readonly<import('../../files/formats.js').FileFormats>}
  */
 const resetFileFormats = Object.freeze({ write: 1, oldest: 1, newest: 1 })
 
@@ -117,7 +105,7 @@ function toText(reset, version) {
 /**
  * Read the remembered reset's file.
  * @param {string} filePath - The file.
- * @param {ResetFileFormats} [formats] - The formats this build reads.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats this build reads.
  * @returns {Promise<RememberedFile>} What the file holds.
  */
 async function readRememberedReset(filePath, formats = resetFileFormats) {
@@ -139,12 +127,12 @@ async function readRememberedReset(filePath, formats = resetFileFormats) {
     return { state: 'damaged', text }
   }
 
-  /** The file's format. */
-  const version = data?.version
+  /** How the file's format compares with what this build reads. */
+  const format = judgeFormat(data, formats)
 
-  if (Number.isInteger(version) && version > formats.newest) return { state: 'newer', text }
+  if (format === 'newer') return { state: 'newer', text }
 
-  if (!Number.isInteger(version) || version < formats.oldest) return { state: 'damaged', text }
+  if (format !== 'current') return { state: 'damaged', text }
 
   /** The reset the file names. */
   const reset = toReset(data)
@@ -177,7 +165,7 @@ async function writeThenPlace(filePath, text, place) {
  * and two windows never both remember a reset.
  * @param {string} filePath - The file.
  * @param {RememberedReset} reset - The reset.
- * @param {ResetFileFormats} [formats] - The format to write.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The format to write.
  * @returns {Promise<boolean>} True once it's remembered, or false when another file was already there.
  * @throws {Error} When the file can't be written.
  */
@@ -198,7 +186,7 @@ async function createRememberedReset(filePath, reset, formats = resetFileFormats
  * the same key in a format this build reads. It's written under a temporary name and renamed into place.
  * @param {string} filePath - The file.
  * @param {RememberedReset} reset - The reset, with its new requests.
- * @param {ResetFileFormats} [formats] - The formats this build reads and writes.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats this build reads and writes.
  * @returns {Promise<boolean>} True once it's rewritten, or false when the file holds another key or none.
  * @throws {Error} When the file can't be written.
  */
@@ -232,7 +220,7 @@ async function deleteFile(filePath) {
  * have remembered a newer reset since.
  * @param {string} filePath - The file.
  * @param {string} idempotencyKey - The reset's key.
- * @param {ResetFileFormats} [formats] - The formats this build reads.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats this build reads.
  * @returns {Promise<boolean>} True once it's forgotten, or false when the file holds another key.
  * @throws {Error} When the file can't be deleted.
  */

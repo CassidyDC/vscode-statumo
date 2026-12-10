@@ -7,13 +7,22 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { judgeFormat } from '../../files/formats.js'
 import { boundedNumber, readContext, readingText, readQuota } from './readings.js'
 
-/** The Antigravity CLI profile subdirectory for Statumo's readings. */
+/** The Antigravity CLI profile subdirectory for Statumo's readings, whose `v1` name stays for every format, since the helper's path names it. */
 const snapshotFolder = '.gemini/antigravity-cli/statumo-v1'
 
-/** The schema version stored in each reading. */
-const snapshotVersion = 1
+/**
+ * The formats of the stored readings, by the rule in `formats.js`: a version changes only when a
+ * reader of the previous one would misread the file, a reader accepts the newest format it knows and
+ * the one before, and a change reaches every reader before the helper writes it. These files have
+ * named their format from the start, so a file without one is refused. Each write is a whole reading,
+ * so the helper writes over a file in a format it can't read, dropping only the plan it carries
+ * forward until Antigravity reports it again.
+ * @type {Readonly<import('../../files/formats.js').FileFormats>}
+ */
+const snapshotFormats = Object.freeze({ write: 1, oldest: 1, newest: 1 })
 
 /** The maximum bytes in a stored reading. */
 const maxSnapshotBytes = 16 * 1024
@@ -54,11 +63,20 @@ function fingerprint(value) {
 }
 
 /**
+ * What one stored reading holds:
+ * - `read`: a reading in a format this build reads, with when the file last changed;
+ * - `newer`: a reading in a format newer than this build reads, with when the file last changed;
+ * - `skipped`: anything else, such as a file that's missing, not private, can't be parsed, or in an older format.
+ * @typedef {{ state: 'read', data: any, mtimeMs: number } | { state: 'newer', mtimeMs: number } | { state: 'skipped' }} SnapshotFile
+ */
+
+/**
  * Read the metadata and contents of one private snapshot without following a symlink.
  * @param {string} file - The snapshot path.
- * @returns {Promise<any>} The parsed reading, or null when missing or invalid.
+ * @param {import('../../files/formats.js').FileFormats} formats - The formats this build reads.
+ * @returns {Promise<SnapshotFile>} What the file holds.
  */
-async function readSnapshot(file) {
+async function readSnapshot(file, formats) {
   try {
     /** The already-open file, which must be regular, owned by the user, and small. */
     const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -67,22 +85,25 @@ async function readSnapshot(file) {
       /** The open file's metadata. */
       const stat = await handle.stat()
 
-      if (!stat.isFile() || !isPrivate(stat) || stat.size > maxSnapshotBytes) return null
+      if (!stat.isFile() || !isPrivate(stat) || stat.size > maxSnapshotBytes) return { state: 'skipped' }
 
       /** A bounded buffer that can detect a file growing after the stat. */
       const buffer = Buffer.alloc(stat.size + 1)
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
 
-      if (bytesRead !== stat.size) return null
+      if (bytesRead !== stat.size) return { state: 'skipped' }
 
-      /** The parsed snapshot. */
+      /** The parsed snapshot, and how its format compares with what this build reads. */
       const data = JSON.parse(buffer.toString('utf8', 0, bytesRead))
-      return data?.version === snapshotVersion ? data : null
+      const format = judgeFormat(data, formats)
+
+      if (format === 'newer') return { state: 'newer', mtimeMs: stat.mtimeMs }
+      return format === 'current' ? { state: 'read', data, mtimeMs: stat.mtimeMs } : { state: 'skipped' }
     } finally {
       await handle.close()
     }
   } catch {
-    return null
+    return { state: 'skipped' }
   }
 }
 
@@ -91,9 +112,10 @@ async function readSnapshot(file) {
  * @param {string} directory - The selected snapshot directory.
  * @param {any} payload - The CLI status-line JSON.
  * @param {number} [now] - The observation time in epoch milliseconds.
+ * @param {import('../../files/formats.js').FileFormats} [formats] - The formats this build reads and writes.
  * @returns {Promise<void>} Resolves once the snapshot was atomically updated.
  */
-async function writeReading(directory, payload, now = Date.now()) {
+async function writeReading(directory, payload, now = Date.now(), formats = snapshotFormats) {
   if (payload?.product !== 'antigravity') return
 
   /** A bounded identity and workspace path, plus the current context and grouped quotas. */
@@ -120,7 +142,8 @@ async function writeReading(directory, payload, now = Date.now()) {
   /** The snapshot for this conversation/account and its previous contents. */
   const key = fingerprint(JSON.stringify([account, conversation, sessionDetails?.cwd ?? null]))
   const file = path.join(directory, key + '.json')
-  const previous = await readSnapshot(file)
+  const stored = await readSnapshot(file, formats)
+  const previous = stored.state === 'read' ? stored.data : null
 
   /** The plan, kept from the last reading for this account when Antigravity leaves it out, as it does while a session starts. */
   const plan = reportedPlan ?? (account && previous?.account === account ? readingText(previous.plan, 80) : null)
@@ -141,7 +164,7 @@ async function writeReading(directory, payload, now = Date.now()) {
     && previous?.limitsUpdatedAt === limitsUpdatedAt && previous?.plan === plan) return
 
   /** The allowlisted snapshot and unique staging filename. */
-  const snapshot = { version: snapshotVersion, account, session, limits, limitsUpdatedAt, plan }
+  const snapshot = { version: formats.write, account, session, limits, limitsUpdatedAt, plan }
   const staged = path.join(directory, '.' + randomUUID() + '.tmp')
 
   try {
@@ -201,35 +224,54 @@ function validateSnapshot(data, now) {
 }
 
 /**
+ * The usable readings in a folder, and why one was skipped.
+ * @typedef {object} GeminiSnapshots
+ * @property {object[]} readings - The usable readings.
+ * @property {Map<string, object>} byFile - Each usable reading by its file's name, to pass to the next read.
+ * @property {import('../../usage/reasons.js').ReasonCode | null} reason - `newerFormat` when the newest file in the folder is in a format newer than this build reads, or null.
+ */
+
+/**
  * Read the available snapshots from the configured profile. A folder that's missing, or isn't private
  * to the user, has no snapshots. A folder that can't be read throws, so its last snapshots can be kept.
+ * A file in a newer format is skipped, keeping its last reading, and counts only when it's the newest
+ * file in the folder, since older files can stay from a version that's no longer running.
  * @param {string} directory - The selected snapshot directory.
  * @param {Date} now - The current time.
- * @returns {Promise<object[]>} The usable readings.
+ * @param {object} [options] - What to accept and keep.
+ * @param {import('../../files/formats.js').FileFormats} [options.formats] - The formats this build reads.
+ * @param {Map<string, object>} [options.kept] - The last read's readings by file, kept for a file now in a newer format.
+ * @returns {Promise<GeminiSnapshots>} The usable readings, and why one was skipped.
  * @throws {Error} When the folder is there but can't be checked or listed.
  */
-async function readSnapshots(directory, now) {
+async function readSnapshots(directory, now, { formats = snapshotFormats, kept = new Map() } = {}) {
   try {
-    if (!await isPrivateDirectory(directory)) return []
+    if (!await isPrivateDirectory(directory)) return { readings: [], byFile: new Map(), reason: null }
   } catch (error) {
-    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return []
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return { readings: [], byFile: new Map(), reason: null }
     throw error
   }
 
-  /** Snapshot files reported by the directory itself. */
+  /** Snapshot files reported by the directory itself, the usable readings by file, and the newest file's state. */
   const files = await fs.readdir(directory, { withFileTypes: true })
-  const readings = []
+  const byFile = new Map()
+  let newest = null
 
   for (const file of files) {
     if (!file.isFile() || !file.name.endsWith('.json') || !fingerprintPattern.test(file.name.slice(0, -5))) continue
 
-    /** The normalized snapshot, if available. */
-    const reading = validateSnapshot(await readSnapshot(path.join(directory, file.name)), now.getTime())
+    /** What the file holds. */
+    const stored = await readSnapshot(path.join(directory, file.name), formats)
 
-    if (reading) readings.push(reading)
+    if (stored.state !== 'skipped' && (!newest || stored.mtimeMs > newest.mtimeMs)) newest = stored
+
+    /** The normalized snapshot, or the file's last one while it's in a newer format. */
+    const reading = stored.state === 'read' ? validateSnapshot(stored.data, now.getTime()) : (stored.state === 'newer' && kept.get(file.name)) || null
+
+    if (reading) byFile.set(file.name, reading)
   }
 
-  return readings
+  return { readings: [...byFile.values()], byFile, reason: newest?.state === 'newer' ? 'newerFormat' : null }
 }
 
-export { readSnapshots, snapshotFolder, writeReading }
+export { readSnapshots, snapshotFolder, snapshotFormats, writeReading }
