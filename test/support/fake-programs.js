@@ -77,6 +77,7 @@ lines.on('line', line => {
  * @property {unknown} [marketplaceListOutput] - What `plugin marketplace list` prints instead of the marketplaces.
  * @property {string[]} [hangs] - The commands that print nothing and run until they're stopped, such as `plugin list`.
  * @property {string[]} [fails] - The commands that fail with `not_found`, exit with code 0 and change nothing, such as `plugin update`.
+ * @property {string[]} [keeps] - The commands that answer `ok` and change nothing, such as `plugin uninstall` leaving the plugin installed.
  */
 
 /**
@@ -88,6 +89,7 @@ lines.on('line', line => {
  * with the `errors` and `errorDetails` Claude Code 2.1.333 gives a marketplace that failed to load.
  * `plugin update` of a plugin whose folder is gone fails with `not_found` and exits with code 0, the
  * way Claude Code was seen to. A plugin from a marketplace that isn't added is listed as it is.
+ * Commands in `keeps` answer `ok` and change nothing, as a removal that leaves the plugin behind.
  * Every other command prints nothing.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - What the program logs and keeps.
@@ -126,6 +128,7 @@ const list = plugin => {
 const answer = (name, outcome, extra = {}) => print({ command: name, outcome, ...extra })
 if ((state.hangs ?? []).includes(command)) setInterval(() => {}, 60_000)
 else if ((state.fails ?? []).includes(command)) answer(command.split(' ').at(-1), 'failed', { message: 'Plugin not found', failureCode: 'not_found' })
+else if ((state.keeps ?? []).includes(command)) answer(command.split(' ').at(-1), 'ok')
 else if (args[0] === '--version') console.log(state.version + ' (Claude Code)')
 else if (command === 'plugin list') print(state.pluginListOutput ?? state.plugins.map(list))
 else if (command === 'plugin marketplace list') print(state.marketplaceListOutput ?? state.marketplaces)

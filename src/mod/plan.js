@@ -185,6 +185,20 @@ function readMarketplaceList(marketplaces) {
 }
 
 /**
+ * Read whether the `statumo` marketplace is added, whatever its source, from what
+ * `claude plugin marketplace list --json` printed, with the shape checks of `readMarketplaceList`.
+ * @param {unknown} marketplaces - The parsed list.
+ * @returns {ListReading<boolean>} Whether it's added, or why the list couldn't be read.
+ */
+function readMarketplaceAdded(marketplaces) {
+  /** The marketplace's folder, read with the same checks. */
+  const reading = readMarketplaceList(marketplaces)
+
+  if ('reason' in reading) return reading
+  return { value: Array.isArray(marketplaces) && marketplaces.some(entry => isRecord(entry) && entry.name === marketplaceName) }
+}
+
+/**
  * Read the version in the name of a folder a VS Code build installs Statumo in.
  * @param {string} folder - The folder, such as `~/.vscode/extensions/jacobcassidy.statumo-0.2.0`.
  * @returns {string | null} The version, or null when the folder isn't named like one.
@@ -373,4 +387,4 @@ function isWindowBehind(statumoFolder, savedFolder, savedFolderExists) {
   return savedFolderExists && own !== null && saved !== null && compareVersions(own, saved) < 0
 }
 
-export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, minimumClaudeVersion, modFolderName, modId, placeModFolder, planRepair, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }
+export { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion }

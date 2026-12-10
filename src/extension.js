@@ -419,6 +419,7 @@ function activate(context) {
     vscode.commands.registerCommand(commandIds.fetchCodexUsage, () => codexResets.fetchNow()),
     vscode.commands.registerCommand(commandIds.fetchGeminiUsage, fetchGeminiUsage),
     vscode.commands.registerCommand(commandIds.installClaudeMod, () => modCheck.install()),
+    vscode.commands.registerCommand(commandIds.removeClaudeMod, () => modCheck.remove()),
     vscode.commands.registerCommand(commandIds.setUpLaunchers, () => setUpLaunchers(context, log)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return

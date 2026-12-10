@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Add **Statumo: Remove the Usage Mod for Claude Code**, which uninstalls the Usage mod and removes its `statumo` marketplace from Claude Code after you confirm, then checks that both are gone and says which is left, since Claude Code's plugin commands can report success when they fail. It turns off the install offer and the mod's updates and repairs for this machine and Claude config folder until you install the mod again, and then offers to delete the files the mod wrote, after its own confirmation. The README also lists the commands that remove the mod by hand, for anyone who already uninstalled Statumo.
 - Add **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper**, which asks for the path to Node once and writes the launchers that `chatgpt.cliExecutable` and Antigravity's `statusLine` command run, in Statumo's storage folder, whose path stays the same across updates. It offers to keep `chatgpt.cliExecutable` out of Settings Sync, which would carry it to machines without the launcher.
 - Leave the 5-hour limit out of Claude's status bar item, hover, and screen reader label when Claude Code reports that the plan has none, as with Ultra, instead of showing it as not reported yet. Claude's compact icon then shows context inside, the weekly limit in the middle, and the Fable limit outside, in place of the separate Fable ring.
 - Show a separate star-marked Fable progress ring next to Claude's compact three-ring icon when a Fable limit is available.

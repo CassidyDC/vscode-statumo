@@ -1,9 +1,9 @@
 /**
  * Usage mod check and installer.
- * @file Keep the Usage mod that ships with Statumo running: point Claude Code's `statumo` marketplace at this Statumo's copy and update the installed mod without asking, offer to install the mod when it's missing, and install or update it on request, through Claude Code's command line.
+ * @file Keep the Usage mod that ships with Statumo running: point Claude Code's `statumo` marketplace at this Statumo's copy and update the installed mod without asking, offer to install the mod when it's missing, install or update it on request, and remove it and its marketplace on request, through Claude Code's command line.
  */
 
-import { access, readFile } from 'node:fs/promises'
+import { access, lstat, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import * as vscode from 'vscode'
 import { locateClaudeCli } from '../host/claude-cli.js'
@@ -11,7 +11,7 @@ import { machineKey } from '../host/machine.js'
 import { readClaudeVersion, runClaudeJson } from '../providers/claude/cli.js'
 import { readSettings } from '../settings.js'
 import { programReason } from '../usage/reasons.js'
-import { isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, minimumClaudeVersion, modFolderName, modId, planRepair, readMarketplaceList, readPluginList } from './plan.js'
+import { isCheckDue, isClaudeTooOld, isModCurrent, isSameFolder, isWindowBehind, marketplaceName, minimumClaudeVersion, modFolderName, modId, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList } from './plan.js'
 
 /**
  * How long one check may run, in milliseconds. It runs up to six `claude` commands.
@@ -241,6 +241,62 @@ async function inspectMod(statumoFolder, settings, signal) {
 }
 
 /**
+ * What Claude Code lists about the Usage mod and its marketplace, for the remove command.
+ * @typedef {object} RemovalReading
+ * @property {string} cli - The Claude Code command line to run.
+ * @property {NodeJS.ProcessEnv} env - The environment to run it in.
+ * @property {import('./plan.js').InstalledMod | null} installed - The installed mod, or null.
+ * @property {boolean} marketplaceAdded - Whether the `statumo` marketplace is added, whatever its source.
+ */
+
+/**
+ * Find Claude Code's command line and list the Usage mod and the `statumo` marketplace, for the
+ * remove command, before the removal and again to confirm it.
+ * @param {import('../settings.js').Settings} settings - The settings whose Claude profile to ask about.
+ * @param {AbortSignal} signal - Stops the commands at the deadline.
+ * @returns {Promise<RemovalReading | { reason: 'notFound' | 'invalidResponse' }>} What Claude Code lists, or why Statumo couldn't tell.
+ * @throws {Error} When a command fails or is stopped.
+ */
+async function inspectRemoval(settings, signal) {
+  /** Claude Code's command line and its environment. */
+  const located = await locateClaudeCli(settings)
+
+  if (!located) return { reason: 'notFound' }
+
+  signal.throwIfAborted()
+
+  /** The two lists. */
+  const plugins = readPluginList(await readJson(located, ['plugin', 'list'], signal))
+  const marketplaces = readMarketplaceAdded(await readJson(located, ['plugin', 'marketplace', 'list'], signal))
+
+  if ('reason' in plugins || 'reason' in marketplaces) return { reason: 'invalidResponse' }
+  return { ...located, installed: plugins.value, marketplaceAdded: marketplaces.value }
+}
+
+/**
+ * Run a task with a deadline that stops its commands.
+ * @template T
+ * @param {number} deadlineMs - How long it may run, in milliseconds.
+ * @param {(signal: AbortSignal) => Promise<T>} task - The task, which stops its commands when the signal aborts.
+ * @returns {Promise<T>} What the task gives.
+ * @throws {Error} The task's error, or one that says Claude Code didn't answer in time.
+ */
+async function withDeadline(deadlineMs, task) {
+  /** Stops the task's commands at the deadline. */
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), deadlineMs)
+
+  try {
+    return await task(controller.signal)
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Claude Code didn\'t answer in time.', { cause: error })
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Whether an installed mod loads from a folder that exists, as after a reinstall by hand.
  * @param {Inspection} inspection - What Statumo found.
  * @returns {boolean} True when it's installed and loading.
@@ -251,14 +307,14 @@ function isLoading({ installed, folderExists }) {
 
 /**
  * Create the Usage mod check for one window: it repairs and updates the installed mod without asking,
- * offers to install a missing one, and installs or updates it on request.
+ * offers to install a missing one, installs or updates it on request, and removes it on request.
  * @param {object} options - What the check needs.
  * @param {vscode.ExtensionContext} options.context - Statumo's context.
  * @param {vscode.LogOutputChannel} options.log - Statumo's log.
  * @param {string} options.machineId - The machine's ID, which keys what the check keeps.
  * @param {() => number} [options.now] - The clock.
  * @param {number} [options.deadlineMs] - How long one check may run.
- * @returns {{ check: (trigger: 'start' | 'focus') => Promise<void>, install: () => Promise<void> }} The check.
+ * @returns {{ check: (trigger: 'start' | 'focus') => Promise<void>, install: () => Promise<void>, remove: () => Promise<void> }} The check.
  */
 function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = checkDeadlineMs }) {
   /** Statumo's folder, and its copy of the mod. */
@@ -647,7 +703,168 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
       ? `Updated the Usage mod for Claude Code to ${running}. New Claude Code sessions will use it; restart any that are running.`
       : `The Usage mod for Claude Code is up to date (${running}).`)
   }
-  return { check, install }
+
+  /**
+   * Remove the mod and its marketplace on request, once the user confirms, and say how it went.
+   * @returns {Promise<void>} Resolves once the outcome is shown.
+   */
+  const remove = async () => {
+    /** The settings. */
+    const settings = readSettings()
+
+    try {
+      await removeNow(settings, openState(settings))
+    } catch (error) {
+      log.error(`Couldn't remove the Usage mod: ${describeError(error)}`)
+
+      /** The button the user chose. */
+      const choice = await vscode.window.showErrorMessage(`Statumo couldn't remove the Usage mod for Claude Code: ${describeError(error)}`, 'Show Log')
+      if (choice === 'Show Log') log.show()
+    }
+  }
+
+  /**
+   * Remove the mod for the remove command: after the user confirms, save the removal and **Don't Ask
+   * Again** for this machine and Claude config folder, uninstall the mod with its installed scope,
+   * remove the `statumo` marketplace, and list both again, since `claude plugin` commands can exit
+   * with code 0 when they fail.
+   * @param {import('../settings.js').Settings} settings - The settings.
+   * @param {ModState} state - The state for this machine and Claude config folder.
+   * @returns {Promise<void>} Resolves once the outcome is shown.
+   * @throws {Error} When a step fails or Claude Code doesn't answer in time.
+   */
+  const removeNow = async (settings, state) => {
+    /** What Claude Code lists before the removal. */
+    const before = await withDeadline(deadlineMs, signal => inspectRemoval(settings, signal))
+
+    if ('reason' in before) {
+      void vscode.window.showErrorMessage(before.reason === 'notFound'
+        ? 'Statumo couldn\'t find Claude Code\'s command line, so it can\'t remove the Usage mod.'
+        : 'Statumo couldn\'t read Claude Code\'s plugin list, so it can\'t tell whether the Usage mod is installed.')
+
+      return
+    }
+
+    logModErrors(before.installed)
+
+    if (!before.installed && !before.marketplaceAdded) {
+      /** The button the user chose. */
+      const choice = await vscode.window.showInformationMessage('The Usage mod for Claude Code isn\'t installed, so there\'s nothing to remove.', ...(state.dontAsk() ? [] : ['Don\'t Offer It Again']))
+
+      if (choice === 'Don\'t Offer It Again') await state.set('dontAsk', true)
+
+      return
+    }
+
+    /** The button the user chose. */
+    const choice = await vscode.window.showWarningMessage('Remove the Usage mod for Claude Code?', {
+      modal: true,
+      detail: `Statumo will uninstall ${modId} and remove the ${marketplaceName} marketplace from Claude Code, and stop offering to install the mod in this VS Code build and profile. Statumo then shows no context for Claude Code. Another VS Code build or profile running Statumo will offer to install it again; choose Don't Ask Again there too.`,
+    }, 'Remove')
+
+    if (choice !== 'Remove') return
+
+    await state.set('removed', true)
+    await state.set('dontAsk', true)
+
+    /** What Claude Code lists after the removal. */
+    const after = await withDeadline(deadlineMs, signal => vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Removing the Usage mod for Claude Code' }, async progress => {
+      /**
+       * Run one removal command, logging a failure, since the lists afterward decide.
+       * @param {string} message - The progress to show.
+       * @param {string[]} args - The command's arguments.
+       * @returns {Promise<void>} Resolves once it's done or has failed.
+       * @throws {Error} When it's stopped at the deadline.
+       */
+      const run = async (message, args) => {
+        progress.report({ message })
+
+        try {
+          await runPluginCommand(before, args, signal)
+        } catch (error) {
+          signal.throwIfAborted()
+          log.warn(`\`claude ${args.join(' ')}\` failed: ${describeError(error)}`)
+        }
+      }
+
+      if (before.installed) await run('Uninstalling the mod…', ['plugin', 'uninstall', modId, '--scope', before.installed.scope])
+
+      if (before.marketplaceAdded) await run('Removing the Statumo marketplace…', ['plugin', 'marketplace', 'remove', marketplaceName])
+
+      return inspectRemoval(settings, signal)
+    }))
+
+    if ('reason' in after) {
+      log.warn('Statumo removed the Usage mod but couldn\'t read Claude Code\'s lists afterward to confirm it.')
+      await showWarning('Statumo ran Claude Code\'s commands to remove the Usage mod, but couldn\'t read its plugin list afterward to confirm they worked.')
+
+      return
+    }
+
+    /** The commands that would remove what's left. */
+    const left = [
+      ...(after.installed ? [`claude plugin uninstall ${modId} --scope ${after.installed.scope}`] : []),
+      ...(after.marketplaceAdded ? [`claude plugin marketplace remove ${marketplaceName}`] : []),
+    ]
+
+    if (left.length) {
+      /** What's left. */
+      const what = after.installed ? `the Usage mod${after.marketplaceAdded ? ' and its marketplace' : ''}` : 'the Statumo marketplace'
+
+      log.warn(`Claude Code still lists ${what} after the removal.`)
+      await showWarning(`Claude Code still lists ${what}. To remove ${left.length > 1 ? 'them' : 'it'}, run ${left.map(command => `\`${command}\``).join(' and ')} in a terminal.`)
+
+      return
+    }
+
+    log.info('Removed the Usage mod and its marketplace.')
+    await offerDataDeletion(settings.claudeProfile.configDirectory)
+  }
+
+  /**
+   * Show a warning with a button that shows the log.
+   * @param {string} message - The warning.
+   * @returns {Promise<void>} Resolves once it's answered.
+   */
+  const showWarning = async message => {
+    /** The button the user chose. */
+    const choice = await vscode.window.showWarningMessage(message, 'Show Log')
+    if (choice === 'Show Log') log.show()
+  }
+
+  /**
+   * Say that the mod was removed, and offer to delete what it wrote: only the `statumo` folder in the
+   * Claude config folder, only when it's a folder and not a link, and only after its own confirmation.
+   * @param {string} configDirectory - The Claude config folder.
+   * @returns {Promise<void>} Resolves once the answers are handled.
+   */
+  const offerDataDeletion = async configDirectory => {
+    /** The folder the mod wrote to, and whether it's there to delete. */
+    const dataFolder = path.join(configDirectory, 'statumo')
+    const canDelete = path.isAbsolute(configDirectory) && Boolean((await lstat(dataFolder).catch(() => null))?.isDirectory())
+
+    /** The button the user chose. */
+    const choice = await vscode.window.showInformationMessage(`Removed the Usage mod for Claude Code. Restart any running Claude Code sessions to stop it there.${canDelete ? ` What it wrote stays in ${dataFolder}.` : ''}`, ...(canDelete ? ['Delete Its Files…'] : []))
+
+    if (choice !== 'Delete Its Files…') return
+
+    /** The button the user chose to confirm. */
+    const confirmation = await vscode.window.showWarningMessage(`Delete ${dataFolder}?`, {
+      modal: true,
+      detail: 'It holds the context and limits the Usage mod wrote for each Claude Code session. Statumo deletes only this folder.',
+    }, 'Delete')
+
+    if (confirmation !== 'Delete') return
+
+    try {
+      await rm(dataFolder, { recursive: true, force: true })
+      log.info(`Deleted ${dataFolder}.`)
+    } catch (error) {
+      log.error(`Couldn't delete ${dataFolder}: ${describeError(error)}`)
+      void vscode.window.showErrorMessage(`Statumo couldn't delete ${dataFolder}: ${describeError(error)}`)
+    }
+  }
+  return { check, install, remove }
 }
 
 /**

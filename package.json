@@ -111,6 +111,11 @@
         "category": "Statumo"
       },
       {
+        "command": "statumo.removeClaudeMod",
+        "title": "Remove the Usage Mod for Claude Code",
+        "category": "Statumo"
+      },
+      {
         "command": "statumo.setUpLaunchers",
         "title": "Set Up the Codex Wrapper and Gemini Status-Line Helper",
         "category": "Statumo"

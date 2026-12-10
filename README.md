@@ -63,6 +63,8 @@ Once Usage is installed, it updates with Statumo, without asking. Claude Code ru
 
 **Don't Ask Again** turns off only the install offer, not the updates. After it, Statumo checks only after it updates, when the marketplace's folder is gone, and once a day while the mod is left installed with its folder gone. **Statumo: Install or Update the Usage Mod for Claude Code** checks any time, installs a missing mod, and updates one the automatic check couldn't. When Claude Code's plugin list comes in a shape Statumo can't read, Statumo logs it, offers nothing and changes nothing.
 
+To remove Usage, run **Statumo: Remove the Usage Mod for Claude Code**. Once you confirm, Statumo runs `claude plugin uninstall usage@statumo` with the scope Usage is installed at and `claude plugin marketplace remove statumo`, then lists Claude Code's plugins and marketplaces again and tells you if either is still there, with the command that removes it. It also turns on **Don't Ask Again** and stops updating or repairing Usage until you install it again with the install command. Both are kept for this machine and Claude config folder, and for this VS Code build and profile, so another build or profile running Statumo, such as Insiders or Cursor, offers the install again; choose **Don't Ask Again** there too. If you install Usage again later, **Don't Ask Again** stays on, so Statumo keeps it updated as above but checks it less often. Once both are gone, Statumo offers to delete what Usage wrote, the `statumo` folder in your Claude config folder, and deletes only that folder, only after you confirm. Uninstalling Statumo leaves Usage and its marketplace behind, so remove them first.
+
 For signed-in Claude subscriptions, the hover's **Usage Resets** section shows the number of available limit resets and which day the next one expires. The hover's refresh icon fetches the count now. **Open Claude Usage** opens the settings page where you can redeem a reset. The section appears when Anthropic's undocumented usage endpoint returns the reset inventory.
 
 To install Usage by hand instead, from the root of a Statumo checkout:
@@ -73,6 +75,15 @@ claude plugin install usage@statumo --scope user
 ```
 
 An installed Statumo then points the marketplace at its own copy of the mod at its next check, since the checkout sits outside any VS Code extensions folder.
+
+To remove Usage by hand, as after uninstalling Statumo without removing it first, run:
+
+```sh
+claude plugin uninstall usage@statumo --scope user
+claude plugin marketplace remove statumo
+```
+
+Use the scope `claude plugin list` shows for `usage@statumo` if it isn't `user`. You can then delete `~/.claude/statumo/`, or `statumo/` in your `CLAUDE_CONFIG_DIR`.
 
 ### Codex
 
@@ -167,6 +178,7 @@ Statumo works in Restricted Mode windows. There it ignores a workspace's value f
 - **Statumo: Fetch Codex Usage Now** reads Codex's current limits from the Codex app server right away. The refresh icon at the right of the Codex hover's title runs it too.
 - **Statumo: Fetch Gemini Usage Now** runs Antigravity's account quota command. With the terminal feed selected, run `/usage` in the terminal that supplies the reading.
 - **Statumo: Install or Update the Usage Mod for Claude Code** installs the Usage mod that ships with Statumo, or points its marketplace at Statumo's copy and updates it when it's older or its folder is gone.
+- **Statumo: Remove the Usage Mod for Claude Code** uninstalls the Usage mod and removes its `statumo` marketplace from Claude Code after you confirm, checks that both are gone, and turns off the install offer in this VS Code build and profile. It then offers to delete the mod's files.
 - **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper** asks for the path to Node, writes the launchers that [Codex waiting status](#enable-codex-waiting-status) and the [Gemini status-line helper](#enable-gemini-terminal-context) run, and shows their paths. Statumo rewrites them when it or the Codex extension updates.
 
 ## Privacy
@@ -190,6 +202,7 @@ Statumo runs every program in a private folder that it creates in its own storag
 What waits for you:
 
 - Installing the Usage mod, which Statumo offers and does only once you choose **Install**. Once it's installed, Statumo updates it as above.
+- Removing the Usage mod, which Statumo does only once you confirm. It runs `claude plugin uninstall`, `claude plugin marketplace remove` and both lists, and keeps in the extension's profile storage that the mod was removed and that the install offer is off. It deletes the `statumo` folder in the Claude config folder only when you choose to and confirm.
 - Running **Statumo: Set Up the Codex Wrapper and Gemini Status-Line Helper**. It writes two launchers, shell scripts readable only by you, in `launchers/` in Statumo's storage folder, and keeps the Node path you enter in the extension's profile storage. They name that Node, the installed Statumo and Codex extensions, and the extensions folder, and Statumo rewrites them, and only them, when it starts after an update. Statumo changes `settingsSync.ignoredSettings` only when you choose **Keep Out of Sync**.
 - Setting up the optional Codex wrapper. It forwards the IDE and CLI messages and writes the profile path, thread IDs, activity, waiting reasons, confirmation time, and format version to a private file under `statumo-waiting-v1/` in that Codex home. Each file name identifies its writer using a process ID and a random suffix. Chat text, prompt contents, and answers stay on the forwarded connection. Clean exits remove the writer's files, and a later wrapper start can prune expired files from dead writers.
 - Setting up the optional Gemini terminal feed. The helper writes the workspace folder, chat title, model, context, quota, plan, and reading times into a user-only directory. It fingerprints the account email and leaves credentials, prompts, and transcripts out of the snapshots.

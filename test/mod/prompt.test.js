@@ -919,3 +919,141 @@ test('runs no check in a window whose Statumo is older than the last finished ch
   assert.deepEqual(await world.newRuns(), [])
   assert.equal(world.state().finished().statumoFolder, updated, 'it saves nothing')
 })
+
+/**
+ * The commands the remove command runs to list the mod and its marketplace.
+ * @type {readonly string[]}
+ */
+const listCommands = Object.freeze(['plugin list', 'plugin marketplace list'])
+
+test('the remove command asks first, then uninstalls the mod with its installed scope, removes the marketplace, confirms both are gone, and saves the removal and Don\'t Ask Again for this machine and Claude config folder', async () => {
+  /** A world where the current mod runs from Statumo's copy, installed for the project. */
+  const world = await setUp({
+    /**
+     * Install the current mod from Statumo's copy at project scope.
+     * @param {{ own: string }} folders - The world's folders.
+     * @returns {Promise<object>} What the fake Claude Code starts with.
+     */
+    claude: async ({ own }) => ({ plugins: [usageMod('2.0.0', 'project')], marketplaces: [marketplaceIn(own)] }),
+  })
+
+  await world.window().remove()
+
+  assert.deepEqual(await world.newRuns(), listCommands, 'nothing is removed without a confirmation')
+  assert.equal(world.state().removed(), false)
+  assert.equal(world.state().dontAsk(), false)
+  assert.match(String(callsTo('showWarningMessage')[0][1].detail), /Another VS Code build or profile running Statumo will offer to install it again; choose Don't Ask Again there too\./)
+
+  answerWith('showWarningMessage', 'Remove')
+  await world.window().remove()
+
+  /** What Claude Code keeps afterward. */
+  const claude = await world.claude()
+
+  assert.deepEqual(await world.newRuns(), [...listCommands, 'plugin uninstall usage@statumo --scope project', 'plugin marketplace remove statumo', ...listCommands])
+  assert.deepEqual(claude.plugins, [])
+  assert.deepEqual(claude.marketplaces, [])
+  assert.equal(world.state().removed(), true)
+  assert.equal(world.state().dontAsk(), true)
+  assert.equal(world.state('machine-b').dontAsk(), false)
+  assert.match(String(callsTo('showInformationMessage').at(-1)[0]), /^Removed the Usage mod for Claude Code\./)
+
+  world.clock.now += dayMs + 1
+  await world.window().check('start')
+
+  assert.deepEqual(await world.newRuns(), lookCommands, 'a later check neither repairs nor offers the install')
+  assert.equal(callsTo('showInformationMessage').length, 1)
+})
+
+test('the remove command says the mod is still there when Claude Code leaves it installed, and the check then makes no repair', async () => {
+  /** A world whose Claude Code answers the uninstall but keeps the plugin. */
+  const world = await setUp({
+    /**
+     * Install the current mod from Statumo's copy, with an uninstall that changes nothing.
+     * @param {{ own: string }} folders - The world's folders.
+     * @returns {Promise<object>} What the fake Claude Code starts with.
+     */
+    claude: async ({ own }) => ({ plugins: [usageMod('2.0.0')], marketplaces: [marketplaceIn(own)], state: { keeps: ['plugin uninstall'] } }),
+  })
+
+  answerWith('showWarningMessage', 'Remove')
+  await world.window().remove()
+
+  assert.deepEqual((await world.claude()).plugins, [usageMod('2.0.0')])
+  assert.equal(callsTo('showWarningMessage').at(-1)[0], 'Claude Code still lists the Usage mod. To remove it, run `claude plugin uninstall usage@statumo --scope user` in a terminal.')
+  assert.equal(callsTo('showInformationMessage').length, 0)
+  assert.equal(world.state().removed(), true)
+
+  await world.newRuns()
+  world.clock.now += dayMs + 1
+  await world.window().check('start')
+
+  assert.deepEqual(await world.newRuns(), lookCommands, 'the marketplace isn\'t added back')
+  assert.equal(world.state().removed(), true)
+})
+
+test('the remove command says there\'s nothing to remove when neither the mod nor its marketplace is there, and turns off the offer only when asked', async () => {
+  /** A world with the mod not installed. */
+  const world = await setUp()
+
+  await world.window().remove()
+
+  assert.deepEqual(await world.newRuns(), listCommands)
+  assert.equal(callsTo('showWarningMessage').length, 0)
+  assert.equal(world.state().dontAsk(), false)
+
+  answerWith('showInformationMessage', 'Don\'t Offer It Again')
+  await world.window().remove()
+
+  assert.equal(world.state().dontAsk(), true)
+  assert.equal(world.state().removed(), false)
+})
+
+test('after removing the mod, deletes the statumo folder in the Claude config folder only once asked and confirmed, and never through a link', async () => {
+  /** A world where the current mod runs from Statumo's copy. */
+  const world = await setUp({
+    /**
+     * Install the current mod from Statumo's copy.
+     * @param {{ own: string }} folders - The world's folders.
+     * @returns {Promise<object>} What the fake Claude Code starts with.
+     */
+    claude: async ({ own }) => ({ plugins: [usageMod('2.0.0')], marketplaces: [marketplaceIn(own)] }),
+  })
+
+  /** The world's Claude config folder, the mod's folder in it, and a file beside it. */
+  const profile = path.join(world.folder, 'profile')
+  const dataFolder = path.join(profile, 'statumo')
+  const beside = path.join(profile, 'settings.json')
+
+  setConfiguration({ 'statumo.claude.configDirectory': profile })
+  await fs.mkdir(path.join(dataFolder, 'sessions'), { recursive: true })
+  await fs.writeFile(path.join(dataFolder, 'limits.json'), '{}')
+  await fs.writeFile(beside, '{}')
+
+  answerWith('showWarningMessage', 'Remove', undefined)
+  answerWith('showInformationMessage', 'Delete Its Files…')
+  await world.window().remove()
+
+  assert.equal(callsTo('showWarningMessage').at(-1)[0], `Delete ${dataFolder}?`)
+  assert.ok(await fs.stat(dataFolder), 'a dismissed confirmation deletes nothing')
+
+  await world.changeClaude({ plugins: [usageMod('2.0.0')], marketplaces: [marketplaceIn(world.own)] })
+  answerWith('showWarningMessage', 'Remove', 'Delete')
+  answerWith('showInformationMessage', 'Delete Its Files…')
+  await world.window().remove()
+
+  await assert.rejects(fs.stat(dataFolder), { code: 'ENOENT' })
+  assert.ok(await fs.stat(beside), 'only the statumo folder goes')
+
+  /** A folder the link points at. */
+  const elsewhere = path.join(world.folder, 'elsewhere')
+
+  await fs.mkdir(elsewhere)
+  await fs.symlink(elsewhere, dataFolder)
+  await world.changeClaude({ plugins: [usageMod('2.0.0')], marketplaces: [marketplaceIn(world.own)] })
+  answerWith('showWarningMessage', 'Remove')
+  await world.window().remove()
+
+  assert.deepEqual(callsTo('showInformationMessage').at(-1), ['Removed the Usage mod for Claude Code. Restart any running Claude Code sessions to stop it there.'])
+  assert.ok(await fs.stat(elsewhere))
+})

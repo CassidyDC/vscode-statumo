@@ -124,7 +124,7 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 
 ### 5. Remove the Usage mod
 
-**Status:** Not started. Statumo has no removal code yet. Step 18 of the anti-fragility plan added the machine key, the stateful fake Claude Code, and the keys this step sets, `removed` and `dontAsk` through `openModState` in [prompt.js](../../../src/mod/prompt.js).
+**Status:** Done. Nothing is left; the step has no VM check.
 
 **Problem.** Installing the mod adds a user-scope plugin (`usage@statumo`) and a `statumo` marketplace to Claude Code. Uninstalling Statumo leaves both behind, pointing at a folder that's gone.
 
@@ -141,6 +141,11 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 **Test.** Unit test the command's arguments with the fake Claude Code program that keeps its state in a file, which step 18 of the anti-fragility plan also needs. Whichever step is done first adds it. Cover the installed scope, and check that the command sets **Don't Ask Again** and saves the removal. A fake that leaves the plugin installed after the uninstall gets a message that it's still there.
 
 **Changelog.** `Added`: the remove command.
+
+**Outcome.** The command is **Statumo: Remove the Usage Mod for Claude Code** (`statumo.removeClaudeMod`), the `remove` that `createModCheck` in [prompt.js](../../../src/mod/prompt.js) now returns beside `check` and `install`. It lists the plugins and marketplaces with `inspectRemoval`, which reads whether the `statumo` marketplace is added whatever its source with the new `readMarketplaceAdded` in [plan.js](../../../src/mod/plan.js), since `readMarketplaceList` gives no folder for a marketplace that isn't a folder. It asks in a modal dialog that names the other builds and profiles, then saves `removed` and `dontAsk` through `openModState` before running `claude plugin uninstall usage@statumo --scope <installed scope>` and `claude plugin marketplace remove statumo`, so a removal stopped partway still makes no repair and no offer. It runs only the commands for what's there, logs a command that fails, and lets the lists taken afterward decide: what's left gets a warning that names the command that removes it, and lists it can't read get a warning that it couldn't confirm. Each half, the first lists and the removal, has its own 5-minute deadline, so the confirmation's wait doesn't count. When neither is there, it says there's nothing to remove and offers **Don't Offer It Again**, which sets `dontAsk`. It doesn't save a finished check: the check reads `removed`, and its next run saves what it finds. The fake Claude Code gained `keeps`, commands that answer `ok` and change nothing, for the uninstall that leaves the plugin behind. Decisions the plan left open:
+
+- The optional deletion is done. After both are gone, the success message offers **Delete Its Files…** only when `statumo` in the configured Claude config folder is a real folder, not a link, and the config folder's path is absolute. A second modal confirmation names the folder, and only that folder is deleted.
+- The command doesn't refuse a Claude Code older than the mod's minimum, since removal needs nothing the mod needs, and the lists afterward confirm the outcome either way.
 
 ### 6. Summarize the privacy section near the top of the README
 

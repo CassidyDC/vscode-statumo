@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isWindowBehind, placeModFolder, planRepair, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion } from '../../src/mod/plan.js'
+import { compareVersions, dayMs, isCheckDue, isClaudeTooOld, isModCurrent, isWindowBehind, placeModFolder, planRepair, readMarketplaceAdded, readMarketplaceList, readPluginList, startExpiryMs, statumoFolderVersion } from '../../src/mod/plan.js'
 
 /**
  * This Statumo's folder in the tests.
@@ -81,6 +81,15 @@ test('reads the folder the statumo marketplace reads from, and a marketplace lis
   for (const list of [{ error: 'not a list' }, [{ id: 'statumo', path: '/x' }], [{ name: 'statumo', folder: '/x' }]]) {
     assert.deepEqual(readMarketplaceList(list), { reason: 'invalidResponse' }, JSON.stringify(list))
   }
+})
+
+test('reads whether the statumo marketplace is added whatever its source, with the same shape checks', () => {
+  assert.deepEqual(readMarketplaceAdded([{ name: 'statumo', source: 'directory', path: '/ext/jacobcassidy.statumo-0.1.0/claude-mod' }]), { value: true })
+  assert.deepEqual(readMarketplaceAdded([{ name: 'statumo', source: 'github', repo: 'someone/statumo' }]), { value: true })
+  assert.deepEqual(readMarketplaceAdded([{ name: 'claude-plugins-official', source: 'github', repo: 'anthropics/claude-plugins-official' }]), { value: false })
+  assert.deepEqual(readMarketplaceAdded([]), { value: false })
+  assert.deepEqual(readMarketplaceAdded({ error: 'not a list' }), { reason: 'invalidResponse' })
+  assert.deepEqual(readMarketplaceAdded([{ name: 'statumo', folder: '/x' }]), { reason: 'invalidResponse' })
 })
 
 test('counts a folder named like Statumo\'s extension folder as another build\'s wherever it sits, except beside Statumo\'s own, and any other folder as outside', () => {
