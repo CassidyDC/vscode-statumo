@@ -25,7 +25,8 @@ Without the mod, a Claude user still sees the cached 5-hour and weekly limits on
   - running `claude -p /usage` every 15 minutes, once Claude Code has been used since the last fetch and while the window has focus (`statumo.claude.usageRefreshMinutes`, `0` turns it off);
   - running `codex app-server` every 5 minutes while a window has focus;
   - running `agy usage` every 5 minutes while a window has focus, when `statumo.gemini.autoFetch` is on;
-  - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, and after an update, to check the mod (step 18 of the anti-fragility plan);
+  - running `claude --version` at each Claude usage fetch, to name the client version in the reset request, and once more in the search on the PATH when the Claude Code extension isn't installed;
+  - running `claude --version`, `claude plugin list` and `claude plugin marketplace list` at most once a day, after an update, and when the mod's folder is gone, to check the mod (step 18 of the anti-fragility plan);
   - saving the app server's latest limits and reset details in the extension's profile storage, so other windows can show them;
   - deleting the mod's own session files after 30 days;
   - pointing the `statumo` marketplace at this build's copy of the mod, after an update, when the folder it names is gone or fails to load, or holds an older mod, and updating the installed mod to match, since Claude Code runs the mod from that folder (step 18 of the [anti-fragility plan](anti-fragile-plan.md));
@@ -53,14 +54,14 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** `package.json` doesn't declare `capabilities.untrustedWorkspaces`, so VS Code turns Statumo off in every Restricted Mode window.
 
-**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` runs in the temp folder ([src/providers/claude/cli.js:158](../../../src/providers/claude/cli.js#L158)), so no project's `.claude/` settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
+**Finding.** Statumo reads only files in the home folder, never workspace files, except to match session folders to the workspace's paths. `claude -p /usage` and `agy usage` run in the shared temp folder, `os.tmpdir()` ([src/providers/claude/cli.js:158](../../../src/providers/claude/cli.js#L158), [src/providers/gemini/cli.js:46](../../../src/providers/gemini/cli.js#L46)), so no project's settings or hooks load. Every other program Statumo runs sets no working folder, so it runs wherever VS Code started the extension host:
 
 - `claude --version`, both in the search on the PATH and in `readClaudeVersion` ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/claude/cli.js:169](../../../src/providers/claude/cli.js#L169));
 - the Keychain read with `security` ([src/providers/claude/resets.js:38](../../../src/providers/claude/resets.js#L38));
 - the `claude plugin` commands, through `runClaudeJson` ([src/mod/prompt.js](../../../src/mod/prompt.js));
 - `codex app-server` ([src/providers/codex/app-server.js:85](../../../src/providers/codex/app-server.js#L85)).
 
-**Fix.** Run every program Statumo starts, these and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
+**Fix.** Run every program Statumo starts, these, `claude -p /usage`, `agy usage` and any added later, in a private folder: one that Statumo creates in its global storage with mode `0700`. Then no project's `.claude/` or `.codex/` settings can load, whatever folder the extension host starts in. Not `os.tmpdir()`: on Linux, including the remote machines of step 2, that's a shared `/tmp`, where another user could plant `/tmp/.claude/settings.json`. Then declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited", "description": "…", "restrictedConfigurations": ["statumo.claude.clickCommand", "statumo.codex.clickCommand", "statumo.gemini.clickCommand", "statumo.claude.enabled", "statumo.codex.enabled", "statumo.gemini.enabled"] }, "virtualWorkspaces": false }`. Virtual workspaces have no local sessions to follow.
 
 - In a Restricted Mode window, VS Code then ignores a workspace's value for these six settings. An untrusted project can't pick the command a click on an item runs, or turn on a provider the user switched off, which would start its programs. Everything else stays on, since nothing runs in or loads from a workspace folder.
 - A trusted workspace can still set them, so a project can hide an item.
@@ -69,7 +70,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
  Step 13 of the [anti-fragility plan](anti-fragile-plan.md) puts every launch in one shared helper, which sets the working folder. Whichever step is done first adds the helper.
 
-**Test.** Unit tests that each program runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
+**Test.** Unit tests that each program, `claude -p /usage` and `agy usage` included, runs in the private folder, which is created with mode `0700`, and a test that reads `package.json` and finds the three click commands and the three `enabled` settings restricted.
 
 **Decision (the user's, 2026-12-10).** Declare `"limited"` and restrict the click commands and the three `enabled` settings. `true` would let an untrusted project set the command a click runs, or turn a provider back on.
 
@@ -81,11 +82,12 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** No `extensionKind` is declared, so in a Remote SSH, WSL or Dev Container window Statumo runs on the remote side and reads that machine's `~/.claude` and `~/.codex`. That's where Claude Code and Codex run in those windows too, so it should work, but it hasn't been tried.
 
-**Check, in the VM.** Open a Remote SSH window from the `statumo-test` VM to a second Tart VM made for this check, with Claude Code and Codex signed in there. Never use the host as the remote: Statumo would run there, read the host's real `~/.claude` and `~/.codex`, and could install the Usage mod into the host's Claude Code. Check that:
+**Check, in the VM.** Open a Remote SSH window from the `statumo-test` VM to a second Tart VM running Linux, made for this check, where the user signs in to Claude Code and Codex. Linux is the usual remote, and the one with a shared `/tmp`. Never use the host as the remote: Statumo would run there, read the host's real `~/.claude` and `~/.codex`, and could install the Usage mod into the host's Claude Code. Check that:
 
 - both items show that machine's usage;
 - the Usage mod installs on the remote machine, and the `statumo` marketplace names the remote machine's extension folder;
-- `claude -p /usage` and `codex app-server` run on the remote machine.
+- `claude -p /usage` and `codex app-server` run on the remote machine;
+- in a Dev Container on that VM that mounts its `~/.claude`, record what the two Statumos do to the one `statumo` marketplace, since each names a folder the other side doesn't have. If they trade it back and forth, say in the README that such containers aren't supported.
 
 **Fix.** If it works, say so in the README's Requirements. If not, either declare `"extensionKind": ["workspace"]` and fix what failed, or say in the README that remote windows aren't supported.
 
@@ -95,9 +97,9 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** When neither tool's extension is installed, Statumo falls back to `claude` or `codex` on `PATH`, with no shell ([src/providers/claude/cli.js:115](../../../src/providers/claude/cli.js#L115), [src/providers/codex/app-server.js](../../../src/providers/codex/app-server.js)). Node already finds `claude.exe` and `codex.exe` on `PATH`, so the native installers work. npm installs the tools as `claude.cmd` and `codex.cmd` shims instead, which Node can't run without a shell. Running them through `cmd.exe` would risk mis-quoting the JSON that `fetchClaudeUsage` passes to `--settings`.
 
-**Fix.** On `win32`, when no `.exe` is found, look for the `.cmd` shim on `PATH` and run the program it launches directly: the `.exe` or the Node script next to it, with the shim's own arguments. Use a shell only as a fallback, with quoting that the tests cover. Never pass user input to a shell.
+**Fix.** On `win32`, when no `.exe` is found, look for the `.cmd` shim on `PATH` and run the target the shim names directly, with the shim's own arguments: an `.exe` as it is, and a Node script with the `node.exe` the shim would use, the one beside the shim or else `node` on `PATH`. Never use `process.execPath`, which is VS Code itself and would start the editor. Use a shell only as a fallback, with quoting that the tests cover. Never pass user input to a shell.
 
-**Test.** Unit tests for the lookup with a faked `process.platform`, `PATH` and shim files, and for quoting the `--settings` JSON in the fallback.
+**Test.** Unit tests for the lookup with a faked `process.platform`, `PATH` and shim files. The lookup takes its path functions from the platform, `path.win32` for `win32`, so the tests run on Ubuntu. Also test quoting the `--settings` JSON in the fallback.
 
 **Changelog.** `Fixed`: Statumo finds Claude Code and Codex installed with npm on Windows.
 
@@ -107,7 +109,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Problem.** The app server's account methods aren't a public API, so a Codex update can change or remove them. The README says so, but the extension's behavior then hasn't been checked.
 
-**Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` with an unknown-method error, then with a changed shape. Check that the Codex item still shows the logs' limits, the hover hides **Usage Resets**, and there is at most one line in the output channel, with no error pop-ups.
+**Check.** Point Statumo at a fake app server, like the unit tests' fake programs, that answers `account/rateLimits/read` with an unknown-method error, then with a changed shape. Check what step 4 of the anti-fragility plan expects: the Codex item still shows the logs' limits; **Usage Resets** still shows the answer's resets when only the limits changed shape, and hides when no read has succeeded; the output channel has at most one line for each distinct failure; and there are no error pop-ups.
 
 **Fix.** Whatever the check turns up.
 
@@ -127,7 +129,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 - Add the matching commands to the README, under the manual install steps, for anyone who has already uninstalled Statumo.
 - Optionally, offer to keep `~/.claude/statumo/` or delete it.
 
-**Test.** Unit test the command's arguments with the fake Claude Code program, including the installed scope, and that it sets **Don't Ask Again** and saves the removal. A fake that leaves the plugin installed after the uninstall gets a message that it's still there.
+**Test.** Unit test the command's arguments with the fake Claude Code program that keeps its state in a file, which step 18 of the anti-fragility plan also needs. Whichever step is done first adds it. Cover the installed scope, and check that the command sets **Don't Ask Again** and saves the removal. A fake that leaves the plugin installed after the uninstall gets a message that it's still there.
 
 **Changelog.** `Added`: the remove command.
 
@@ -156,19 +158,22 @@ Each step has a status line. Update it as the work moves, and record what a chec
 **Accounts (the user's).**
 
 - Create the `jacobcassidy` publisher on the VS Code Marketplace. Azure DevOps retired global access tokens on December 1, 2026, so `vsce` can't publish with one ([publishing-extension.md](https://github.com/microsoft/vscode-docs/blob/main/api/working-with-extensions/publishing-extension.md)). Publish with Trusted Publishing from GitHub Actions instead (the user's choice, 2026-12-10).
-- On the publisher's page, create a Trusted Publishing policy for `CassidyDC/vscode-statumo` and the workflow file `publish.yml`. While the repository is private, the workflow must run within 48 hours of creating the policy, so create it on release day.
-- For Open VSX (step 9), create an access token and save it as the repository secret `OVSX_PAT`. Open VSX has no Trusted Publishing.
 - Make `github.com/CassidyDC/vscode-statumo` public, so the manifest's homepage, repository and issue links work, and `vsce` can point the README's relative images at it.
+- Then, on the publisher's page, create a Trusted Publishing policy for `CassidyDC/vscode-statumo` and the workflow file `publish.yml`. A policy activates at its first successful publish, and for a private repository only within 48 hours of its creation, which no longer applies once it's public.
+- For Open VSX (step 9), sign in at open-vsx.org and create an access token once. Use it to create the `jacobcassidy` namespace with `npx ovsx create-namespace jacobcassidy`, and claim the namespace's ownership, so no one else can publish into it. Then register a trusted publisher for the repository and `publish.yml` under the namespace, and delete the token. Open VSX added Trusted Publishing in ovsx 1.5.0, released on 2026-12-10 (the user's choice, 2026-12-10).
 
 **Release.**
 
 - Keep `package.json` at version `0.1.0`.
 - In `CHANGELOG.md`, turn `## [Unreleased]` into `## [0.1.0] - YYYY-MM-DD` with the publish date, keep an empty `## [Unreleased]` above it, and link both headings to the GitHub compare and release URLs once the repository is public.
-- Tag the release commit `v0.1.0`.
-- Add `.github/workflows/publish.yml`, started by pushing a `v*` tag, with a pre-release input for step 20 of the anti-fragility plan. It runs `npm run lint` and `npm test`, then publishes with `npx @vscode/vsce publish --oidc --githubBranch <tag>` in a job with `id-token: write`. Name each action by its commit SHA, as step 21 of the anti-fragility plan says.
+- Tag the release commit `v0.1.0`, push the tag, then start the release workflow on it with `gh workflow run publish.yml --ref v0.1.0`. Pushing a tag alone never publishes (the user's choice, 2026-12-10).
+- Add `.github/workflows/publish.yml`, started by hand (`workflow_dispatch`) with a boolean `prerelease` input for step 20 of the anti-fragility plan. Name each action by its commit SHA, as step 21 of the anti-fragility plan says. It has three jobs:
+  - **Check.** It stops unless started on a tag named `v` and `package.json`'s version. It runs `ci.yml`, made callable with `workflow_call`, so a release gets the same checks as `main`: lint, unit tests, the smoke test and the package's contents. `ci.yml` runs today only on pushes to `main` and on pull requests, so a pre-release tagged on `dev` would otherwise skip the smoke test.
+  - **Package.** With no `id-token` permission, it runs `npx vsce package --githubBranch <tag> --out statumo.vsix`, with `--pre-release` when the input is checked. It checks that the packaged README has no relative links left, and uploads the file.
+  - **Publish.** With only `contents: read` and `id-token: write`, it downloads that file and runs `npx vsce publish --packagePath statumo.vsix --oidc`. Once step 9 is done, it then runs `npx ovsx publish statumo.vsix --trusted-publishing`. Both add `--pre-release` when the input is checked. Both stores get the same file, and only this job can ask for a publishing credential, so no install script or test can.
+  - Add `ovsx` to `devDependencies`, so the lockfile pins it, as it does `@vscode/vsce`.
   - Publishing without `--no-rewrite-relative-links` lets vsce point the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)). With it, the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
   - `--githubBranch` points them at the release's tag. vsce uses the default branch otherwise, so a later rename on `main`, or a pre-release published before `dev` reaches `main`, would break the published page.
-  - Once step 9 is done, the same workflow runs `npx ovsx publish` with `OVSX_PAT`.
 
 ---
 
@@ -178,7 +183,7 @@ Each step has a status line. Update it as the work moves, and record what a chec
 
 **Status:** Not started.
 
-Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too with `npx ovsx publish`, from step 8's release workflow.
+Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code Marketplace. To reach those users, publish there too, from step 8's release workflow, with the same package and Trusted Publishing.
 
 **Check, in the VM.** Install the packaged VSIX in Cursor. Check that `vscode.extensions.getExtension('anthropic.claude-code')` and `'openai.chatgpt'` find the tools' extensions there, so Statumo finds their bundled programs, and that the items show. Record the VS Code version Cursor reports, which step 21 of the anti-fragility plan needs before it raises the minimum.
 
@@ -188,6 +193,6 @@ Cursor, Windsurf and VSCodium install extensions from Open VSX, not the VS Code 
 
 - After each commit: `npm run lint` and `npm test`.
 - After phase 1, in the VM: `npm run test:extension` passes, and `npm run install:local` installs a build that works in a Restricted Mode window and in a remote window. In the Restricted Mode window, a workspace's click command and `enabled` value are ignored.
-- Before publishing: the release workflow's package, built without `--no-rewrite-relative-links`, has a README whose images and links point at the public repository and show the privacy summary, and `package.json` declares the workspace capabilities.
+- Before tagging: `npx vsce package --githubBranch v0.1.0` builds a package whose README links and images point at the tag and show the privacy summary, and whose `package.json` declares the workspace capabilities. The release workflow's Package job checks the links again before anything is published. The images load only once the tag is pushed and the repository is public, so look at the Marketplace page after publishing.
 - Before publishing, in the VM: record the VS Code version that Cursor, Windsurf and VSCodium report, which step 21 of the anti-fragility plan needs before it raises the minimum.
 - Before publishing: steps 5, 6, 12, 17 and 18 of the [anti-fragility plan](anti-fragile-plan.md) are done, with the change of scope in its step 19 and the new minimum VS Code in its step 21. A Codex reset can't be undone, a launcher left pointing at a deleted folder stops Codex from starting, the mod mustn't slow Claude Code down, every published build has to check a file's format, the mod has to keep running after Statumo's first update, a setting's scope is harder to change once people use it, and VS Code 1.100 would run Statumo on a Node the tests don't use.
