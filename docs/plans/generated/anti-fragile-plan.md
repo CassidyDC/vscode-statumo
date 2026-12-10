@@ -610,11 +610,11 @@ A 429 from Anthropic counts as a failure in step 3, but nothing waits longer bec
 
 - After each failure in a row, double the source's wait, up to 1 hour, and add up to 10% at random. Only the focused window fetches, so the random part keeps many users' machines from retrying together after an outage, not one user's windows. A success returns the wait to normal.
 - Focus reads follow the same wait.
-- A manual fetch always runs, and its outcome counts like any other.
+- A manual fetch always runs, and its outcome counts like any other. So does the fresh read the Codex reset command makes first ([codex-resets.js:227](../../../src/host/codex-resets.js#L227)), which the user started too.
 - When Anthropic answers with a 429 and a `Retry-After` header, wait at least that long before the next reset request. Skip only the reset request while it waits, and keep its grants as step 3 does.
 - A source that answers `signedOut` in step 3 isn't failing, so it keeps its normal wait.
 
-**Test.** With a controlled clock, a source with a 5-minute interval that fails three times is tried again after 5, 10 and 20 minutes, and a success brings back 5. A manual fetch runs while the source waits. A 429 with `Retry-After: 3600` holds off the next reset request for an hour, while `claude -p /usage` still runs.
+**Test.** With a controlled clock, a source with a 5-minute interval that fails three times is tried again after 5, 10 and 20 minutes, and a success brings back 5. A manual fetch, and the reset command's fresh read, run while the source waits. A 429 with `Retry-After: 3600` holds off the next reset request for an hour, while `claude -p /usage` still runs.
 
 **Changelog.** `Changed`: Statumo waits longer between attempts while a source keeps failing.
 
@@ -666,6 +666,7 @@ Two kinds of file name their format, and their readers accept only that one: the
 - Change a format's version only when a reader of the previous format would misread the file, such as a field renamed or given a new meaning. Adding a field leaves the version alone, since readers ignore fields they don't know. Otherwise an older Statumo would skip every file from a newer mod, and the Claude item would go blank whenever another VS Code build updated the mod.
 - Every reader accepts its current format, the one before it, and a file without a version. It skips a file in a newer format, keeps its last value, and records `newerFormat` for step 7. Step 10's report then says to update Statumo in this VS Code build.
 - When a format changes, readers accept the previous one for at least one published version, pre-releases included, and writers write only the current one. This applies to the Codex waiting files and Gemini's readings too, which accept only their own format today. Keep Gemini's `statumo-v1` folder name, since the helper's path names it.
+- Files that later steps add name their format from the start, such as the reset that step 5 remembers. Fields that later steps add to an existing file, such as step 8's account fingerprint in the shared Codex status, leave its version alone.
 - Write the rule in `claude-mod/README.md` and beside each format's version constant.
 - Bump the mod's version in `plugin.json`.
 
@@ -688,6 +689,7 @@ Two kinds of file name their format, and their readers accept only that one: the
 - Repoint the marketplace at the first start after Statumo's folder changes, when the mod is installed, before the offer's checks, whatever the user chose about updates. **Don't Ask Again** stops only the install and update offers, not this repair of Statumo's own marketplace entry. Say so in the README's Claude Code section.
 - Repoint it only when the folder it names is gone, or holds an older mod than the bundled one.
 - Check only when Statumo's own folder has changed since the last check, as it does after an update. Keep that folder in `globalState`. Otherwise every window would run `claude` three times at every start, including for users who chose **Don't Ask Again**, who run it never today.
+- Limit the offer's check the same way. Today a user whose mod is up to date runs `claude` three times at every start of every window, since the offer's time is kept only when there's something to offer ([prompt.js:207-212](../../../src/mod/prompt.js#L207-L212)). Check at the first start after Statumo's folder changes, and otherwise at most once a day, keeping the check's time whatever it finds. The install command still checks every time it runs.
   - Keep the folder only after a check that finished. When `claude` isn't found or a list is `invalidResponse`, the next start checks again.
   - `globalState` is separate for each VS Code build, so two builds no longer repoint the marketplace back and forth.
 - Apply the changed-shapes rule to both lists. JSON that isn't a list, or a list whose entries hold none of the keys Statumo reads, is `invalidResponse`. Then Statumo makes no offer and doesn't repoint, and logs it once.
@@ -696,6 +698,7 @@ Two kinds of file name their format, and their readers accept only that one: the
 
 - a declined update, and **Don't Ask Again**, still repoint a stale marketplace;
 - a second start from the same folder runs no `claude` command for the repair, and a start after a failed check checks again;
+- with the mod up to date, a second start on the same day runs no `claude` command at all;
 - a marketplace that names an existing folder with a newer mod is left alone;
 - unreadable output for either list makes no offer and no change.
 
