@@ -171,7 +171,7 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 
 ### 8. Prepare the 0.1.0 release
 
-**Status:** Not started. The repository is public. The user is creating the publisher.
+**Status:** Workflow files done. The accounts, the trusted publishers, the `release` environment, the tag and the release itself wait for the user. The repository is public. The user is creating the publisher.
 
 **Accounts (the user's).**
 
@@ -202,6 +202,8 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
   - Add `ovsx` to `devDependencies`, so the lockfile pins it, as it does `@vscode/vsce`.
   - Publishing without `--no-rewrite-relative-links` lets vsce point the README's relative images and links at the public repository. `npm run package` keeps the option for local installs ([package.json](../../../package.json)). With it, the screenshots and the `claude-mod/README.md` link would break on the Marketplace page.
   - `--githubBranch` points them at the release's tag. vsce uses the default branch otherwise, so a later rename on `main`, or a pre-release published before `dev` reaches `main`, would break the published page.
+
+**Outcome.** `.github/workflows/publish.yml` has the four jobs above, with no permissions at the top and each job's own. `ci.yml` also runs on `workflow_call`, and keeps its push and pull request triggers. Both name each action by the commit of its current major tag, which is also its latest release, with the release in a comment: `actions/checkout` v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`), `actions/setup-node` v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`), `actions/upload-artifact` v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) and `actions/download-artifact` v8.0.2 (`9000827ccba6bdab643e8b6fd33ac0654aef8333`). None of the tags is annotated. The Package and Publish jobs turn off setup-node's npm cache. `ovsx` ^1.5.0 is in `devDependencies`. The Open VSX publish step is in the Publish job but runs only when the repository variable `OPEN_VSX_TRUSTED_PUBLISHING` is `true`, which is unset, so it's off: set it once step 9 is done and Open VSX trusts the workflow, and publish there by hand until then. Both files parse, and `actionlint` passes. `npx --no vsce package --githubBranch v0.1.0` built a package that passes the Package job's content and link checks, run with the job's own commands. A package built with `--no-rewrite-relative-links` fails the link check, naming the two screenshots and the `claude-mod/README.md` links.
 
 ---
 

@@ -1,0 +1,133 @@
+name: Publish
+
+# Start it by hand on the release's tag: gh workflow run publish.yml --ref v0.1.0
+# Pushing a tag alone never publishes.
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Publish as a pre-release
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the run is on the version's tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+
+          if [ "$REF_TYPE" != tag ] || [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::Run this workflow on the tag v$version, not on the $REF_TYPE $REF_NAME."
+            exit 1
+          fi
+
+  check:
+    name: Check
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Package
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - name: Package the extension
+        env:
+          PRERELEASE: ${{ inputs.prerelease }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          args=(--githubBranch "$TAG" --out statumo.vsix)
+
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--pre-release)
+          fi
+
+          npx --no vsce package "${args[@]}"
+      - name: Check the package's contents
+        run: |
+          unzip -l statumo.vsix > contents.txt
+          grep -q 'extension/src/extension.js' contents.txt
+          grep -Eq 'extension/images/statumo-icons-[0-9a-f]+\.woff' contents.txt
+          grep -q 'extension/claude-mod/' contents.txt
+      - name: Check that the packaged README has no relative links
+        run: |
+          unzip -p statumo.vsix extension/readme.md > readme.md
+          links=$(grep -oE '\]\([^)[:space:]]+|(src|href)="[^"]*"|^[[:space:]]*\[[^]]+\]:[[:space:]]*[^[:space:]]+' readme.md \
+            | sed -E 's/^\]\(//; s/^(src|href)="//; s/"$//; s/^[[:space:]]*\[[^]]+\]:[[:space:]]*//; s/^<//' \
+            | grep -vE '^(https?://|#|mailto:)' || true)
+
+          if [ -n "$links" ]; then
+            echo "::error::The packaged README still has relative links:"
+            echo "$links"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: statumo-vsix
+          path: statumo.vsix
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: package
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # No install script runs beside the publishing credential.
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: statumo-vsix
+      - name: Publish to the VS Code Marketplace
+        env:
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          args=(--packagePath statumo.vsix --oidc --skip-duplicate)
+
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--pre-release)
+          fi
+
+          npx --no vsce publish "${args[@]}"
+      # Off until step 9 of the pre-publish plan is done and Open VSX trusts this
+      # workflow: until then, publish to Open VSX by hand with a token. Set the
+      # repository variable OPEN_VSX_TRUSTED_PUBLISHING to true to turn it on.
+      # ovsx takes the channel from the package, so it needs no --pre-release.
+      - name: Publish to Open VSX
+        if: vars.OPEN_VSX_TRUSTED_PUBLISHING == 'true'
+        run: npx --no ovsx publish statumo.vsix --trusted-publishing --skip-duplicate
