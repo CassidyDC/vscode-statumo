@@ -65,11 +65,12 @@ function ageCodexUsage(usage, now) {
  * @param {ReturnType<typeof createCodexAccount>} [options.codexAccount] - The Codex account tracker, which the live status shares.
  * @param {Partial<Record<'claude' | 'codex' | 'gemini', (settings: import('../settings.js').Settings) => import('../usage/sources.js').SourceState[]>>} [options.controllerSources] - Lists what each tool's controllers last tried, such as a fetch or the app server, beside the inputs its reader reads.
  * @param {(settings: import('../settings.js').Settings) => (import('../host/claude-version.js').SavedClaudeVersion | null)} [options.savedClaudeVersion] - Gives the Claude Code version Statumo last found for the selected config folder, and when it read it.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of each Claude Code file kind that holds up other extensions.
  * @returns {Tool[]} The tools.
  */
-function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null, codexAccount = createCodexAccount(), controllerSources = {}, savedClaudeVersion = () => null } = {}) {
+function createTools({ getCodexLive = async () => null, getCodexWaiting = () => null, readClaudeResets = () => null, summarizeClaudeResets = () => null, readGeminiUsage = () => null, codexAccount = createCodexAccount(), controllerSources = {}, savedClaudeVersion = () => null, log } = {}) {
   /** The Claude Code and Codex readers. */
-  const readClaudeUsage = createClaudeReader()
+  const readClaudeUsage = createClaudeReader({ log })
   const readCodexUsage = createCodexReader({ account: codexAccount })
 
   return [

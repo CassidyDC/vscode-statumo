@@ -1,6 +1,7 @@
 /**
  * Gemini status snapshots.
- * @file Share bounded, private status-line readings between Antigravity CLI and Statumo.
+ * @file Share bounded, private status-line readings between Antigravity CLI and Statumo, open each
+ * again only when it changes, and delete the ones that haven't changed in 30 days.
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -29,6 +30,22 @@ const maxSnapshotBytes = 16 * 1024
 
 /** The format of a snapshot filename or account fingerprint. */
 const fingerprintPattern = /^[a-f0-9]{64}$/u
+
+/** The name the helper gives a reading before it renames it into place: a dot, a random UUID, and `.tmp`. */
+const stagedPattern = /^\.[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.tmp$/u
+
+/**
+ * How long a reading can go unchanged before the prune deletes it, in milliseconds.
+ * @type {number}
+ */
+const snapshotMaxAgeMs = 30 * 86_400_000
+
+/**
+ * How old a staged reading must be before the prune deletes it, in milliseconds. A helper renames its
+ * reading into place at once, so one this old was left by a helper stopped between the two.
+ * @type {number}
+ */
+const stagedMaxAgeMs = 86_400_000
 
 /**
  * Find or create a private snapshot directory.
@@ -227,51 +244,177 @@ function validateSnapshot(data, now) {
  * The usable readings in a folder, and why one was skipped.
  * @typedef {object} GeminiSnapshots
  * @property {object[]} readings - The usable readings.
- * @property {Map<string, object>} byFile - Each usable reading by its file's name, to pass to the next read.
  * @property {import('../../usage/reasons.js').ReasonCode | null} reason - `newerFormat` when the newest file in the folder is in a format newer than this build reads, or null.
  */
 
 /**
- * Read the available snapshots from the configured profile. A folder that's missing, or isn't private
- * to the user, has no snapshots. A folder that can't be read throws, so its last snapshots can be kept.
- * A file in a newer format is skipped, keeping its last reading, and counts only when it's the newest
- * file in the folder, since older files can stay from a version that's no longer running.
- * @param {string} directory - The selected snapshot directory.
- * @param {Date} now - The current time.
- * @param {object} [options] - What to accept and keep.
- * @param {import('../../files/formats.js').FileFormats} [options.formats] - The formats this build reads.
- * @param {Map<string, object>} [options.kept] - The last read's readings by file, kept for a file now in a newer format.
- * @returns {Promise<GeminiSnapshots>} The usable readings, and why one was skipped.
- * @throws {Error} When the folder is there but can't be checked or listed.
+ * Whether a file name is one the helper gives a reading.
+ * @param {string} name - The file's name.
+ * @returns {boolean} True for a fingerprint followed by `.json`.
  */
-async function readSnapshots(directory, now, { formats = snapshotFormats, kept = new Map() } = {}) {
-  try {
-    if (!await isPrivateDirectory(directory)) return { readings: [], byFile: new Map(), reason: null }
-  } catch (error) {
-    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return { readings: [], byFile: new Map(), reason: null }
-    throw error
-  }
-
-  /** Snapshot files reported by the directory itself, the usable readings by file, and the newest file's state. */
-  const files = await fs.readdir(directory, { withFileTypes: true })
-  const byFile = new Map()
-  let newest = null
-
-  for (const file of files) {
-    if (!file.isFile() || !file.name.endsWith('.json') || !fingerprintPattern.test(file.name.slice(0, -5))) continue
-
-    /** What the file holds. */
-    const stored = await readSnapshot(path.join(directory, file.name), formats)
-
-    if (stored.state !== 'skipped' && (!newest || stored.mtimeMs > newest.mtimeMs)) newest = stored
-
-    /** The normalized snapshot, or the file's last one while it's in a newer format. */
-    const reading = stored.state === 'read' ? validateSnapshot(stored.data, now.getTime()) : (stored.state === 'newer' && kept.get(file.name)) || null
-
-    if (reading) byFile.set(file.name, reading)
-  }
-
-  return { readings: [...byFile.values()], byFile, reason: newest?.state === 'newer' ? 'newerFormat' : null }
+function isSnapshotName(name) {
+  return name.endsWith('.json') && fingerprintPattern.test(name.slice(0, -5))
 }
 
-export { readSnapshots, snapshotFolder, snapshotFormats, writeReading }
+/**
+ * Create a reader of the snapshots in one folder, which keeps each file it opened and opens it again
+ * only when its status-change time, size, or inode changes. The status-change time moves with a
+ * change of owner or permissions too, which the modified time doesn't. Each pass still checks every
+ * reading's times against the clock.
+ *
+ * A folder that's missing, or isn't private to the user, has no snapshots. A folder that can't be read
+ * throws, so its last snapshots can be kept. A file in a newer format is skipped, keeping its last
+ * reading, and counts only when it's the newest file in the folder, since older files can stay from a
+ * version that's no longer running.
+ * @param {string} directory - The snapshot folder.
+ * @param {object} [options] - What to accept.
+ * @param {import('../../files/formats.js').FileFormats} [options.formats] - The formats this build reads.
+ * @returns {{ read: (now: Date) => Promise<GeminiSnapshots> }} The reader.
+ */
+function createSnapshotReader(directory, { formats = snapshotFormats } = {}) {
+  /**
+   * Each file opened in the last pass, by name: its identity when opened, and what it held. A file
+   * that held nothing usable isn't kept, so it's opened again at the next pass.
+   * @type {Map<string, { ctimeMs: number, size: number, ino: number, stored: SnapshotFile }>}
+   */
+  let opened = new Map()
+
+  /** The last pass's readings by file, kept for a file now in a newer format. */
+  let kept = new Map()
+
+  /**
+   * Give what a file holds, opening it only when it changed since the last pass.
+   * @param {string} name - The file's name.
+   * @param {Map<string, { ctimeMs: number, size: number, ino: number, stored: SnapshotFile }>} seen - The files opened in this pass, which this adds to.
+   * @returns {Promise<SnapshotFile>} What the file holds.
+   */
+  async function readChanged(name, seen) {
+    /** The file's path, and its own metadata, without following a link. */
+    const file = path.join(directory, name)
+    let stat
+
+    try {
+      stat = await fs.lstat(file)
+    } catch {
+      return { state: 'skipped' }
+    }
+
+    if (!stat.isFile()) return { state: 'skipped' }
+
+    /** What the last pass found in the file. */
+    const last = opened.get(name)
+
+    if (last && last.ctimeMs === stat.ctimeMs && last.size === stat.size && last.ino === stat.ino) {
+      seen.set(name, last)
+      return last.stored
+    }
+
+    /** What the file holds now. */
+    const stored = await readSnapshot(file, formats)
+
+    if (stored.state !== 'skipped') seen.set(name, { ctimeMs: stat.ctimeMs, size: stat.size, ino: stat.ino, stored })
+
+    return stored
+  }
+
+  /**
+   * Forget every file, for a folder that's gone or isn't private.
+   * @returns {GeminiSnapshots} No snapshots.
+   */
+  function forgetAll() {
+    opened = new Map()
+    kept = new Map()
+    return { readings: [], reason: null }
+  }
+
+  /**
+   * Read the folder's usable snapshots.
+   * @param {Date} now - The current time.
+   * @returns {Promise<GeminiSnapshots>} The usable readings, and why one was skipped.
+   * @throws {Error} When the folder is there but can't be checked or listed.
+   */
+  async function read(now) {
+    try {
+      if (!await isPrivateDirectory(directory)) return forgetAll()
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return forgetAll()
+      throw error
+    }
+
+    /** Snapshot files reported by the directory itself, the files opened in this pass, the usable readings by file, and the newest file's state. */
+    const files = await fs.readdir(directory, { withFileTypes: true })
+    const seen = new Map()
+    const byFile = new Map()
+    let newest = null
+
+    for (const file of files) {
+      if (!file.isFile() || !isSnapshotName(file.name)) continue
+
+      /** What the file holds. */
+      const stored = await readChanged(file.name, seen)
+
+      if (stored.state !== 'skipped' && (!newest || stored.mtimeMs > newest.mtimeMs)) newest = stored
+
+      /** The normalized snapshot, or the file's last one while it's in a newer format. */
+      const reading = stored.state === 'read' ? validateSnapshot(stored.data, now.getTime()) : (stored.state === 'newer' && kept.get(file.name)) || null
+
+      if (reading) byFile.set(file.name, reading)
+    }
+
+    opened = seen
+    kept = byFile
+
+    return { readings: [...byFile.values()], reason: newest?.state === 'newer' ? 'newerFormat' : null }
+  }
+
+  return { read }
+}
+
+/**
+ * Delete the readings in each folder that haven't changed in 30 days, and the helper's staged readings
+ * more than a day old. A folder is pruned only when it's private to the user, as the reader requires,
+ * so a folder others can write to loses nothing. Only files named as the helper names them are
+ * deleted, and never through a link.
+ * @param {object} options - Where and when to prune.
+ * @param {readonly string[]} options.directories - The snapshot folders, such as the configured one and the helper's default one.
+ * @param {Date} options.now - The current time.
+ * @returns {Promise<number>} How many files were deleted.
+ * @throws {Error} When a folder is there but can't be checked or listed.
+ */
+async function pruneSnapshots({ directories, now }) {
+  /** How many files were deleted. */
+  let deleted = 0
+
+  for (const directory of new Set(directories.map(folder => path.resolve(folder)))) {
+    try {
+      if (!await isPrivateDirectory(directory)) continue
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') continue
+      throw error
+    }
+
+    for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+      /** How long the file must have gone unchanged to be deleted, or null for a file the helper didn't name. */
+      const maxAgeMs = isSnapshotName(entry.name) ? snapshotMaxAgeMs : (stagedPattern.test(entry.name) ? stagedMaxAgeMs : null)
+
+      if (maxAgeMs === null || !entry.isFile()) continue
+
+      /** The file's path, and its own metadata, without following a link. */
+      const file = path.join(directory, entry.name)
+      const stat = await fs.lstat(file).catch(() => null)
+
+      if (!stat?.isFile() || now.getTime() - stat.mtimeMs <= maxAgeMs) continue
+
+      try {
+        await fs.unlink(file)
+        deleted += 1
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+      }
+    }
+  }
+
+  return deleted
+}
+
+export { createSnapshotReader, isPrivateDirectory, pruneSnapshots, snapshotFolder, snapshotFormats, writeReading }

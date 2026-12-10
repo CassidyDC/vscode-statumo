@@ -16,7 +16,7 @@ import { createTools } from '../../src/providers/index.js'
 import { fetchGeminiLimits } from '../../src/providers/gemini/cli.js'
 import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../../src/providers/gemini/index.js'
 import { readUsageResult } from '../../src/providers/gemini/readings.js'
-import { readSnapshots, writeReading } from '../../src/providers/gemini/snapshots.js'
+import { createSnapshotReader, writeReading } from '../../src/providers/gemini/snapshots.js'
 import { shownLimit } from '../../src/usage/levels.js'
 import { limitsObservedAt } from '../../src/usage/model.js'
 import { buildItemView } from '../../src/view/item-view.js'
@@ -63,7 +63,7 @@ function statusPayload(cwd, overrides = {}) {
  * @returns {Promise<object[]>} The usable readings.
  */
 async function readingsIn(directory, time) {
-  return (await readSnapshots(directory, time)).readings
+  return (await createSnapshotReader(directory).read(time)).readings
 }
 
 test('reads exact Gemini bucket IDs from agy usage and keeps unknown and expired windows empty', () => {
@@ -157,36 +157,39 @@ test('reads its own and the previous format, refuses one without a version, and 
    */
   const rewrite = changes => fs.writeFile(file, JSON.stringify({ ...stored, ...changes }), { mode: 0o600 })
 
-  /** The first read, whose readings a later read keeps. */
-  const kept = await readSnapshots(directory, now)
+  /** A reader that keeps what it read, and its first read, whose readings a later read keeps. */
+  const reader = createSnapshotReader(directory)
+  const kept = await reader.read(now)
 
   assert.equal(kept.readings.length, 1)
   assert.equal(kept.reason, null)
 
   // A reader built in the first version of a change reads the new format, while its writer keeps the old.
   await rewrite({ version: 2, extra: 'added' })
-  assert.equal((await readSnapshots(directory, now, { formats: teaching })).readings.length, 1)
+  assert.equal((await createSnapshotReader(directory, { formats: teaching }).read(now)).readings.length, 1)
 
   // A field added to the current format leaves the reading readable.
   await rewrite({ extra: 'added' })
-  assert.equal((await readSnapshots(directory, now)).readings.length, 1)
+  assert.equal((await readingsIn(directory, now)).length, 1)
 
   // A file without a version is refused, since these files always named their format.
   await rewrite({ version: undefined })
-  assert.deepEqual(await readSnapshots(directory, now), { readings: [], byFile: new Map(), reason: null })
+  assert.deepEqual(await createSnapshotReader(directory).read(now), { readings: [], reason: null })
 
   // A newer format is skipped with its last reading kept, and reported while it's the newest file.
+  await rewrite({ version: 1 })
+  assert.equal((await reader.read(now)).readings.length, 1)
   await rewrite({ version: 2 })
 
   /** The read of the newer file. */
-  const newer = await readSnapshots(directory, now, { kept: kept.byFile })
+  const newer = await reader.read(now)
 
   assert.equal(newer.reason, 'newerFormat')
   assert.deepEqual(newer.readings, kept.readings)
 
   await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat' }), now.getTime() - 100)
   await fs.utimes(file, new Date(now.getTime() - 60_000), new Date(now.getTime() - 60_000))
-  assert.equal((await readSnapshots(directory, now)).reason, null)
+  assert.equal((await createSnapshotReader(directory).read(now)).reason, null)
 })
 
 test('keeps a known plan through readings that leave it out and shows only one account’s newest plan', { skip: process.platform === 'win32' }, async t => {
@@ -311,14 +314,20 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
     onFetchingChange: () => {},
 
     /**
-     * Return the helper's readings for one account.
+     * Create a reader that returns the helper's readings for one account.
      * @param {string} directory - The folder being read.
-     * @returns {Promise<import('../../src/providers/gemini/snapshots.js').GeminiSnapshots>} The snapshot fixtures.
+     * @returns {{ read: () => Promise<import('../../src/providers/gemini/snapshots.js').GeminiSnapshots> }} The reader of the snapshot fixtures.
      */
-    read: async directory => {
-      reads.push(directory)
-      return { readings: [{ account: 'a'.repeat(64), plan: 'Antigravity Starter Quota', limitsUpdatedAt: now.getTime(), session: null }], byFile: new Map(), reason: null }
-    },
+    createReader: directory => ({
+      /**
+       * Record the folder, and return the fixtures.
+       * @returns {Promise<import('../../src/providers/gemini/snapshots.js').GeminiSnapshots>} The snapshot fixtures.
+       */
+      read: async () => {
+        reads.push(directory)
+        return { readings: [{ account: 'a'.repeat(64), plan: 'Antigravity Starter Quota', limitsUpdatedAt: now.getTime(), session: null }], reason: null }
+      },
+    }),
 
     /** Report a weekly quota with a quarter used. */
     fetch: async () => ({ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }),
@@ -368,7 +377,6 @@ function quietGeminiUsage(base, { fetch } = {}) {
     /** The test does not open a hover. */
     onFetchingChange: () => {},
     ...fetch && { fetch },
-    read: readSnapshots,
     planDirectory: path.join(base, 'no-helper'),
   })
 }

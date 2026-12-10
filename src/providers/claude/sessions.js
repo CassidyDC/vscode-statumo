@@ -217,11 +217,13 @@ async function isLiveSession(filePath, now) {
 /**
  * Create a reader of the session files, reusing each file's reading while it's unchanged.
  * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of a session file that holds up other extensions.
  * @returns {((configDirectory: string, now?: Date) => Promise<ClaudeSession[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the valid session files, newest first, and gives why its last read failed.
  */
-function createSessionReader(formats = modFileFormats) {
+function createSessionReader(formats = modFileFormats, { log } = {}) {
   /** The session files' reader, the folder's lister, and why the last read failed. */
-  const reader = createCachedJson(toSession, formats)
+  const reader = createCachedJson(toSession, formats, { name: 'a Usage mod session file', log })
   const lister = createJsonLister()
   let lastReason = null
 
@@ -261,11 +263,13 @@ function createSessionReader(formats = modFileFormats) {
  * Create a reader of a session's status files, one from each Claude Code process that reports the
  * session, reusing each file's reading while it's unchanged.
  * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of a status file that holds up other extensions.
  * @returns {((configDirectory: string, id: string, now?: Date) => Promise<ClaudeProcessStatus[]>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the statuses of the processes that haven't ended, and gives why its last read failed.
  */
-function createStatusReader(formats = modFileFormats) {
+function createStatusReader(formats = modFileFormats, { log } = {}) {
   /** The status files' reader, the folder's lister, and why the last read failed. */
-  const reader = createCachedJson(toStatus, formats)
+  const reader = createCachedJson(toStatus, formats, { name: 'a Usage mod status file', log })
   const lister = createJsonLister()
   let lastReason = null
 

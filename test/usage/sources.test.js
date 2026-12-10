@@ -1,6 +1,6 @@
 /**
  * Input source tests.
- * @file Check that each input keeps its last attempt, success, reading and failure, that each tool lists its inputs with its controllers', and that a Claude Code too old for the Usage mod marks the mod's inputs.
+ * @file Check that each input keeps its last attempt, how long it took, success, reading and failure, that each tool lists its inputs with its controllers', and that a Claude Code too old for the Usage mod marks the mod's inputs.
  */
 
 import assert from 'node:assert/strict'
@@ -12,7 +12,7 @@ import { isModUnsupported, minimumClaudeVersion, newestCheckedClaudeVersion, com
 import { newestCheckedCodexVersion } from '../../src/providers/codex/app-server.js'
 import { minimumAgyVersion, newestCheckedAgyVersion } from '../../src/providers/gemini/cli.js'
 import { createTools } from '../../src/providers/index.js'
-import { createSourceTracker } from '../../src/usage/sources.js'
+import { createSourceTracker, timeRead } from '../../src/usage/sources.js'
 
 /**
  * The temporary folder the fixtures live in.
@@ -22,27 +22,41 @@ const root = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-sources-'))
 
 after(() => fs.rm(root, { recursive: true, force: true }))
 
-test('keeps each input\'s last attempt, success, reading and failure, and lists inputs not tried yet', () => {
+test('keeps each input\'s last attempt, how long it took, success, reading and failure, and lists inputs not tried yet', () => {
   /** The tracker under test, and three times. */
   const tracker = createSourceTracker(['first', 'second'])
   const [one, two, three] = [1, 2, 3].map(minute => new Date(Date.UTC(2026, 11, 11, 9, minute)))
 
-  tracker.record('first', one, { hasReading: true })
-  tracker.record('first', two)
+  tracker.record('first', one, { hasReading: true, durationMs: 12 })
+  tracker.record('first', two, { durationMs: 4 })
 
   assert.deepEqual(tracker.list(), [
-    { id: 'first', attemptedAt: two, succeededAt: two, readingAt: one, reason: null },
-    { id: 'second', attemptedAt: null, succeededAt: null, readingAt: null, reason: null },
+    { id: 'first', attemptedAt: two, durationMs: 4, succeededAt: two, readingAt: one, reason: null },
+    { id: 'second', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null },
   ])
 
   tracker.record('first', three, { reason: 'timeout', hasReading: true })
 
-  assert.deepEqual(tracker.list()[0], { id: 'first', attemptedAt: three, succeededAt: two, readingAt: one, reason: 'timeout' })
+  assert.deepEqual(tracker.list()[0], { id: 'first', attemptedAt: three, durationMs: null, succeededAt: two, readingAt: one, reason: 'timeout' })
 
   // A copy changes nothing the tracker keeps.
   tracker.list()[0].reason = null
 
   assert.equal(tracker.list()[0].reason, 'timeout')
+})
+
+test('times a read on the clock it\'s given', async () => {
+  /** A clock that the read moves on by 25 milliseconds. */
+  let clock = 100
+
+  /** What the read gave, and how long it took. */
+  const timed = await timeRead(async () => {
+    clock += 25
+    return 'value'
+  }, () => clock)
+
+  assert.deepEqual(timed, { value: 'value', durationMs: 25 })
+  assert.ok((await timeRead(async () => null)).durationMs >= 0)
 })
 
 test('a Claude Code older than the mod\'s minimum counts against the mod only until the mod writes a file after the version was read', () => {

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
 import { hasLimits, keepLimit, limitsObservedAt, sourceLimit } from '../../usage/model.js'
-import { createSourceTracker } from '../../usage/sources.js'
+import { createSourceTracker, readClock, timeRead } from '../../usage/sources.js'
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
 import { createSessionReader, createStatusReader, pruneClaudeSessions } from './sessions.js'
@@ -154,15 +154,18 @@ const modInputs = Object.freeze(['sessions', 'statuses', 'limits'])
 
 /**
  * Create a Claude Code usage reader, which keeps what it has read of each file between calls.
- * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures, sources: () => import('../../usage/sources.js').SourceState[], modWrittenAt: () => Date | null }} The reader, why each input failed in its last read, each input's last attempt, success, reading and failure, and when the mod last wrote a file it read.
+ * @param {object} [options] - How the reader logs and times its reads.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of each file kind that holds up other extensions.
+ * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each input's read.
+ * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures, sources: () => import('../../usage/sources.js').SourceState[], modWrittenAt: () => Date | null }} The reader, why each input failed in its last read, each input's last attempt, how long it took, success, reading and failure, and when the mod last wrote a file it read.
  */
-function createClaudeReader() {
+function createClaudeReader({ log, clock = readClock } = {}) {
   /** The session, status, limits, transcript, and account readers. */
-  const readSessions = createSessionReader()
-  const readStatuses = createStatusReader()
-  const readLimits = createLimitsReader()
+  const readSessions = createSessionReader(undefined, { log })
+  const readStatuses = createStatusReader(undefined, { log })
+  const readLimits = createLimitsReader(undefined, { log })
   const readTranscripts = createTranscriptReader()
-  const readAccount = createAccountReader()
+  const readAccount = createAccountReader({ log })
 
   /**
    * Why each input failed in the last read.
@@ -188,12 +191,15 @@ function createClaudeReader() {
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when neither the mod nor Claude Code's usage cache has anything.
    */
   async function readClaudeUsage({ configDirectory, usesConfigDirVariable = path.resolve(configDirectory) !== path.join(os.homedir(), '.claude'), folders, now = new Date(), onCache, readResets }) {
-    /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits. */
-    const [sessions, modLimits, account] = await Promise.all([
-      readSessions(configDirectory),
-      readLimits(configDirectory),
-      readAccount(configDirectory, usesConfigDirVariable),
+    /** Every session, newest first, the mod's latest limits, and the signed-in account with its cached limits, each with how long its read took. */
+    const [timedSessions, timedLimits, timedAccount] = await Promise.all([
+      timeRead(() => readSessions(configDirectory), clock),
+      timeRead(() => readLimits(configDirectory), clock),
+      timeRead(() => readAccount(configDirectory, usesConfigDirVariable), clock),
     ])
+
+    /** What each of the three reads gave. */
+    const [sessions, modLimits, account] = [timedSessions.value, timedLimits.value, timedAccount.value]
 
     /** The account's cache state and live reset summary. */
     const cache = { cachedAt: account.usage?.updatedAt ?? null, activeAt: lastActiveAt(sessions, modLimits), access: account.access }
@@ -202,10 +208,11 @@ function createClaudeReader() {
     lastFailures = { sessions: readSessions.reason(), statuses: null, limits: readLimits.reason(), ...readAccount.reasons(), transcripts: null }
     lastModWriteAt = cache.activeAt
 
-    tracker.record('sessions', now, { reason: lastFailures.sessions, hasReading: sessions.length > 0 })
-    tracker.record('limits', now, { reason: lastFailures.limits, hasReading: Boolean(modLimits && hasLimits(modLimits.limits)) })
-    tracker.record('account', now, { reason: lastFailures.account, hasReading: Boolean(account.accountUuid || account.access) })
-    tracker.record('usageCache', now, { reason: lastFailures.usageCache, hasReading: Boolean(account.usage && hasLimits(account.usage.limits)) })
+    // The account and Claude Code's usage cache come from one read of the same file.
+    tracker.record('sessions', now, { reason: lastFailures.sessions, hasReading: sessions.length > 0, durationMs: timedSessions.durationMs })
+    tracker.record('limits', now, { reason: lastFailures.limits, hasReading: Boolean(modLimits && hasLimits(modLimits.limits)), durationMs: timedLimits.durationMs })
+    tracker.record('account', now, { reason: lastFailures.account, hasReading: Boolean(account.accountUuid || account.access), durationMs: timedAccount.durationMs })
+    tracker.record('usageCache', now, { reason: lastFailures.usageCache, hasReading: Boolean(account.usage && hasLimits(account.usage.limits)), durationMs: timedAccount.durationMs })
     onCache?.(cache)
 
     if (!sessions.length && !modLimits && !account.usage && !resets) return null
@@ -219,14 +226,20 @@ function createClaudeReader() {
      */
     const transcriptPaths = [...new Set([session?.transcriptPath, sessions[0]?.transcriptPath].filter(Boolean))]
 
-    /** What each transcript shows, and each process's status for the workspace session. */
-    const [transcripts, statuses] = await Promise.all([readTranscripts(transcriptPaths), session ? readStatuses(configDirectory, session.id) : []])
+    /** What each transcript shows, and each process's status for the workspace session, each with how long its read took. */
+    const [timedTranscripts, timedStatuses] = await Promise.all([
+      timeRead(() => readTranscripts(transcriptPaths), clock),
+      timeRead(async () => (session ? readStatuses(configDirectory, session.id) : []), clock),
+    ])
+
+    /** What the two reads gave. */
+    const [transcripts, statuses] = [timedTranscripts.value, timedStatuses.value]
 
     lastFailures = { ...lastFailures, statuses: session ? readStatuses.reason() : null, transcripts: readTranscripts.reason() }
 
-    if (session) tracker.record('statuses', now, { reason: lastFailures.statuses, hasReading: statuses.length > 0 })
+    if (session) tracker.record('statuses', now, { reason: lastFailures.statuses, hasReading: statuses.length > 0, durationMs: timedStatuses.durationMs })
 
-    if (transcriptPaths.length) tracker.record('transcripts', now, { reason: lastFailures.transcripts, hasReading: transcripts.some(Boolean) })
+    if (transcriptPaths.length) tracker.record('transcripts', now, { reason: lastFailures.transcripts, hasReading: transcripts.some(Boolean), durationMs: timedTranscripts.durationMs })
 
     /** The workspace session's title, its context with where it came from, and the limits to show. */
     const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null

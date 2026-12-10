@@ -276,8 +276,8 @@ test('lists each fetch’s last attempt, success, reading and failure, switched 
   const usage = await createResetController({ fetch: stub.fetch, globalState, version: '2.1.330' })
 
   assert.deepEqual(usage.sources(settings), [
-    { id: 'usageFetch', attemptedAt: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
-    { id: 'usageResets', attemptedAt: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
+    { id: 'usageFetch', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
+    { id: 'usageResets', attemptedAt: null, durationMs: null, succeededAt: null, readingAt: null, reason: null, isOff: false },
   ])
 
   /** When the first fetch began, at the earliest. */
@@ -289,6 +289,7 @@ test('lists each fetch’s last attempt, success, reading and failure, switched 
   const [fetched, answered] = usage.sources(settings)
 
   assert.ok(fetched.succeededAt >= before)
+  assert.ok(fetched.durationMs >= 0 && answered.durationMs >= 0)
   assert.deepEqual([answered.reason, answered.readingAt, answered.succeededAt], [null, answered.attemptedAt, answered.attemptedAt])
   assert.equal(usage.claudeVersion(settings).version, '2.1.330')
   assert.ok(usage.claudeVersion(settings).readAt >= before)

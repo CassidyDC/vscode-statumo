@@ -189,3 +189,51 @@ test('keeps the last good value, with invalidResponse, when the converter throws
   assert.equal(await reader.read(filePath), null)
   assert.equal(reader.reason(filePath), null)
 })
+
+test('logs the first parse that takes longer than 50 milliseconds once, naming the input', async () => {
+  /** Two files, the lines logged, and a clock that moves on by a set step each time it's read. */
+  const [firstPath, secondPath] = ['slow-first.json', 'slow-second.json'].map(name => path.join(root, name))
+  const logged = []
+  let time = 0
+  let step = 10
+
+  /** A logger that records each line. */
+  const log = {
+    /**
+     * Record a line.
+     * @param {string} message - The line.
+     * @returns {void}
+     */
+    info: message => {
+      logged.push(message)
+    },
+  }
+
+  /** The reader under test, whose clock moves on by the step each time it's read. */
+  const reader = createCachedJson(data => data.value, undefined, {
+    name: 'the fixture file',
+    log,
+
+    /**
+     * Move the clock on by the step, and read it.
+     * @returns {number} The clock's reading.
+     */
+    clock: () => (time += step),
+  })
+
+  await fs.writeFile(firstPath, JSON.stringify({ value: 'first' }))
+  await fs.writeFile(secondPath, JSON.stringify({ value: 'second' }))
+  await reader.read(firstPath)
+
+  assert.deepEqual(logged, [])
+
+  step = 60
+  await reader.read(secondPath)
+
+  assert.equal(logged.length, 1)
+  assert.match(logged[0], /^Parsing the fixture file took 60 ms/)
+
+  await fs.writeFile(firstPath, JSON.stringify({ value: 'changed' }))
+  assert.equal((await reader.read(firstPath)).value, 'changed')
+  assert.equal(logged.length, 1)
+})

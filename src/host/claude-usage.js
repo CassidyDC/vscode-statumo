@@ -10,7 +10,7 @@ import { fetchClaudeResetGrants, summarizeResetGrants } from '../providers/claud
 import { createUsageFetcher, fetchIntervalMs } from '../providers/claude/usage-fetch.js'
 import { readSettings } from '../settings.js'
 import { programReason } from '../usage/reasons.js'
-import { createSourceTracker } from '../usage/sources.js'
+import { createSourceTracker, readClock } from '../usage/sources.js'
 import { locateClaudeCli } from './claude-cli.js'
 import { createClaudeVersionStore } from './claude-version.js'
 
@@ -113,26 +113,27 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
      * @throws {Error} When there's no command line, or the fetch fails.
      */
     fetch: async () => {
-      /** When the fetch began, and the selected profile, Claude Code command line, and environment. */
+      /** When the fetch began, by the wall clock and on the read clock, and the selected profile, Claude Code command line, and environment. */
       const startedAt = new Date()
+      const startedAtMs = readClock()
       const settings = readSettings()
       const { configDirectory, usesConfigDirVariable } = settings.claudeProfile
       const located = await locateClaudeCli(settings)
 
       if (!located) {
-        tracker.record('usageFetch', startedAt, { reason: 'notFound' })
+        tracker.record('usageFetch', startedAt, { reason: 'notFound', durationMs: readClock() - startedAtMs })
         throw new Error('Claude Code’s command line wasn’t found.')
       }
 
       try {
         await fetchClaudeUsage(located.cli, located.env)
       } catch (error) {
-        tracker.record('usageFetch', startedAt, { reason: programReason(error) })
+        tracker.record('usageFetch', startedAt, { reason: programReason(error), durationMs: readClock() - startedAtMs })
         throw error
       }
 
       // The fetch rewrites Claude Code's usage cache, which the reader reads as its own input.
-      tracker.record('usageFetch', startedAt, { hasReading: true })
+      tracker.record('usageFetch', startedAt, { hasReading: true, durationMs: readClock() - startedAtMs })
 
       /** The account that Claude Code just fetched usage for. */
       const account = await readAccount(configDirectory, usesConfigDirVariable)
@@ -144,13 +145,15 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
        */
       const onVersion = version => void versions?.save(configDirectory, version, new Date())
 
-      /** When the reset read began, how it ended for this subscription, unless the reset read is off, and the identity after the request. */
+      /** When the reset read began, by the wall clock and on the read clock, how it ended for this subscription, unless the reset read is off, how long it took, and the identity after the request. */
       const resetReadAt = new Date()
+      const resetStartedAt = readClock()
       const result = settings.claudeReadUsageResets && account.accountUuid && account.access === 'subscription' ? await fetchClaudeResetGrants(settings.claudeProfile, located, { fetch, keychain, onVersion }) : null
+      const resetMs = readClock() - resetStartedAt
       const current = await readAccount(configDirectory, usesConfigDirVariable)
 
       // A read that sent nothing, as for a token Claude Code renews the next time it runs, isn't an attempt.
-      if (result && result.outcome !== 'skipped') tracker.record('usageResets', resetReadAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.grants) })
+      if (result && result.outcome !== 'skipped') tracker.record('usageResets', resetReadAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.grants), durationMs: resetMs })
 
       resetInventory = result && account.accountUuid === current.accountUuid && current.access === 'subscription'
         ? nextInventory(result, { configFile: globalConfigPath(configDirectory, usesConfigDirVariable), accountUuid: account.accountUuid })

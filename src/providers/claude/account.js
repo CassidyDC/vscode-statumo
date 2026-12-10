@@ -230,11 +230,13 @@ function keepUsage(usage) {
  * A config file that can't be read keeps its last reading. A usage cache whose shape changed keeps
  * the last cache reading for the same account, while the file's other fields are read fresh, so the
  * account, plan, and access stay current.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of the config file that holds up other extensions.
  * @returns {((configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>) & { reasons: () => AccountFailures }} Reads the account for a Claude config folder, and gives why its last read failed.
  */
-function createAccountReader() {
+function createAccountReader({ log } = {}) {
   /** The config file's reader, the file last read, and why its last read failed. */
-  const reader = createCachedJson(toAccount)
+  const reader = createCachedJson(toAccount, undefined, { name: 'Claude Code’s .claude.json', log })
   let lastPath = null
   let lastReasons = { account: null, usageCache: null }
 

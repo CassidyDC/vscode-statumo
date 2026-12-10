@@ -218,6 +218,12 @@ beforeEach(() => {
     modChecks.push(trigger)
   }
 
+  /**
+   * Delete nothing from the helper's default folder, which is in the user's home folder.
+   * @returns {Promise<number>} No files deleted.
+   */
+  startupTasks.pruneGeminiReadings = async () => 0
+
   setConfiguration({
     'statumo.claude.configDirectory': path.join(root, 'claude'),
     'statumo.codex.homeDirectory': path.join(root, 'codex'),

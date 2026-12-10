@@ -257,7 +257,7 @@ test('Codex live: the poller shares a read in flight, logs a new failure once, k
   poller.dispose()
 })
 
-test('Codex live: a failed read returns null and keeps the last status on display, with its read time, and lists the failure for each part', async () => {
+test('Codex live: a failed read returns null and keeps the last status on display, with its read time, and lists the failure for each part and how long each read took', async () => {
   /** The poller under test. */
   const { poller, state } = fakePoller()
 
@@ -269,8 +269,9 @@ test('Codex live: a failed read returns null and keeps the last status on displa
   const readAt = poller.latest().limitsReadAt
   const [limits, resets] = poller.sources()
 
-  assert.deepEqual(limits, { id: 'appServerLimits', attemptedAt: readAt, succeededAt: readAt, readingAt: readAt, reason: null })
-  assert.deepEqual(resets, { id: 'appServerResets', attemptedAt: readAt, succeededAt: readAt, readingAt: readAt, reason: null })
+  assert.ok(limits.durationMs >= 0)
+  assert.deepEqual(limits, { id: 'appServerLimits', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null })
+  assert.deepEqual(resets, { id: 'appServerResets', attemptedAt: readAt, durationMs: limits.durationMs, succeededAt: readAt, readingAt: readAt, reason: null })
 
   state.isFailing = true
 

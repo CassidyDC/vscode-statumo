@@ -8,7 +8,7 @@
 import path from 'node:path'
 import { isInWorkspace } from '../../files/paths.js'
 import { emptyLimits, hasLimits, keepLimit, sourceLimits } from '../../usage/model.js'
-import { createSourceTracker } from '../../usage/sources.js'
+import { createSourceTracker, readClock, timeRead } from '../../usage/sources.js'
 import { createCodexAccount } from './account.js'
 import { currentResets, isLiveRecent } from './live.js'
 import { createHeadReader, createLogIndex } from './logs.js'
@@ -75,9 +75,10 @@ const codexInputs = Object.freeze(['logs', 'titles', 'auth'])
  * @param {object} [options] - How to read the file system, and the account tracker to share.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker, which the live status shares.
- * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures, sources: () => import('../../usage/sources.js').SourceState[] }} The reader, why each input failed in its last read, and each input's last attempt, success, reading and failure.
+ * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each input's read.
+ * @returns {((options: { homeDirectory: string, folders: ReadonlyArray<string>, now: Date, live?: import('./live.js').LiveStatus | null, getWaiting?: function, full?: boolean }) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => CodexFailures, sources: () => import('../../usage/sources.js').SourceState[] }} The reader, why each input failed in its last read, and each input's last attempt, how long it took, success, reading and failure.
  */
-function createCodexReader({ stat, account = createCodexAccount() } = {}) {
+function createCodexReader({ stat, account = createCodexAccount(), clock = readClock } = {}) {
   /** The log index, the log head reader, the log scanner, and the title reader. */
   const index = createLogIndex({ stat })
   const heads = createHeadReader()
@@ -105,6 +106,10 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
    */
   async function readCodexUsage({ homeDirectory, folders, now, live = null, getWaiting = () => null, full = false }) {
+    /** When the read began, which times the logs' part of it, and how long the session index took, which isn't part of the logs'. */
+    const startedAt = clock()
+    let titlesMs = 0
+
     /** The recent logs, newest first, whether every recent log was stat-ed, why listing them failed, and the logs' paths. */
     const { logs, isFull, reason: listReason } = await index.list(path.join(homeDirectory, 'sessions'), now, { full })
     const filePaths = logs.map(log => log.filePath)
@@ -130,7 +135,7 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
     const resets = currentResets(live?.resets, live?.resetsReadAt, now)
 
     if (!logs.length && !liveLimits && !resets) {
-      tracker.record('logs', now, { reason: listReason })
+      tracker.record('logs', now, { reason: listReason, durationMs: clock() - startedAt })
       return null
     }
 
@@ -173,11 +178,12 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
       if (scanReason === 'unreadable' && !scanner.has(log.filePath)) continue
 
       if (isWorkspaceLog) {
-        /** Session titles by id. */
-        const titles = await readTitles(homeDirectory)
+        /** Session titles by id, and how long reading them took. */
+        const { value: titles, durationMs: titlesDurationMs } = await timeRead(() => readTitles(homeDirectory), clock)
 
+        titlesMs = titlesDurationMs
         lastFailures.titles = readTitles.reason()
-        tracker.record('titles', now, { reason: lastFailures.titles, hasReading: titles.size > 0 })
+        tracker.record('titles', now, { reason: lastFailures.titles, hasReading: titles.size > 0, durationMs: titlesMs })
 
         /** Live activity for the selected rollout, when the wrapper confirms it. */
         const liveActivity = head.id ? getWaiting(homeDirectory, head.id, now) : null
@@ -208,12 +214,13 @@ function createCodexReader({ stat, account = createCodexAccount() } = {}) {
     /** The limits to show, each naming its source and when it was observed. */
     const limits = isLiveNewer ? sourceLimits(liveLimits, 'appServer', live.limitsReadAt) : (logLimits ? sourceLimits(logLimits, 'log', limitsScan.limitsAt) : emptyLimits())
 
-    /** How Codex signs in. */
-    const { access } = await account.read(homeDirectory)
+    /** How long the logs took, and how Codex signs in, with how long reading that took. */
+    const logsMs = clock() - startedAt - titlesMs
+    const { value: { access }, durationMs: authMs } = await timeRead(() => account.read(homeDirectory), clock)
 
     lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: account.reason() }
-    tracker.record('logs', now, { reason: logsReason, hasReading: Boolean(session?.context || (logLimits && hasLimits(logLimits))) })
-    tracker.record('auth', now, { reason: lastFailures.auth, hasReading: access !== null })
+    tracker.record('logs', now, { reason: logsReason, hasReading: Boolean(session?.context || (logLimits && hasLimits(logLimits))), durationMs: logsMs })
+    tracker.record('auth', now, { reason: lastFailures.auth, hasReading: access !== null, durationMs: authMs })
 
     return {
       session,

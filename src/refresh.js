@@ -1,12 +1,12 @@
 /**
  * Refresh loop.
  * @file Re-read every tool's usage and redraw its item on a timer and on demand, one pass at a time,
- * redrawing the last usage against the current clock when a read fails, and keeping a failure to read
- * the settings or to draw an item from stopping the loop.
+ * redrawing the last usage against the current clock when a read fails, keeping a failure to read
+ * the settings or to draw an item from stopping the loop, and timing each pass and each tool's read.
  */
 
 import { keepUsage } from './usage/model.js'
-import { createSourceTracker } from './usage/sources.js'
+import { createSourceTracker, readClock } from './usage/sources.js'
 
 /**
  * How often the items re-read usage, in milliseconds.
@@ -23,11 +23,19 @@ const refreshIntervalMs = 3000
  */
 
 /**
+ * The last pass that read every tool.
+ * @typedef {object} PassTiming
+ * @property {Date} startedAt - When the pass began.
+ * @property {number} durationMs - How long it took to read every tool and redraw its item, in milliseconds.
+ */
+
+/**
  * A running refresh loop.
  * @typedef {object} RefreshLoop
  * @property {(options?: { full?: boolean }) => Promise<void>} refresh - Re-reads every tool and redraws its item, folding overlapping calls into one more pass, and resolves once the items show what was asked for.
  * @property {(toolId: string) => ReadFailure | null} readFailure - Gives a tool's last read failure, or null once a read succeeds.
  * @property {(toolId: string, settings?: import('./settings.js').Settings) => import('./usage/sources.js').SourceState[]} sources - Lists what the tool last tried with each input: first its read as a whole, as `read`, then each input the tool reads.
+ * @property {() => PassTiming | null} lastPass - Gives when the last pass that read the tools began and how long it took, or null before the first.
  * @property {() => void} dispose - Stops the timer and any pass that's running, so nothing is redrawn afterward.
  */
 
@@ -49,9 +57,10 @@ const refreshIntervalMs = 3000
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
  * @param {{ warn: (message: string) => void }} options.log - Where failures and ignored settings are logged.
+ * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each pass and each tool's read.
  * @returns {RefreshLoop} The loop.
  */
-function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
+function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock = readClock }) {
   /** The last read and drawing failure messages of each tool, by tool id. */
   const lastErrors = new Map()
   const lastDrawErrors = new Map()
@@ -67,8 +76,14 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
   const failures = new Map()
   const succeededAt = new Map()
 
-  /** Each tool's read as a whole, as an input with its last attempt, success, reading, and failure. */
+  /** Each tool's read as a whole, as an input with its last attempt, how long it took, success, reading, and failure. */
   const reads = new Map(tools.map(tool => [tool.id, createSourceTracker(['read'])]))
+
+  /**
+   * The last pass that read the tools.
+   * @type {PassTiming | null}
+   */
+  let lastPass = null
 
   /** The passes running, whether another was asked for meanwhile, whether the next pass reads in full, and whether the loop was disposed. */
   let running = null
@@ -119,9 +134,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
       return
     }
 
-    /** What the tool's read depends on, and its usage. */
+    /** What the tool's read depends on, its usage, and when its read began on the loop's clock. */
     let scope = null
     let usage
+    const startedAt = clock()
 
     try {
       scope = tool.scope?.(settings, folders) ?? null
@@ -134,7 +150,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
 
       lastErrors.set(tool.id, message)
       failures.set(tool.id, { reason: 'unexpected', attemptedAt: now, succeededAt: succeededAt.get(tool.id) ?? null })
-      reads.get(tool.id)?.record('read', now, { reason: 'unexpected' })
+      reads.get(tool.id)?.record('read', now, { reason: 'unexpected', durationMs: clock() - startedAt })
 
       if (isDisposed) return
 
@@ -152,6 +168,9 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
       return
     }
 
+    /** How long the read took. */
+    const durationMs = clock() - startedAt
+
     // A read that finishes after the loop was disposed draws nothing, since the item is gone.
     if (isDisposed) return
 
@@ -162,7 +181,7 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
     lastErrors.delete(tool.id)
     failures.delete(tool.id)
     succeededAt.set(tool.id, now)
-    reads.get(tool.id)?.record('read', now, { hasReading: Boolean(usage) })
+    reads.get(tool.id)?.record('read', now, { hasReading: Boolean(usage), durationMs })
     draw(tool, item, () => usage, settings, now)
   }
 
@@ -231,7 +250,13 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
 
         isFullQueued = false
 
-        if (inputs) await Promise.all(tools.map(tool => refreshTool(tool, inputs.settings, inputs.folders, now, isFull)))
+        if (inputs) {
+          /** When the pass began on the loop's clock. */
+          const startedAt = clock()
+
+          await Promise.all(tools.map(tool => refreshTool(tool, inputs.settings, inputs.folders, now, isFull)))
+          lastPass = { startedAt: now, durationMs: clock() - startedAt }
+        }
       } while (isRefreshQueued && !isDisposed)
     })()
 
@@ -269,6 +294,12 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log }) {
 
       return tool ? [...reads.get(toolId).list(), ...(tool.sources?.(settings) ?? [])] : []
     },
+
+    /**
+     * Give when the last pass that read the tools began and how long it took.
+     * @returns {PassTiming | null} The pass, or null before the first.
+     */
+    lastPass: () => lastPass && { ...lastPass },
 
     /**
      * Stop the refresh timer, and keep a pass that's running from drawing.

@@ -5,7 +5,7 @@
 
 import { emptyLimits, finiteOrNull, hasLimits as hasAnyLimit, keepLimit, makeLimit } from '../../usage/model.js'
 import { programReason } from '../../usage/reasons.js'
-import { createSourceTracker } from '../../usage/sources.js'
+import { createSourceTracker, readClock } from '../../usage/sources.js'
 import { AppServerError, invalidRequestCode } from './app-server.js'
 
 /**
@@ -360,9 +360,10 @@ function liveReason(error) {
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a read starts or finishes.
  * @param {(message: string) => void} options.warn - Logs a new failure once.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
- * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string) => void, fail: (error: unknown, attemptedAt?: Date) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], dispose: () => void }} The poller.
+ * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each read.
+ * @returns {{ latest: () => LiveStatus | null, read: () => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], dispose: () => void }} The poller.
  */
-function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000 }) {
+function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000, clock = readClock }) {
   /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
   let status = null
   let statusHome = null
@@ -406,9 +407,10 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
    * couldn't give keeps its last value, marked as kept.
    * @param {LiveStatus} next - The status read.
    * @param {string} home - The home folder it was read from.
+   * @param {number | null} [durationMs] - How long the read took, in milliseconds, or null when it wasn't timed.
    * @returns {void}
    */
-  function accept(next, home) {
+  function accept(next, home, durationMs = null) {
     if (getTarget()?.home !== home) return
 
     syncHome(home)
@@ -437,8 +439,8 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     }
 
     lastFailures = { limits: hasLimits ? null : 'invalidResponse', resets: hasResets ? null : 'invalidResponse' }
-    tracker.record('appServerLimits', next.readAt, { reason: lastFailures.limits, hasReading: Boolean(next.limits && hasAnyLimit(next.limits)) })
-    tracker.record('appServerResets', next.readAt, { reason: lastFailures.resets, hasReading: Boolean(next.resets) })
+    tracker.record('appServerLimits', next.readAt, { reason: lastFailures.limits, hasReading: Boolean(next.limits && hasAnyLimit(next.limits)), durationMs })
+    tracker.record('appServerResets', next.readAt, { reason: lastFailures.resets, hasReading: Boolean(next.resets), durationMs })
 
     /** Which parts couldn't be read, those of them with a value kept from an earlier read, and the rest. */
     const unread = [!hasLimits && 'limits', !hasResets && 'usage resets'].filter(Boolean)
@@ -456,16 +458,17 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
    * Log a failed read, once for each new failure, and keep its reason code for both parts.
    * @param {unknown} error - The failure.
    * @param {Date} [attemptedAt] - When the read that failed began.
+   * @param {number | null} [durationMs] - How long the read took, in milliseconds, or null when it wasn't timed.
    * @returns {void}
    */
-  function fail(error, attemptedAt = new Date()) {
+  function fail(error, attemptedAt = new Date(), durationMs = null) {
     /** The failure's reason code and text. */
     const reason = liveReason(error)
     const text = error instanceof Error ? error.message : String(error)
 
     lastFailures = { limits: reason, resets: reason }
-    tracker.record('appServerLimits', attemptedAt, { reason })
-    tracker.record('appServerResets', attemptedAt, { reason })
+    tracker.record('appServerLimits', attemptedAt, { reason, durationMs })
+    tracker.record('appServerResets', attemptedAt, { reason, durationMs })
     report(`${reason}:${text}`, `Couldn't read Codex's live usage: ${logText(text)}`)
   }
 
@@ -483,8 +486,9 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     if (inFlight?.home === target.home) return inFlight.promise
 
-    /** When the read began. */
+    /** When the read began, by the wall clock and on the poller's clock. */
     const startedAt = new Date()
+    const startedAtMs = clock()
 
     /** The read. */
     const promise = (async () => {
@@ -492,11 +496,11 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
         /** The new status. */
         const next = await readLiveStatus(target.request, startedAt, target.readAccess)
 
-        accept(next, target.home)
+        accept(next, target.home, clock() - startedAtMs)
 
         return next
       } catch (error) {
-        fail(error, startedAt)
+        fail(error, startedAt, clock() - startedAtMs)
         return null
       }
     })().finally(() => {

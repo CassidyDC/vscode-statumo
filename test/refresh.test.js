@@ -22,9 +22,10 @@ import { reset, setConfiguration, statusBarItems } from './support/fake-vscode.j
  * @param {(...args: any[]) => Promise<object | null> | object} [options.read] - Reads the tool's usage, given what the loop reads with.
  * @param {() => object} [options.readSettings] - Reads the settings, in place of settings with the tool turned on.
  * @param {(usage: object | null) => void} [options.render] - Runs before each render is counted, and may throw.
+ * @param {() => number} [options.clock] - The loop's clock, which times each pass and read.
  * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], hides: number[], warnings: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ read, readSettings: readFakeSettings, render } = {}) {
+function fakeLoop({ read, readSettings: readFakeSettings, render, clock } = {}) {
   /** How many reads and renders ran, and which warnings were logged. */
   const reads = [0]
   const renders = [0]
@@ -94,6 +95,7 @@ function fakeLoop({ read, readSettings: readFakeSettings, render } = {}) {
         warnings.push(message)
       },
     },
+    ...clock && { clock },
   })
   return { loop, reads, renders, hides, warnings }
 }
@@ -216,6 +218,48 @@ test('passes a full read to the tools, including to a pass queued while one runs
   loop.dispose()
 
   assert.deepEqual(fulls, [false, true, false])
+})
+
+test('times each pass and each tool\'s read, including one that rejects', async () => {
+  /** The loop's clock, which the read moves forward, and whether the next read rejects. */
+  let clock = 1000
+  let rejects = false
+
+  /** A loop whose read takes 30 milliseconds on its clock. */
+  const { loop } = fakeLoop({
+    /**
+     * Move the clock on, then answer or reject.
+     * @returns {Promise<object>} The usage.
+     */
+    read: async () => {
+      clock += 30
+
+      if (rejects) throw new Error('read failed')
+      return {}
+    },
+
+    /**
+     * Read the loop's clock.
+     * @returns {number} The clock's reading.
+     */
+    clock: () => clock,
+  })
+
+  assert.equal(loop.lastPass(), null)
+
+  await loop.refresh()
+
+  assert.equal(loop.sources('claude')[0].durationMs, 30)
+  assert.equal(loop.lastPass().durationMs, 30)
+  assert.ok(loop.lastPass().startedAt instanceof Date)
+
+  rejects = true
+  clock += 5
+
+  await loop.refresh()
+
+  assert.deepEqual([loop.sources('claude')[0].reason, loop.sources('claude')[0].durationMs], ['unexpected', 30])
+  loop.dispose()
 })
 
 test('logs a repeated read failure once', async () => {
@@ -434,6 +478,12 @@ function realLoop(reads) {
        */
       warn: () => {},
     },
+
+    /**
+     * Stand still, so every read takes no time.
+     * @returns {number} Always 0.
+     */
+    clock: () => 0,
   })
   return { loop, fakes, items }
 }
@@ -539,7 +589,7 @@ test('redraws the last usage against the current clock while reads reject, and r
   assert.ok(hoverSection(fakes.claude, 'Weekly limit').includes(formatResetCountdown(minutesIn(3 * 1440), minutesIn(120))))
   assert.match(hoverSection(fakes.claude, 'Usage Resets'), /<h2>2 /)
   assert.deepEqual(loop.readFailure('claude'), { reason: 'unexpected', attemptedAt: minutesIn(120), succeededAt: minutesIn(0) })
-  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(120), succeededAt: minutesIn(0), readingAt: minutesIn(0), reason: 'unexpected' })
+  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(120), durationMs: 0, succeededAt: minutesIn(0), readingAt: minutesIn(0), reason: 'unexpected' })
 
   await passAt(loop, minutesIn(180))
 
@@ -551,7 +601,7 @@ test('redraws the last usage against the current clock while reads reject, and r
 
   assert.match(fakes.claude.text, /\s5%\s/)
   assert.equal(loop.readFailure('claude'), null)
-  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(240), succeededAt: minutesIn(240), readingAt: minutesIn(240), reason: null })
+  assert.deepEqual(loop.sources('claude')[0], { id: 'read', attemptedAt: minutesIn(240), durationMs: 0, succeededAt: minutesIn(240), readingAt: minutesIn(240), reason: null })
   assert.deepEqual(loop.sources('missing'), [])
   assert.match(fakes.codex.text, /\s4%/)
 })

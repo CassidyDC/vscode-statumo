@@ -64,11 +64,13 @@ function toAccount(data) {
  * last reading while the sign-in file is unchanged, and keeps the last good one while the file can't
  * be read or parsed, with the reason code beside it, so a caller that needs a sure account can tell
  * a kept one apart.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of the sign-in file that holds up other extensions.
  * @returns {{ read: (homeDirectory: string) => Promise<CodexAccount>, reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the account from a Codex home folder, and gives why the last read of its sign-in file failed.
  */
-function createCodexAccount() {
+function createCodexAccount({ log } = {}) {
   /** The sign-in file's reader. */
-  const reader = createCachedJson(toAccount)
+  const reader = createCachedJson(toAccount, undefined, { name: 'Codex’s auth.json', log })
 
   /** The sign-in file last read. */
   let lastPath = null

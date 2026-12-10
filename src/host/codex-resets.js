@@ -9,7 +9,7 @@ import { AppServerError, findCodexProgram, invalidRequestCode, requestAppServer 
 import { createCodexAccount } from '../providers/codex/account.js'
 import { consumeReset, createLivePoller, mergeLiveStatus, readLiveStatus } from '../providers/codex/live.js'
 import { createRememberedReset, forgetDamagedReset, forgetRememberedReset, readRememberedReset, rememberedResetPath, resolveResetAccount, rewriteRememberedReset } from '../providers/codex/remembered-reset.js'
-import { createSourceTracker } from '../usage/sources.js'
+import { createSourceTracker, readClock, timeRead } from '../usage/sources.js'
 import { formatReset } from '../view/format.js'
 import { createSharedCodexStatus } from './shared-codex-status.js'
 
@@ -215,12 +215,12 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
   async function latest(home) {
     if (getTarget()?.home !== home) return null
 
-    /** When the shared reading was read, the reading with whether reading it threw, and this window's most recent read. */
+    /** When the shared reading was read, the reading with whether reading it threw and how long it took, and this window's most recent read. */
     const readAt = new Date()
-    const { saved, threw } = shared ? await shared.read(home).then(value => ({ saved: value, threw: false }), () => ({ saved: null, threw: true })) : { saved: null, threw: false }
+    const { value: { saved, threw }, durationMs } = await timeRead(async () => (shared ? shared.read(home).then(value => ({ saved: value, threw: false }), () => ({ saved: null, threw: true })) : { saved: null, threw: false }))
     const local = poller.latest()
 
-    if (shared) sharedTracker.record('sharedStatus', readAt, { reason: threw ? 'unexpected' : shared.reason(home), hasReading: Boolean(saved) })
+    if (shared) sharedTracker.record('sharedStatus', readAt, { reason: threw ? 'unexpected' : shared.reason(home), hasReading: Boolean(saved), durationMs })
 
     if (getTarget()?.home !== home) return null
 
@@ -253,14 +253,18 @@ function createCodexResets({ readSettings, storageDirectory, isFocused, onChange
         let latest = null
 
         for (let attempt = 0; attempt < detailReadAttempts; attempt += 1) {
+          /** When this read began, by the wall clock and on the read clock. */
+          const startedAt = new Date()
+          const startedAtMs = readClock()
+
           try {
-            latest = await readLiveStatus(target.request, new Date(), target.readAccess)
+            latest = await readLiveStatus(target.request, startedAt, target.readAccess)
           } catch (error) {
-            poller.fail(error)
+            poller.fail(error, startedAt, readClock() - startedAtMs)
             return null
           }
 
-          poller.accept(latest, target.home)
+          poller.accept(latest, target.home, readClock() - startedAtMs)
 
           if (!latest.resets || latest.resets.availableCount === 0 || latest.resets.credits?.length) break
         }

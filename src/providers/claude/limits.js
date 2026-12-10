@@ -49,11 +49,13 @@ function toLimits(data) {
  * Create a reader of the limits file, reusing the last reading while the file is unchanged, and
  * keeping it, marked as kept, while the file can't be read or has a shape or format Statumo can't read.
  * @param {import('../../files/formats.js').FileFormats} [formats] - The formats it reads.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of the limits file that holds up other extensions.
  * @returns {((configDirectory: string) => Promise<ClaudeLimits | null>) & { reason: () => import('../../usage/reasons.js').ReasonCode | null }} Reads the limits for a Claude config folder, and gives why its last read failed.
  */
-function createLimitsReader(formats = modFileFormats) {
+function createLimitsReader(formats = modFileFormats, { log } = {}) {
   /** The limits file's reader, and the file last read. */
-  const reader = createCachedJson(toLimits, formats)
+  const reader = createCachedJson(toLimits, formats, { name: 'the Usage mod’s limits file', log })
   let lastPath = null
 
   /**

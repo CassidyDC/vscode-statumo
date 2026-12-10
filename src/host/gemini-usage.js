@@ -7,9 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fetchGeminiLimits } from '../providers/gemini/cli.js'
 import { geminiUsage, selectSnapshotUsage, soleAccountPlan } from '../providers/gemini/index.js'
-import { readSnapshots, snapshotFolder } from '../providers/gemini/snapshots.js'
+import { createSnapshotReader, snapshotFolder } from '../providers/gemini/snapshots.js'
 import { refreshIntervalMs } from '../refresh.js'
-import { createSourceTracker } from '../usage/sources.js'
+import { createSourceTracker, readClock } from '../usage/sources.js'
 
 /** How often a focused window can refresh the CLI account's quota. */
 const quotaIntervalMs = 5 * 60_000
@@ -25,18 +25,21 @@ const quotaIntervalMs = 5 * 60_000
  * @param {() => boolean} options.isFocused - Whether the window is focused.
  * @param {() => void} options.onChange - Redraw the items after a source changes.
  * @param {(fetching: boolean) => void} options.onFetchingChange - Update the hover spinner.
- * @param {typeof readSnapshots} [options.read] - Read the terminal snapshots in a folder.
+ * @param {typeof createSnapshotReader} [options.createReader] - Creates the reader of one folder's terminal snapshots, which keeps what it read between passes.
  * @param {typeof fetchGeminiLimits} [options.fetch] - Query the Antigravity CLI account.
  * @param {string} [options.planDirectory] - The status-line helper's default folder, read for the plan when the CLI supplies the quota.
  * @returns {object} The controller and its lifecycle operations.
  */
-function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readSnapshots, fetch = fetchGeminiLimits, planDirectory = path.join(os.homedir(), snapshotFolder) }) {
+function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader = createSnapshotReader, fetch = fetchGeminiLimits, planDirectory = path.join(os.homedir(), snapshotFolder) }) {
   /** The current settings generation and its periodic refresh. */
   let profile = null
   let timer = null
 
-  /** The quota command and the terminal feed's folder, as inputs with their last attempt, success, reading, and failure. */
+  /** The quota command and the terminal feed's folder, as inputs with their last attempt, how long it took, success, reading, and failure. */
   const tracker = createSourceTracker(['cli', 'terminal'])
+
+  /** The reader of the helper's default folder, created when the plan is first read. */
+  let planReader = null
 
   /**
    * Read the plan the status-line helper last saw, since `agy usage` doesn't report one.
@@ -44,7 +47,8 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
    */
   async function readPlan() {
     try {
-      return soleAccountPlan((await read(planDirectory, new Date())).readings)
+      planReader ??= createReader(planDirectory)
+      return soleAccountPlan((await planReader.read(new Date())).readings)
     } catch {
       return null
     }
@@ -73,28 +77,31 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
       /** When this attempt began, used separately from the successful reading time. */
       selected.attemptedAt = Date.now()
 
-      /** The attempt's time, for the input it tries. */
+      /** The attempt's time, for the input it tries, and when it began on the read clock. */
       const attemptedAt = new Date(selected.attemptedAt)
+      const startedAt = readClock()
 
       try {
         if (selected.directory) {
           /** The current observations written by interactive CLI sessions, and why one was skipped. */
-          const { readings, byFile, reason } = await read(selected.directory, new Date(), { kept: selected.byFile })
+          const { readings, reason } = await selected.reader.read(new Date())
 
           if (selected !== profile) return null
 
           selected.snapshots = readings
-          selected.byFile = byFile
           selected.failure = reason
-          tracker.record('terminal', attemptedAt, { reason, hasReading: readings.length > 0 })
+          tracker.record('terminal', attemptedAt, { reason, hasReading: readings.length > 0, durationMs: readClock() - startedAt })
 
           return { outcome: 'answered', hasQuota: hasQuota(selected) }
         }
 
         onFetchingChange(true)
 
-        /** How the quota command ended, and the plan from the helper's readings. */
-        const [result, plan] = await Promise.all([fetch(selected.cli, selected.abort.signal), readPlan()])
+        /** How the quota command ended with how long it took, and the plan from the helper's readings. */
+        const [{ result, durationMs }, plan] = await Promise.all([
+          fetch(selected.cli, selected.abort.signal).then(value => ({ result: value, durationMs: readClock() - startedAt })),
+          readPlan(),
+        ])
 
         if (selected !== profile) return null
 
@@ -110,7 +117,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
         }
 
         // An answer without Gemini's buckets is what an account without Gemini quota gets, so it gives no reading.
-        tracker.record('cli', attemptedAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.limits?.fiveHour || result.limits?.sevenDay) })
+        tracker.record('cli', attemptedAt, { reason: result.outcome === 'failed' ? result.reason ?? 'unexpected' : null, hasReading: Boolean(result.limits?.fiveHour || result.limits?.sevenDay), durationMs })
 
         return { outcome: result.outcome, hasQuota: hasQuota(selected) }
       } catch (error) {
@@ -119,7 +126,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
         if (selected.quota) selected.quota = { ...selected.quota, isKept: true }
 
         selected.failure = error?.code === 'EACCES' || error?.code === 'EPERM' ? 'unreadable' : 'unexpected'
-        tracker.record(selected.directory ? 'terminal' : 'cli', attemptedAt, { reason: selected.failure })
+        tracker.record(selected.directory ? 'terminal' : 'cli', attemptedAt, { reason: selected.failure, durationMs: readClock() - startedAt })
 
         return { outcome: 'failed', hasQuota: hasQuota(selected) }
       } finally {
@@ -168,7 +175,7 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, read = readS
 
     onFetchingChange(false)
 
-    profile = { directory, cli, automatic, abort: new AbortController(), running: null, attemptedAt: 0, snapshots: [], byFile: new Map(), quota: null, plan: null, failure: null }
+    profile = { directory, cli, automatic, abort: new AbortController(), reader: directory ? createReader(directory) : null, running: null, attemptedAt: 0, snapshots: [], quota: null, plan: null, failure: null }
     timer = setInterval(() => void refreshIfDue(), refreshIntervalMs)
     timer.unref()
     void refreshIfDue()

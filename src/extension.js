@@ -3,6 +3,7 @@
  * @file Show Claude Code, Codex, and Gemini usage in the status bar and keep it current.
  */
 
+import os from 'node:os'
 import path from 'node:path'
 import * as vscode from 'vscode'
 import { createClaudeUsage } from './host/claude-usage.js'
@@ -14,6 +15,7 @@ import { pruneClaudeSessions } from './providers/claude/index.js'
 import { createCodexAccount } from './providers/codex/account.js'
 import { createCodexWaiting } from './providers/codex/waiting.js'
 import { minimumAgyVersion } from './providers/gemini/cli.js'
+import { pruneSnapshots, snapshotFolder } from './providers/gemini/snapshots.js'
 import { startRefreshLoop } from './refresh.js'
 import { createModCheck } from './mod/prompt.js'
 import { repairLaunchers, setUpLaunchers } from './host/launchers.js'
@@ -29,7 +31,7 @@ import { createStatusItem } from './view/status-item.js'
 const sessionFileMaxAgeMs = 30 * 86_400_000
 
 /**
- * How often old Claude session files are pruned, in milliseconds.
+ * How often old Claude session files and Gemini readings are pruned, in milliseconds.
  * @type {number}
  */
 const pruneIntervalMs = 86_400_000
@@ -47,10 +49,11 @@ const controllerFactories = { createClaudeUsage, createCodexResets, createCodexW
 
 /**
  * The work `activate` starts in the background besides the controllers. Tests wrap it to wait for it,
- * or replace it so no Claude Code runs.
+ * or replace it so no Claude Code runs and nothing in the user's home folder is deleted.
  */
 const startupTasks = {
   repairLaunchers,
+  pruneGeminiReadings: pruneSnapshots,
 
   /**
    * Check the Usage mod when it's due.
@@ -262,13 +265,13 @@ function activate(context) {
          * List the setup failure as the controller's one input.
          * @returns {import('./usage/sources.js').SourceState[]} The failure.
          */
-        sources: () => [{ id: name, attemptedAt: failure.attemptedAt, succeededAt: null, readingAt: null, reason: failure.reason }],
+        sources: () => [{ id: name, attemptedAt: failure.attemptedAt, durationMs: null, succeededAt: null, readingAt: null, reason: failure.reason }],
       }
     }
   }
 
   /** The Codex account tracker, which the live status and the usage reader share. */
-  const codexAccount = createCodexAccount()
+  const codexAccount = createCodexAccount({ log })
 
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
   const codexResets = setUp('codexResets', 'the Codex live usage reader', () => controllerFactories.createCodexResets({
@@ -347,6 +350,7 @@ function activate(context) {
     readGeminiUsage: geminiUsage.latest,
     codexAccount,
     savedClaudeVersion: claudeUsage.claudeVersion,
+    log,
     controllerSources: {
       claude: claudeUsage.sources,
 
@@ -380,7 +384,8 @@ function activate(context) {
   })
 
   /**
-   * Delete old Claude session files, logging rather than failing.
+   * Delete old Claude session files and Gemini status-line readings, logging rather than failing,
+   * and pruning each even when the other fails.
    * @returns {Promise<void>} Resolves once pruning finishes.
    */
   const prune = async () => {
@@ -394,6 +399,17 @@ function activate(context) {
       if (deleted) log.info(`Deleted ${deleted} old Claude session and status files.`)
     } catch (error) {
       log.warn(`Couldn't prune Claude session files: ${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    try {
+      /** How many readings were deleted from the configured folder and the helper's default one. */
+      const deleted = await startupTasks.pruneGeminiReadings({
+        directories: [readSettings().geminiStatusLineDirectory, path.join(os.homedir(), snapshotFolder)].filter(Boolean),
+        now: new Date(),
+      })
+      if (deleted) log.info(`Deleted ${deleted} old Gemini status-line readings.`)
+    } catch (error) {
+      log.warn(`Couldn't prune Gemini status-line readings: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 

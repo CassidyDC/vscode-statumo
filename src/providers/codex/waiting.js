@@ -4,7 +4,7 @@
  */
 
 import { refreshIntervalMs } from '../../refresh.js'
-import { createSourceTracker } from '../../usage/sources.js'
+import { createSourceTracker, readClock } from '../../usage/sources.js'
 import { readWaitingSnapshots, statusExpiryMs } from './waiting-files.js'
 
 /**
@@ -36,8 +36,9 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
    * @param {object} profile - The private state for this selection.
    */
   async function poll(profile) {
-    /** When the read began, the latest complete reads, or an empty set after an unavailable status source, and why a writer was skipped. */
+    /** When the read began, by the wall clock and on the read clock, the latest complete reads, or an empty set after an unavailable status source, and why a writer was skipped. */
     const readAt = new Date()
+    const startedAt = readClock()
     let snapshots = []
     let reason
 
@@ -48,10 +49,13 @@ function createCodexWaiting({ onChange, read = readWaitingSnapshots }) {
       reason = 'unexpected'
     }
 
+    /** How long the read took. */
+    const durationMs = readClock() - startedAt
+
     if (target !== profile) return
 
     profile.reason = reason === 'unexpected' ? null : reason
-    tracker.record('waiting', readAt, { reason, hasReading: snapshots.length > 0 })
+    tracker.record('waiting', readAt, { reason, hasReading: snapshots.length > 0, durationMs })
 
     /** Compare the visible state and ownership without reacting to heartbeat-only writes. */
     const signature = JSON.stringify(snapshots.map(({ statuses }) => JSON.stringify([...statuses].sort())).sort())

@@ -59,11 +59,13 @@ function restoreStatus(data) {
  * Open the profile's shared Codex readings, in separate files for each Codex home.
  * @param {string} directory - The extension's global storage folder.
  * @param {import('../files/formats.js').FileFormats} [formats] - The formats it reads and writes.
+ * @param {object} [options] - Where a slow parse is logged.
+ * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of a shared reading that holds up other extensions.
  * @returns {{ read: (home: string) => Promise<import('../providers/codex/live.js').LiveStatus | null>, write: (home: string, status: import('../providers/codex/live.js').LiveStatus) => Promise<void>, reason: (home: string) => import('../usage/reasons.js').ReasonCode | null }} The shared cache.
  */
-function createSharedCodexStatus(directory, formats = sharedStatusFormats) {
+function createSharedCodexStatus(directory, formats = sharedStatusFormats, { log } = {}) {
   /** The reader, which reuses unchanged readings. */
-  const reader = createCachedJson(restoreStatus, formats)
+  const reader = createCachedJson(restoreStatus, formats, { name: 'the shared Codex usage file', log })
 
   /**
    * Find the file for a Codex home.

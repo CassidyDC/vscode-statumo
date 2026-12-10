@@ -912,10 +912,35 @@ test('Claude: names the source of each limit, taking the newer of the mod and th
   assert.deepEqual([after.fiveHour.observedAt, after.sevenDayFable.observedAt, after.fiveHour.isKept], [before.fiveHour.observedAt, before.sevenDayFable.observedAt, true])
 })
 
-test('Claude: lists each input\'s last attempt, success, reading and failure, keeping the last reading\'s time through a read that gives nothing', async () => {
-  /** The config folder, the reader under test, and the times of two reads. */
+/**
+ * Leave out how long an input's last read took, which depends on the order the reads run in.
+ * @param {import('../../src/usage/sources.js').SourceState} state - The input's state.
+ * @returns {object} The state without `durationMs`.
+ */
+function withoutDuration(state) {
+  /** A copy of the state. */
+  const copy = { ...state }
+
+  delete copy.durationMs
+
+  return copy
+}
+
+test('Claude: lists each input\'s last attempt, how long it took, success, reading and failure, keeping the last reading\'s time through a read that gives nothing', async () => {
+  /** The config folder, and the clock of the reader under test, which moves a millisecond with each look. */
   const configDirectory = path.join(root, 'claude-input-sources')
-  const readClaudeUsage = createClaudeReader()
+  let tick = 0
+
+  /** The reader under test. */
+  const readClaudeUsage = createClaudeReader({
+    /**
+     * Move the clock on by a millisecond, and read it.
+     * @returns {number} The clock's reading.
+     */
+    clock: () => tick++,
+  })
+
+  /** The times of two reads. */
   const firstAt = new Date('2026-11-22T09:00:00.000Z')
   const secondAt = new Date('2026-11-22T09:05:00.000Z')
 
@@ -928,19 +953,20 @@ test('Claude: lists each input\'s last attempt, success, reading and failure, ke
   /** The limits file after a read that gave a reading. */
   const read = readClaudeUsage.sources().find(state => state.id === 'limits')
 
-  assert.deepEqual(read, { id: 'limits', attemptedAt: firstAt, succeededAt: firstAt, readingAt: firstAt, reason: null })
+  assert.ok(readClaudeUsage.sources().filter(state => state.attemptedAt).every(state => state.durationMs > 0))
+  assert.deepEqual(withoutDuration(read), { id: 'limits', attemptedAt: firstAt, succeededAt: firstAt, readingAt: firstAt, reason: null })
   assert.equal(readClaudeUsage.modWrittenAt().toISOString(), '2026-11-22T08:00:00.000Z')
 
   // A gateway account's file lists only kinds Statumo doesn't know, which reads as empty.
   await writeLimits(configDirectory, [{ kind: 'spend_limit', percentUsed: 5 }], new Date('2026-11-22T09:04:00.000Z'))
   await readClaudeUsage({ configDirectory, folders: [], now: secondAt })
 
-  assert.deepEqual(readClaudeUsage.sources().find(state => state.id === 'limits'), { id: 'limits', attemptedAt: secondAt, succeededAt: secondAt, readingAt: firstAt, reason: null })
+  assert.deepEqual(withoutDuration(readClaudeUsage.sources().find(state => state.id === 'limits')), { id: 'limits', attemptedAt: secondAt, succeededAt: secondAt, readingAt: firstAt, reason: null })
 
   await writeLimits(configDirectory, [{ kind: 'five_hour', used: 50 }], new Date('2026-11-22T09:06:00.000Z'))
   await readClaudeUsage({ configDirectory, folders: [], now: new Date('2026-11-22T09:10:00.000Z') })
 
-  assert.deepEqual(readClaudeUsage.sources().find(state => state.id === 'limits'), { id: 'limits', attemptedAt: new Date('2026-11-22T09:10:00.000Z'), succeededAt: secondAt, readingAt: firstAt, reason: 'invalidResponse' })
+  assert.deepEqual(withoutDuration(readClaudeUsage.sources().find(state => state.id === 'limits')), { id: 'limits', attemptedAt: new Date('2026-11-22T09:10:00.000Z'), succeededAt: secondAt, readingAt: firstAt, reason: 'invalidResponse' })
 })
 
 test('Claude: a limits entry of a known kind without a percentage keeps the last limits, while unknown kinds read as empty', async () => {
