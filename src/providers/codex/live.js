@@ -3,10 +3,9 @@
  * @file Read the account's current rate limits and usage resets from the Codex app server, and use a reset.
  */
 
-import crypto from 'node:crypto'
 import { emptyLimits, finiteOrNull, keepLimit, makeLimit } from '../../usage/model.js'
 import { programReason } from '../../usage/reasons.js'
-import { AppServerError } from './app-server.js'
+import { AppServerError, invalidRequestCode } from './app-server.js'
 
 /**
  * One usage reset the account can use.
@@ -35,6 +34,8 @@ import { AppServerError } from './app-server.js'
  * @property {ResetCredits | null} resets - The usage resets, or null when not reported.
  * @property {Date | null} resetsReadAt - When the resets were read, or null when no answer has given resets Statumo can read.
  * @property {Date} readAt - When the latest answer came.
+ * @property {string | null} [accountId] - The account the answer belongs to, when the backend supplies one. Only `readLiveStatus` gives it, for the reset command, and nothing keeps it.
+ * @property {Map<string, string>} [creditStatuses] - The status of every reset the answer lists, such as `available` or `redeemed`, by its ID. Only `readLiveStatus` gives it, for the reset command.
  */
 
 /**
@@ -46,22 +47,17 @@ import { AppServerError } from './app-server.js'
  */
 
 /**
- * What using a reset can come back with, and the message each shows.
- * @type {Record<string, string>}
+ * What using a reset can come back with, as the protocol schema names them: `reset` when it went
+ * through now, `nothingToReset` when no window needs one, `noCredit` when none is left, and
+ * `alreadyRedeemed` when an earlier request with the same key went through.
+ * @typedef {'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed'} ResetOutcome
  */
-const consumeMessages = {
-  reset: 'Your Codex usage limits were reset.',
-  nothingToReset: 'Your Codex usage doesn’t need a reset right now, so the reset wasn’t used.',
-  noCredit: 'No Codex usage resets are available.',
-  alreadyRedeemed: 'That Codex usage reset was already used.',
-}
 
 /**
- * The JSON-RPC code the app server refuses a request with before it forwards anything: an API-key
- * sign-in, a provider with no ChatGPT usage, no sign-in at all, or a method it doesn't know.
- * @type {number}
+ * Every outcome the protocol schema names for using a reset.
+ * @type {readonly ResetOutcome[]}
  */
-const invalidRequestCode = -32600
+const resetOutcomes = Object.freeze(['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'])
 
 /**
  * How old a live reading's part may be and still show, in milliseconds: the longest window, the
@@ -152,6 +148,25 @@ function toResetCredits(summary) {
 }
 
 /**
+ * Give the status of every reset a summary lists, available or not, so the reset command can tell
+ * a reset that went through, `redeemed`, or one still in progress, `redeeming`.
+ * @param {any} summary - The result's `rateLimitResetCredits`.
+ * @returns {Map<string, string>} Each listed reset's status by its ID, `available` when it names none.
+ */
+function toCreditStatuses(summary) {
+  /** The statuses found. */
+  const statuses = new Map()
+
+  if (!Array.isArray(summary?.credits)) return statuses
+
+  for (const credit of summary.credits) {
+    if (typeof credit?.id === 'string' && credit.id) statuses.set(credit.id, typeof credit.status === 'string' ? credit.status : 'available')
+  }
+
+  return statuses
+}
+
+/**
  * Whether a refusal comes from an account that has no ChatGPT limits at all: an API-key sign-in, or a
  * provider whose usage the app server can't read. Codex refuses those with the same code as no
  * sign-in and an unknown method, so the code alone never decides.
@@ -170,7 +185,8 @@ async function hasNoLimits(error, readAccess) {
 /**
  * Read the account's current rate limits and usage resets. A part whose shape can't be read comes
  * back as null with no read time, so the poller keeps its last value. An account with no ChatGPT
- * limits comes back as an answer with neither part.
+ * limits comes back as an answer with neither part. The answer's account ID and the status of every
+ * listed reset come back too, for the reset command.
  * @param {AppServerRequest} request - Sends a request to the app server.
  * @param {Date} [now] - The time the status is dated by.
  * @param {(() => Promise<'subscription' | 'api' | null>) | null} [readAccess] - Reads how Codex signs in, to tell an API-key sign-in's refusal from a failure.
@@ -184,7 +200,7 @@ async function readLiveStatus(request, now = new Date(), readAccess = null) {
   try {
     result = await request('account/rateLimits/read', { excludeResetCreditDetails: false })
   } catch (error) {
-    if (await hasNoLimits(error, readAccess)) return { limits: null, limitsReadAt: now, resets: null, resetsReadAt: now, readAt: now }
+    if (await hasNoLimits(error, readAccess)) return { limits: null, limitsReadAt: now, resets: null, resetsReadAt: now, readAt: now, accountId: null, creditStatuses: new Map() }
 
     throw error
   }
@@ -200,6 +216,8 @@ async function readLiveStatus(request, now = new Date(), readAccess = null) {
     resets: resets ?? null,
     resetsReadAt: resets === undefined ? null : now,
     readAt: now,
+    accountId: isObject && typeof result.accountId === 'string' && result.accountId ? result.accountId : null,
+    creditStatuses: isObject ? toCreditStatuses(result.rateLimitResetCredits) : new Map(),
   }
 }
 
@@ -267,18 +285,21 @@ function currentResets(resets, readAt, now) {
 }
 
 /**
- * Use one usage reset.
+ * Send one request to use a usage reset. The same key identifies one attempt, so sending it again
+ * for the same reset can't use a second one.
  * @param {AppServerRequest} request - Sends a request to the app server.
  * @param {string} creditId - The reset's id.
- * @returns {Promise<{ outcome: string, message: string }>} What happened, and a message that says so.
+ * @param {string} idempotencyKey - The attempt's key.
+ * @returns {Promise<ResetOutcome | null>} What happened, or null for an answer whose outcome the schema doesn't name, which settles nothing.
+ * @throws {unknown} What the request threw.
  */
-async function consumeReset(request, creditId) {
+async function consumeReset(request, creditId, idempotencyKey) {
   /** The app server's answer. */
-  const result = await request('account/rateLimitResetCredit/consume', { creditId, idempotencyKey: crypto.randomUUID() })
+  const result = await request('account/rateLimitResetCredit/consume', { creditId, idempotencyKey })
 
   /** What happened. */
-  const outcome = String(result?.outcome ?? result?.code ?? 'unknown')
-  return { outcome, message: consumeMessages[outcome] ?? `Codex answered the reset with “${outcome}”.` }
+  const outcome = result?.outcome ?? result?.code
+  return resetOutcomes.includes(outcome) ? outcome : null
 }
 
 /**

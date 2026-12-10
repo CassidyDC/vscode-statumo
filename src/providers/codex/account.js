@@ -19,13 +19,14 @@ const accessModes = { chatgpt: 'subscription', apikey: 'api' }
  * @property {'subscription' | 'api' | null} access - How Codex signs in, from `auth_mode`, or null when the file doesn't say.
  * @property {string | null} accountId - The signed-in account's ID, from `tokens.account_id`, kept in memory only.
  * @property {string | null} fingerprint - A fingerprint of the account ID, which names the account without holding its ID.
+ * @property {boolean} hasFile - Whether the sign-in file is there. Codex writes none when it keeps its sign-in in the system keyring.
  */
 
 /**
  * An account that the sign-in file says nothing about, as when the file is missing.
  * @type {Readonly<CodexAccount>}
  */
-const unknownAccount = Object.freeze({ access: null, accountId: null, fingerprint: null })
+const unknownAccount = Object.freeze({ access: null, accountId: null, fingerprint: null, hasFile: false })
 
 /**
  * Fingerprint a Codex account ID, so files and saved state can name the account without holding its ID.
@@ -54,6 +55,7 @@ function toAccount(data) {
     access: typeof mode === 'string' && Object.hasOwn(accessModes, mode) ? accessModes[mode] : null,
     accountId: id,
     fingerprint: id && fingerprintAccount(id),
+    hasFile: true,
   }
 }
 

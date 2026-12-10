@@ -918,7 +918,7 @@ test('Codex: the account tracker reads the sign-in mode and account ID, fingerpr
   const authPath = path.join(homeDirectory, 'auth.json')
   const account = createCodexAccount()
 
-  assert.deepEqual(await account.read(homeDirectory), { access: null, accountId: null, fingerprint: null })
+  assert.deepEqual(await account.read(homeDirectory), { access: null, accountId: null, fingerprint: null, hasFile: false })
 
   await fs.mkdir(homeDirectory, { recursive: true })
   await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: 'acct-1', id_token: 'secret', access_token: 'secret' } }))
@@ -926,7 +926,7 @@ test('Codex: the account tracker reads the sign-in mode and account ID, fingerpr
   /** The first reading. */
   const first = await account.read(homeDirectory)
 
-  assert.deepEqual(first, { access: 'subscription', accountId: 'acct-1', fingerprint: createHash('sha256').update('acct-1').digest('hex') })
+  assert.deepEqual(first, { access: 'subscription', accountId: 'acct-1', fingerprint: createHash('sha256').update('acct-1').digest('hex'), hasFile: true })
   assert.equal(fingerprintAccount('acct-1'), first.fingerprint)
   assert.equal(account.reason(), null)
 
@@ -937,6 +937,6 @@ test('Codex: the account tracker reads the sign-in mode and account ID, fingerpr
 
   await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'sk-test', tokens: null }))
 
-  assert.deepEqual(await account.read(homeDirectory), { access: 'api', accountId: null, fingerprint: null })
+  assert.deepEqual(await account.read(homeDirectory), { access: 'api', accountId: null, fingerprint: null, hasFile: true })
   assert.equal(account.reason(), null)
 })

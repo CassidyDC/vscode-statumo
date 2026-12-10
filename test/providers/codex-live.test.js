@@ -136,7 +136,7 @@ test('Codex live: reads the limits and the resets that can be used, soonest to e
   assert.ok(empty.resetsReadAt)
 })
 
-test('Codex live: uses a reset with a fresh request key, and names each outcome', async () => {
+test('Codex live: uses a reset with the key it\'s given, and reads only the four outcomes the schema names', async () => {
   /** The requests sent. */
   const sent = []
 
@@ -147,21 +147,16 @@ test('Codex live: uses a reset with a fresh request key, and names each outcome'
    */
   const answer = outcome => async (method, params) => {
     sent.push({ method, params })
-    return { outcome, remainingCount: 1 }
+    return { outcome }
   }
 
-  /** The successful reset. */
-  const reset = await consumeReset(answer('reset'), 'sooner')
-
-  assert.equal(reset.outcome, 'reset')
-  assert.match(reset.message, /were reset/)
+  assert.equal(await consumeReset(answer('reset'), 'sooner', 'key-1'), 'reset')
   assert.equal(sent[0].method, 'account/rateLimitResetCredit/consume')
-  assert.equal(sent[0].params.creditId, 'sooner')
-  assert.match(sent[0].params.idempotencyKey, /^[0-9a-f-]{36}$/)
+  assert.deepEqual(sent[0].params, { creditId: 'sooner', idempotencyKey: 'key-1' })
 
-  assert.match((await consumeReset(answer('nothingToReset'), 'sooner')).message, /doesn’t need a reset/)
-  assert.notEqual(sent[1].params.idempotencyKey, sent[0].params.idempotencyKey)
-  assert.match((await consumeReset(answer('mystery'), 'sooner')).message, /mystery/)
+  for (const outcome of ['nothingToReset', 'noCredit', 'alreadyRedeemed']) assert.equal(await consumeReset(answer(outcome), 'sooner', 'key-1'), outcome)
+
+  assert.equal(await consumeReset(answer('mystery'), 'sooner', 'key-1'), null)
 })
 
 /**
@@ -422,7 +417,7 @@ test('Codex live: the client keeps the server error\'s code and data, and names 
   /** What each request threw. */
   const refused = await requestAppServer({ program: refusing, codexHome: '/home/codex', method: 'x', params: {} }).catch(error => error)
   const missing = await requestAppServer({ program: path.join(root, 'missing'), codexHome: '/home/codex', method: 'x', params: {} }).catch(error => error)
-  const timedOut = await requestAppServer({ program: hanging, codexHome: '/home/codex', method: 'account/rateLimits/read', params: {}, timeoutMs: 2000 }).catch(error => error)
+  const timedOut = await requestAppServer({ program: hanging, codexHome: '/home/codex', method: 'account/rateLimits/read', params: {}, timeoutMs: 4000 }).catch(error => error)
 
   assert.ok(refused instanceof AppServerError)
   assert.equal(refused.reason, 'refused')

@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { startProgram } from '../../programs.js'
+import { programReason } from '../../usage/reasons.js'
 
 /**
  * How long a request may take before it's given up on, in milliseconds.
@@ -20,9 +21,25 @@ const requestTimeoutMs = 30_000
 const requestIds = { initialize: 1, request: 2 }
 
 /**
- * A request to the Codex app server that failed, with its reason code and, when the server answered
- * with an error, that error's JSON-RPC code and `data`. The message keeps the server's own text, which
- * can run to several kilobytes, for the log.
+ * The JSON-RPC code the app server refuses a request with before it forwards anything: an API-key
+ * sign-in, a provider with no ChatGPT usage, no sign-in at all, an empty parameter, or a method it
+ * doesn't know.
+ * @type {number}
+ */
+const invalidRequestCode = -32600
+
+/**
+ * How far a failed request got:
+ * - `notSent`: the program didn't start, or the handshake failed, so the request never went out;
+ * - `unanswered`: the request went out, and no answer came back by the deadline or before the server stopped;
+ * - `refused`: the server answered the request with an error.
+ * @typedef {'notSent' | 'unanswered' | 'refused'} AppServerDelivery
+ */
+
+/**
+ * A request to the Codex app server that failed, with its reason code, how far it got, and, when the
+ * server answered with an error, that error's JSON-RPC code and `data`. The message keeps the
+ * server's own text, which can run to several kilobytes, for the log.
  */
 class AppServerError extends Error {
   /**
@@ -31,6 +48,12 @@ class AppServerError extends Error {
    * @type {import('../../usage/reasons.js').ReasonCode}
    */
   reason
+
+  /**
+   * How far the request got, which tells a request that reached nobody from one whose outcome is unknown.
+   * @type {AppServerDelivery}
+   */
+  delivery
 
   /**
    * The error's JSON-RPC code, such as `-32600`, or null when the server sent no error.
@@ -48,15 +71,17 @@ class AppServerError extends Error {
    * Describe a failed request.
    * @param {import('../../usage/reasons.js').ReasonCode} reason - Why it failed.
    * @param {string} message - What happened, with the server's own text when it sent an error.
-   * @param {object} [details] - The server's error, when it sent one.
+   * @param {object} [details] - How far the request got, and the server's error, when it sent one.
+   * @param {AppServerDelivery} [details.delivery] - How far the request got.
    * @param {number | null} [details.code] - The error's JSON-RPC code.
    * @param {unknown} [details.data] - The error's `data`.
    */
-  constructor(reason, message, { code = null, data = null } = {}) {
+  constructor(reason, message, { delivery = 'refused', code = null, data = null } = {}) {
     super(message)
 
     this.name = 'AppServerError'
     this.reason = reason
+    this.delivery = delivery
     this.code = code
     this.data = data
   }
@@ -66,10 +91,12 @@ class AppServerError extends Error {
  * Turn the server's error answer into a failure that keeps its code and `data`.
  * @param {any} error - The answer's `error`.
  * @param {string} fallback - The message when the error has none.
+ * @param {AppServerDelivery} delivery - How far the request got: `notSent` for a refused handshake.
  * @returns {AppServerError} The failure, with `refused`.
  */
-function refusal(error, fallback) {
+function refusal(error, fallback, delivery) {
   return new AppServerError('refused', typeof error?.message === 'string' ? error.message : fallback, {
+    delivery,
     code: Number.isInteger(error?.code) ? error.code : null,
     data: error?.data ?? null,
   })
@@ -126,7 +153,8 @@ function findCodexProgram(extensionPath, { platform = process.platform, arch = p
 
 /**
  * Start the Codex app server in Statumo's private folder, send it one request after the handshake,
- * and stop it, with everything it started, once it answers.
+ * and stop it, with everything it started, once it answers. A failure says how far the request got,
+ * since the request goes out only after the handshake is answered.
  * @param {object} options - What to run and send.
  * @param {string} options.program - The Codex program.
  * @param {string} options.codexHome - The Codex home folder, passed as `CODEX_HOME`.
@@ -138,14 +166,24 @@ function findCodexProgram(extensionPath, { platform = process.platform, arch = p
  */
 async function requestAppServer({ program, codexHome, method, params, timeoutMs = requestTimeoutMs }) {
   /** The app server, and what stops it. */
-  const { child, stop } = await startProgram(program, ['app-server'], {
-    env: { ...process.env, CODEX_HOME: codexHome },
-    stdio: ['pipe', 'pipe', 'ignore'],
-  })
+  let started
+
+  try {
+    started = await startProgram(program, ['app-server'], {
+      env: { ...process.env, CODEX_HOME: codexHome },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    })
+  } catch (error) {
+    throw new AppServerError(programReason(error), `Couldn't start the Codex app server: ${error instanceof Error ? error.message : String(error)}`, { delivery: 'notSent' })
+  }
+
+  /** The started program, and what stops it. */
+  const { child, stop } = started
 
   return new Promise((resolve, reject) => {
-    /** Output not yet split into lines, and whether the request has settled. */
+    /** Output not yet split into lines, whether the request has gone out, and whether it has settled. */
     let pending = ''
+    let isSent = false
     let isSettled = false
 
     /**
@@ -191,27 +229,28 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
 
       if (message?.id === requestIds.initialize) {
         if (message.error) {
-          settle(refusal(message.error, 'The Codex app server refused to start'))
+          settle(refusal(message.error, 'The Codex app server refused to start', 'notSent'))
           return
         }
 
         send({ method: 'initialized' })
         send({ id: requestIds.request, method, params })
+        isSent = true
 
         return
       }
 
       if (message?.id !== requestIds.request) return
 
-      if (message.error) settle(refusal(message.error, `${method} failed`))
+      if (message.error) settle(refusal(message.error, `${method} failed`, 'refused'))
       else settle(null, message.result)
     }
 
     /** The timer that gives up on a request the server doesn't answer. */
-    const timer = setTimeout(() => settle(new AppServerError('timeout', `The Codex app server didn't answer ${method} in time`)), timeoutMs)
+    const timer = setTimeout(() => settle(new AppServerError('timeout', `The Codex app server didn't answer ${method} in time`, { delivery: isSent ? 'unanswered' : 'notSent' })), timeoutMs)
 
-    child.on('error', error => settle(new AppServerError('notFound', `Couldn't start the Codex app server: ${error.message}`)))
-    child.on('exit', () => settle(new AppServerError('refused', 'The Codex app server stopped before it answered')))
+    child.on('error', error => settle(new AppServerError('notFound', `Couldn't start the Codex app server: ${error.message}`, { delivery: 'notSent' })))
+    child.on('exit', () => settle(new AppServerError('refused', 'The Codex app server stopped before it answered', { delivery: isSent ? 'unanswered' : 'notSent' })))
     child.stdin.on('error', () => {})
 
     child.stdout.setEncoding('utf8')
@@ -232,4 +271,4 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
   })
 }
 
-export { AppServerError, findCodexProgram, requestAppServer }
+export { AppServerError, findCodexProgram, invalidRequestCode, requestAppServer }

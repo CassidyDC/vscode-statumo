@@ -7,11 +7,12 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 /**
- * What a fake Codex answers the live status read with: one window, and one reset with its details.
+ * What a fake Codex answers the live status read with: the account, one window, and one reset with its details.
  * @type {object}
  */
 const rateLimitsAnswer = {
   result: {
+    accountId: 'smoke-account',
     rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } },
     rateLimitResetCredits: { availableCount: 1, credits: [{ id: 'smoke-credit', status: 'available', title: 'Full reset' }] },
   },
@@ -26,9 +27,11 @@ const codexPlatform = `${{ darwin: 'macos', linux: 'linux', win32: 'windows' }[p
 /**
  * Write a fake Codex program. Its `app-server` answers `initialize`, ignores notifications, and
  * answers each other request with the reply for its method, or the `*` reply, echoing the request
- * and `CODEX_HOME` back. With a file of answers, each request instead takes the next reply from it,
- * whatever its method, and a reply of `{ hangs: true }` leaves the request unanswered until the
- * program is stopped. With a log file, it appends each request it receives there as a JSON line,
+ * and `CODEX_HOME` back. With a file of answers, each request instead takes the next reply from it:
+ * from the one list whatever its method, or from its method's list, or the `*` list, when the file
+ * holds lists by method. A reply of `{ hangs: true }` leaves the request unanswered until the
+ * program is stopped. The handshake takes its reply from an `initialize` list only when the file
+ * holds one, so a test can have it refuse to start. With a log file, it appends each request it receives there as a JSON line,
  * with its arguments and working folder.
  * @param {string} filePath - Where to write the program.
  * @param {object} options - How the program answers.
@@ -47,11 +50,11 @@ const logPath = ${JSON.stringify(logPath ?? null)}
 const lines = readline.createInterface({ input: process.stdin })
 lines.on('line', line => {
   const message = JSON.parse(line)
-  if (message.method === 'initialize') return console.log(JSON.stringify({ id: message.id, result: {} }))
+  if (message.method === 'initialize') return console.log(JSON.stringify({ id: message.id, ...${answersPath ? "takeAnswer('initialize', { result: {} })" : '{ result: {} }'} }))
   if (message.id === undefined) return
   const echo = { method: message.method, params: message.params, home: process.env.CODEX_HOME }
   if (logPath) fs.appendFileSync(logPath, JSON.stringify({ ...echo, args: process.argv.slice(2), cwd: process.cwd() }) + '\\n')
-  const reply = ${answersPath ? 'takeAnswer()' : "answers[message.method] ?? answers['*'] ?? { result: null }"}
+  const reply = ${answersPath ? 'takeAnswer(message.method)' : "answers[message.method] ?? answers['*'] ?? { result: null }"}
   if (reply.hangs) return setInterval(() => {}, 60_000)
   console.log(JSON.stringify({ id: message.id, ...reply, echo }))
 })
@@ -108,16 +111,20 @@ const geminiUsageAnswer = {
  */
 
 /**
- * The code a fake program runs to take its next answer from a file of answers, a JSON list. Each run
- * starts a new process, so each takes the first answer and writes the rest back, and the last answer
+ * The code a fake program runs to take its next answer from a file of answers: a JSON list, or an
+ * object of lists by request method, with `*` for any other method. Each run starts a new process,
+ * so each takes the first answer of its list and writes the rest back, and a list's last answer
  * stays for every later run.
  * @param {string} answersPath - The file of answers.
- * @returns {string} Code that defines `takeAnswer()`, which returns the run's answer.
+ * @returns {string} Code that defines `takeAnswer(method, fallback)`, which returns the answer for a run or a request's method, or the fallback, when one is given, for a method the file has no list for.
  */
 function takeAnswerCode(answersPath) {
-  return `function takeAnswer() {
-  const answers = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(answersPath)}, 'utf8'))
-  if (answers.length > 1) require('node:fs').writeFileSync(${JSON.stringify(answersPath)}, JSON.stringify(answers.slice(1)))
+  return `function takeAnswer(method, fallback) {
+  const all = JSON.parse(require('node:fs').readFileSync(${JSON.stringify(answersPath)}, 'utf8'))
+  if (fallback !== undefined && (Array.isArray(all) || !Object.hasOwn(all, method))) return fallback
+  const key = Array.isArray(all) ? null : (Object.hasOwn(all, method) ? method : '*')
+  const answers = key === null ? all : (all[key] ?? [{ result: null }])
+  if (answers.length > 1) require('node:fs').writeFileSync(${JSON.stringify(answersPath)}, JSON.stringify(key === null ? answers.slice(1) : { ...all, [key]: answers.slice(1) }))
   return answers[0]
 }`
 }
@@ -125,7 +132,7 @@ function takeAnswerCode(answersPath) {
 /**
  * Write the answers a fake program gives its runs in turn.
  * @param {string} answersPath - The file of answers.
- * @param {FakeAnswer[]} answers - The answers, in order. The last one stays for every later run.
+ * @param {FakeAnswer[] | Record<string, object[]>} answers - The answers, in order, or a list of them for each request method. The last one of a list stays for every later run.
  * @returns {Promise<string>} The file's path.
  */
 async function writeFakeAnswers(answersPath, answers) {
