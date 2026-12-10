@@ -33,6 +33,8 @@ When Claude Code or Codex reaches its regular 5-hour or weekly limit, its status
 
 ![The Claude Code hover: context, 5-hour limit, weekly limit, and weekly Fable limit sections, each with a percent and progress bar, above the session title, folder, plan, and reading ages](images/statumo-hover.png)
 
+**Privacy in short.** Statumo uses the sign-ins Claude Code, Codex, and Antigravity already have, and asks for no account of its own. It makes one request of its own: to Anthropic, with your Claude sign-in token, to see which Claude usage resets are available, which `statumo.claude.readUsageResets` turns off. In the background it runs `claude -p /usage`, `codex app-server`, and `agy usage`, and reads the tools' local session files. It asks before installing its Usage mod in Claude Code, which then updates with Statumo. [Privacy](#privacy) has the details.
+
 ## What each part follows
 
 - **Context** comes from the most recent reported session whose working folder is in the current VS Code workspace. After 4 hours without activity, context shows an empty ring and the hover says when the last chat was used. `statumo.contextIdleHours` sets how long, and `0` keeps showing the last chat's context. Archiving a Codex chat stops Statumo following it right away.

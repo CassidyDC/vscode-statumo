@@ -149,11 +149,13 @@ A known limit: Claude Code declares `untrustedWorkspaces: false`, so it's off in
 
 ### 6. Summarize the privacy section near the top of the README
 
-**Status:** Not started.
+**Status:** Done. Nothing is left.
 
 **Problem.** The Marketplace page shows the README. The Privacy section is complete but near the end, so most users won't see what Statumo runs and reads.
 
 **Fix.** Add a short paragraph under the opening screenshots, before **What each part follows**: Statumo uses your existing Claude Code and Codex sign-ins, makes one request of its own, to Anthropic for Claude's available usage resets, with your Claude sign-in token, runs `claude -p /usage`, `codex app-server` and `agy usage` in the background, and asks before installing its Claude Code mod, which then updates with Statumo. Link to **Privacy** for the details.
+
+**Outcome.** The README has a **Privacy in short** paragraph under the hover screenshot, before **What each part follows**. It also names `statumo.claude.readUsageResets`, the switch anti-fragility step 19 added, which stops the request to Anthropic, and that Statumo reads the tools' local session files.
 
 ### 7. Check the providers' terms
 
