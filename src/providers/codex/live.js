@@ -8,6 +8,7 @@ import { emptyLimits, finiteOrNull, hasLimits as hasAnyLimit, keepLimit, makeLim
 import { programReason } from '../../usage/reasons.js'
 import { createSourceTracker, readClock } from '../../usage/sources.js'
 import { AppServerError, invalidRequestCode } from './app-server.js'
+import { consumeResetRequest, readRateLimitsRequest, resetOutcomes } from './protocol.js'
 
 /**
  * One usage reset the account can use.
@@ -49,17 +50,9 @@ import { AppServerError, invalidRequestCode } from './app-server.js'
  */
 
 /**
- * What using a reset can come back with, as the protocol schema names them: `reset` when it went
- * through now, `nothingToReset` when no window needs one, `noCredit` when none is left, and
- * `alreadyRedeemed` when an earlier request with the same key went through.
- * @typedef {'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed'} ResetOutcome
+ * What using a reset can come back with, as the protocol schema names them.
+ * @typedef {import('./protocol.js').ResetOutcome} ResetOutcome
  */
-
-/**
- * Every outcome the protocol schema names for using a reset.
- * @type {readonly ResetOutcome[]}
- */
-const resetOutcomes = Object.freeze(['reset', 'nothingToReset', 'noCredit', 'alreadyRedeemed'])
 
 /**
  * How old a live reading's part may be and still show, in milliseconds: the longest window, the
@@ -200,7 +193,7 @@ async function readLiveStatus(request, now = new Date(), readAccess = null) {
   let result
 
   try {
-    result = await request('account/rateLimits/read', { excludeResetCreditDetails: false })
+    result = await request(readRateLimitsRequest.method, readRateLimitsRequest.params())
   } catch (error) {
     if (await hasNoLimits(error, readAccess)) return { limits: null, limitsReadAt: now, resets: null, resetsReadAt: now, readAt: now, accountId: null, creditStatuses: new Map() }
 
@@ -297,10 +290,10 @@ function currentResets(resets, readAt, now) {
  */
 async function consumeReset(request, creditId, idempotencyKey) {
   /** The app server's answer. */
-  const result = await request('account/rateLimitResetCredit/consume', { creditId, idempotencyKey })
+  const result = await request(consumeResetRequest.method, consumeResetRequest.params(creditId, idempotencyKey))
 
   /** What happened. */
-  const outcome = result?.outcome ?? result?.code
+  const outcome = result?.outcome
   return resetOutcomes.includes(outcome) ? outcome : null
 }
 

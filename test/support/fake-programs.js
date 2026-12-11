@@ -7,18 +7,6 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 /**
- * What a fake Codex answers the live status read with: the account, one window, and one reset with its details.
- * @type {object}
- */
-const rateLimitsAnswer = {
-  result: {
-    accountId: 'smoke-account',
-    rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } },
-    rateLimitResetCredits: { availableCount: 1, credits: [{ id: 'smoke-credit', status: 'available', title: 'Full reset' }] },
-  },
-}
-
-/**
  * The folder Codex's program goes in on this platform, inside the Codex extension's `bin` folder.
  * @type {string}
  */
@@ -381,4 +369,4 @@ async function readFakeLog(logPath) {
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export { codexPlatform, geminiUsageAnswer, rateLimitsAnswer, readFakeClaudeState, readFakeLog, takeAnswerCode, writeFakeAgy, writeFakeAnswers, writeFakeClaude, writeFakeClaudeState, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }
+export { codexPlatform, geminiUsageAnswer, readFakeClaudeState, readFakeLog, takeAnswerCode, writeFakeAgy, writeFakeAnswers, writeFakeClaude, writeFakeClaudeState, writeFakeCodex, writeFakeExtension, writeFakeOrphaningProgram, writeFakeSecurity, writeFakeStubbornProgram }

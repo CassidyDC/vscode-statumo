@@ -1,0 +1,7 @@
+{
+  "case": "A token count with fields Codex added, in the token info, the rate limits, each window and the payload. The reader ignores them, and the item shows the reading.",
+  "text": "Codex\u2002$(statumo-cx-10) 12%\u2002$(statumo-5h-40) 40%\u2002$(statumo-7d-20) 20%",
+  "label": "Codex context 12% used, 5-hour limit 40% used, weekly limit 20% used",
+  "failure": null,
+  "isKept": false
+}

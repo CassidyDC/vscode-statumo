@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { startProgram } from '../../programs.js'
 import { programReason } from '../../usage/reasons.js'
+import { initializedNotification, initializeRequest } from './protocol.js'
 
 /**
  * How long a request may take before it's given up on, in milliseconds.
@@ -35,7 +36,7 @@ const invalidRequestCode = -32600
  * that checks a newer version.
  * @type {string}
  */
-const newestCheckedCodexVersion = '0.174.0-alpha.17'
+const newestCheckedCodexVersion = '0.176.0-alpha.10'
 
 /**
  * How far a failed request got:
@@ -242,7 +243,7 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
           return
         }
 
-        send({ method: 'initialized' })
+        send({ method: initializedNotification })
         send({ id: requestIds.request, method, params })
         isSent = true
 
@@ -276,7 +277,7 @@ async function requestAppServer({ program, codexHome, method, params, timeoutMs 
       }
     })
 
-    send({ id: requestIds.initialize, method: 'initialize', params: { clientInfo: { name: 'statumo', version: '1' } } })
+    send({ id: requestIds.initialize, method: initializeRequest.method, params: initializeRequest.params() })
   })
 }
 

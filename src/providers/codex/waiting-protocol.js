@@ -4,13 +4,17 @@
  */
 
 import path from 'node:path'
+import { initializeRequest, threadNotifications, threadRequests } from './protocol.js'
 import { maxThreads, threadIdPattern } from './waiting-files.js'
 
 /** Requests whose replies can establish the profile or seed a thread's state. */
-const statusRequests = new Set(['initialize', 'thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'thread/archive', 'thread/delete'])
+const statusRequests = new Set([initializeRequest.method, ...Object.values(threadRequests)])
 
 /** Notifications that end this connection's ownership of a thread. */
-const closedNotifications = new Set(['thread/archived', 'thread/closed', 'thread/deleted'])
+const closedNotifications = new Set([threadNotifications.archived, threadNotifications.closed, threadNotifications.deleted])
+
+/** Requests whose reply ends this connection's ownership of a thread. */
+const closingRequests = new Set([threadRequests.unsubscribe, threadRequests.archive, threadRequests.delete])
 
 /**
  * Interpret a supported thread status without keeping any other app-server data.
@@ -96,9 +100,9 @@ function createWaitingProtocol(publish) {
       return
     }
 
-    if (method === 'thread/status/changed') update(params?.threadId, params?.status)
+    if (method === threadNotifications.statusChanged) update(params?.threadId, params?.status)
 
-    if (method === 'thread/started') update(params?.thread?.id, params?.thread?.status, { reopen: true })
+    if (method === threadNotifications.started) update(params?.thread?.id, params?.thread?.status, { reopen: true })
 
     if (closedNotifications.has(method)) update(params?.threadId, undefined, { closed: true })
 
@@ -111,7 +115,7 @@ function createWaitingProtocol(publish) {
 
     if (!result || typeof result !== 'object') return
 
-    if (request.method === 'initialize') {
+    if (request.method === initializeRequest.method) {
       if (typeof result.codexHome !== 'string' || !path.isAbsolute(result.codexHome)) return
 
       if (home && home !== result.codexHome) {
@@ -125,7 +129,7 @@ function createWaitingProtocol(publish) {
       return
     }
 
-    if (['thread/archive', 'thread/delete', 'thread/unsubscribe'].includes(request.method)) {
+    if (closingRequests.has(request.method)) {
       update(request.threadId, undefined, { closed: true })
       return
     }
@@ -135,7 +139,7 @@ function createWaitingProtocol(publish) {
 
     if (!thread || (request.threadId && thread.id !== request.threadId)) return
 
-    update(thread.id, thread.status, { reopen: request.method !== 'thread/read', requestedAt: request.revision })
+    update(thread.id, thread.status, { reopen: request.method !== threadRequests.read, requestedAt: request.revision })
   }
 
   return { observe, invalidate }

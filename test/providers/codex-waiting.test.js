@@ -14,12 +14,10 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { readWaitingSnapshots, statusDirectory, statusExpiryMs, writerName } from '../../src/providers/codex/waiting-files.js'
 import { createWaitingProtocol } from '../../src/providers/codex/waiting-protocol.js'
 import { createCodexWaiting } from '../../src/providers/codex/waiting.js'
+import { threadId, threadMessages as messages } from '../support/codex-samples.js'
 
 /** The real wrapper entry point launched with an echo CLI in place of Codex. */
 const wrapper = path.join(import.meta.dirname, '../../src/providers/codex/waiting-wrapper.js')
-
-/** The thread used in protocol and reader tests. */
-const threadId = 'thread-under-test'
 
 /**
  * A notification for the test thread.
@@ -56,41 +54,76 @@ test('Codex waiting: observes the initialized profile, combines flags, and ignor
   const published = []
   const { observe, invalidate } = createWaitingProtocol((home, threads) => published.push({ home, threads }))
 
-  observe('server', active('waitingOnApproval'))
+  observe('server', messages.waitingOnApproval)
   assert.equal(published.length, 0)
-  observe('client', { method: 'initialize', id: 'initialize' })
-  observe('server', { id: 'initialize', result: { codexHome: '/profiles/selected' } })
+  observe('client', messages.initialize)
+  observe('server', messages.initializeAnswer)
   assert.deepEqual(published.at(-1), { home: '/profiles/selected', threads: [{ threadId, activity: 'working', waiting: 'approval' }] })
 
-  observe('client', { method: 'thread/read', id: 2, params: { threadId } })
-  observe('server', active('waitingOnUserInput', 'waitingOnApproval'))
-  observe('server', { id: 2, result: { thread: { id: threadId, status: { type: 'idle' } } } })
+  observe('client', messages.read)
+  observe('server', messages.waitingOnBoth)
+  observe('server', messages.readAnswer)
   assert.equal(published.at(-1).threads[0].waiting, 'approval')
 
-  observe('server', active('waitingOnUserInput'))
+  observe('server', messages.waitingOnUserInput)
   assert.equal(published.at(-1).threads[0].waiting, 'input')
   observe('server', { method: 'serverRequest/resolved', params: { threadId, requestId: 0 } })
   assert.equal(published.at(-1).threads[0].waiting, 'input')
-  observe('server', active())
+  observe('server', messages.working)
   assert.deepEqual(published.at(-1).threads, [{ threadId, activity: 'working', waiting: null }])
 
-  observe('client', { method: 'thread/unsubscribe', id: 4, params: { threadId } })
-  observe('server', { id: 4, result: { status: 'unsubscribed' } })
-  observe('server', active('waitingOnApproval'))
+  observe('client', messages.unsubscribe)
+  observe('server', messages.unsubscribeAnswer)
+  observe('server', messages.waitingOnApproval)
   assert.deepEqual(published.at(-1).threads, [])
 
-  observe('client', { method: 'thread/resume', id: 5, params: { threadId } })
-  observe('server', { id: 5, result: { thread: { id: threadId, status: { type: 'active', activeFlags: ['waitingOnApproval'] } } } })
+  observe('client', messages.resume)
+  observe('server', messages.resumeAnswer)
   assert.equal(published.at(-1).threads[0].waiting, 'approval')
   observe('server', active('unrecognized'))
   assert.deepEqual(published.at(-1).threads, [])
 
-  observe('server', active('waitingOnApproval'))
+  observe('server', messages.waitingOnApproval)
   invalidate()
   assert.deepEqual(published.at(-1).threads, [])
-  observe('server', active('waitingOnUserInput'))
-  observe('server', { method: 'thread/archived', params: { threadId } })
+  observe('server', messages.waitingOnUserInput)
+  observe('server', messages.archived)
   assert.deepEqual(published.at(-1).threads, [])
+})
+
+test('Codex waiting: reads every sample the schema check compares with the app server schema', () => {
+  /** The snapshots published from protocol inputs. */
+  const published = []
+  const { observe } = createWaitingProtocol((home, threads) => published.push({ home, threads }))
+
+  /**
+   * The thread's reading after a message.
+   * @param {'client' | 'server'} direction - Who sent the message.
+   * @param {object} message - The sample message.
+   * @returns {object | undefined} The thread's reading, or undefined when it has none.
+   */
+  const readingAfter = (direction, message) => {
+    observe(direction, message)
+    return published.at(-1)?.threads.find(thread => thread.threadId === threadId)
+  }
+
+  observe('client', messages.initialize)
+  observe('server', messages.initializeAnswer)
+  observe('client', messages.start)
+  assert.deepEqual(readingAfter('server', messages.startAnswer), { threadId, activity: 'idle', waiting: null })
+  assert.deepEqual(readingAfter('server', messages.waitingOnApproval), { threadId, activity: 'working', waiting: 'approval' })
+  assert.deepEqual(readingAfter('server', messages.idle), { threadId, activity: 'idle', waiting: null })
+
+  for (const [closing, opening] of [[messages.closed, messages.started], [messages.deleted, messages.started]]) {
+    assert.equal(readingAfter('server', closing), undefined)
+    assert.deepEqual(readingAfter('server', opening), { threadId, activity: 'working', waiting: 'input' })
+  }
+
+  for (const [request, answer] of [[messages.archive, messages.archiveAnswer], [messages.delete, messages.deleteAnswer]]) {
+    observe('client', request)
+    assert.equal(readingAfter('server', answer), undefined)
+    assert.deepEqual(readingAfter('server', messages.started), { threadId, activity: 'working', waiting: 'input' })
+  }
 })
 
 test('Codex waiting: relays exact bytes and retires the writer on exit', { skip: process.platform === 'win32' }, async t => {

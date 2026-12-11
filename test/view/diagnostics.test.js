@@ -136,14 +136,14 @@ test('shows each program\'s version beside the newest one checked, and says when
   const report = buildDiagnosticsReport(reportInput({
     programs: [
       { toolId: 'claude', version: '2.1.340', reason: null },
-      { toolId: 'codex', version: '0.174.0', reason: null },
+      { toolId: 'codex', version: '0.176.0', reason: null },
       { toolId: 'gemini', version: '1.5.20', reason: null },
     ],
     providers: [{ id: 'gemini', name: 'Gemini', enabled: true, usage: null, sources: [] }],
   }))
 
   assert.match(report, /\| Claude Code \| 2\.1\.340 \| 2\.1\.333 \| Newer than Statumo was checked with \|/)
-  assert.match(report, /\| Codex CLI \| 0\.174\.0 \| 0\.174\.0-alpha\.17 \| Newer than Statumo was checked with \|/)
+  assert.match(report, /\| Codex CLI \| 0\.176\.0 \| 0\.176\.0-alpha\.10 \| Newer than Statumo was checked with \|/)
   assert.match(report, /\| Antigravity CLI \| 1\.5\.20 \| 1\.5\.25 \| Older than the 1\.5\.22 Statumo needs \|/)
   assert.match(part(report, 'Gemini'), /- Update Antigravity CLI to 1\.5\.22 or later\./)
   assert.equal(isNewerVersion('2.1.333', '2.1.333'), false)

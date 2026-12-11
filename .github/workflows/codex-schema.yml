@@ -1,0 +1,38 @@
+name: Codex schema
+
+# Checks that the Codex app server schema in the public openai/codex repository, at the latest
+# release and at main, still defines every method, parameter, property and enum value Statumo sends
+# and reads. Start it by hand after a Codex release: gh workflow run codex-schema.yml
+#
+# A failure is a warning to test with the Codex extension's own build, which can differ from the
+# repository's, not proof that Statumo broke. The job summary names both refs and what's missing,
+# and says so when the schema couldn't be fetched, which isn't an upstream change.
+#
+# GitHub runs a scheduled workflow only from the default branch, and turns it off in a public
+# repository after 60 days without activity there. Check that it's still on before each release:
+# gh workflow view codex-schema.yml
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check the schema at the latest release and at main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run check:codex-schema

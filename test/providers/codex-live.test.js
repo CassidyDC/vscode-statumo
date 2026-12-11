@@ -14,6 +14,7 @@ import { consumeReset, createLivePoller, currentResets, readLiveStatus } from '.
 import { createTools } from '../../src/providers/index.js'
 import { setProgramFolder } from '../../src/programs.js'
 import { limitsObservedAt } from '../../src/usage/model.js'
+import { codexSamples, rateLimitsAnswer } from '../support/codex-samples.js'
 import { readFakeLog, writeFakeAnswers, writeFakeCodex } from '../support/fake-programs.js'
 
 /**
@@ -158,6 +159,50 @@ test('Codex live: uses a reset with the key it\'s given, and reads only the four
   for (const outcome of ['nothingToReset', 'noCredit', 'alreadyRedeemed']) assert.equal(await consumeReset(answer(outcome), 'sooner', 'key-1'), outcome)
 
   assert.equal(await consumeReset(answer('mystery'), 'sooner', 'key-1'), null)
+})
+
+test('Codex live: reads every field of the samples the schema check compares, from either view of the limits', async () => {
+  /** The requests sent, and the sample requests Statumo should have sent. */
+  const sent = []
+  const sampleRequests = codexSamples.filter(sample => sample.from === 'client' && sample.message.method?.startsWith('account/'))
+
+  /**
+   * Answer every request with one result, keeping the requests.
+   * @param {object} result - The result.
+   * @returns {import('../../src/providers/codex/live.js').AppServerRequest} The request sender.
+   */
+  const answerWith = result => async (method, params) => {
+    sent.push({ method, params })
+    return result
+  }
+
+  /** The sample answer, read the way the app server sends it. */
+  const status = await readLiveStatus(answerWith(rateLimitsAnswer.result), new Date(0))
+
+  /** The sample's bucket in the single-bucket view alone, as an app server without the multi-bucket view sends it. */
+  const { rateLimitsByLimitId, ...singleView } = rateLimitsAnswer.result
+  const single = await readLiveStatus(async () => singleView, new Date(0))
+
+  /** What both views should read as. */
+  const limits = {
+    fiveHour: { percentUsed: rateLimitsByLimitId.codex.primary.usedPercent, resetsAt: new Date(rateLimitsByLimitId.codex.primary.resetsAt * 1000) },
+    sevenDay: { percentUsed: rateLimitsByLimitId.codex.secondary.usedPercent, resetsAt: new Date(rateLimitsByLimitId.codex.secondary.resetsAt * 1000) },
+  }
+
+  assert.deepEqual([status.limits.fiveHour, status.limits.sevenDay], [limits.fiveHour, limits.sevenDay])
+  assert.deepEqual([single.limits.fiveHour, single.limits.sevenDay], [limits.fiveHour, limits.sevenDay])
+  assert.equal(status.accountId, 'smoke-account')
+  assert.deepEqual(status.resets.credits, [{ id: 'smoke-credit', title: 'Full reset', expiresAt: new Date(4_102_444_800_000) }])
+  assert.deepEqual([...status.creditStatuses], [['smoke-credit', 'available'], ['used-credit', 'redeemed']])
+
+  /** Each reset outcome sample, and what using a reset makes of it. */
+  const outcomes = codexSamples.filter(sample => sample.answers === 'account/rateLimitResetCredit/consume')
+
+  assert.equal(outcomes.length, 4)
+
+  for (const sample of outcomes) assert.equal(await consumeReset(answerWith(sample.message.result), 'smoke-credit', 'attempt-key'), sample.message.result.outcome)
+
+  assert.deepEqual(sent.slice(0, 2).map(({ method, params }) => ({ method, id: 2, params })), sampleRequests.map(sample => sample.message))
 })
 
 /**

@@ -11,7 +11,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { runTests } from '@vscode/test-electron'
-import { codexPlatform, rateLimitsAnswer, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension } from '../test/support/fake-programs.js'
+import { rateLimitsAnswer } from '../test/support/codex-samples.js'
+import { codexPlatform, writeFakeAgy, writeFakeClaude, writeFakeCodex, writeFakeExtension } from '../test/support/fake-programs.js'
 
 /**
  * The repository's root folder.

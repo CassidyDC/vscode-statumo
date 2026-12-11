@@ -1,0 +1,7 @@
+{
+  "case": "A token count whose windows lack used_percent, as after a rename. The item keeps the limits before it, marked as kept, takes the context from it, and the logs report invalidResponse.",
+  "text": "Codex\u2002$(statumo-cx-15) 13%\u2002$(statumo-5h-40) 40%\u2002$(statumo-7d-20) 20%",
+  "label": "Codex context 13% used, 5-hour limit 40% used, weekly limit 20% used",
+  "failure": "invalidResponse",
+  "isKept": true
+}

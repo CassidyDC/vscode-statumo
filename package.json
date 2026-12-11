@@ -1661,6 +1661,7 @@
     "prepare": "node scripts/journal.js setup",
     "test": "node --import ./test/support/vscode-hooks.js --test --test-reporter=dot \"test/**/*.test.js\"",
     "build:icons": "node scripts/build-icons.js",
+    "check:codex-schema": "node scripts/codex-schema.js",
     "install:local": "vsce package --no-rewrite-relative-links --out statumo.vsix && code --install-extension statumo.vsix --force",
     "test:extension": "node test-host/run.js",
     "test:verbose": "node --import ./test/support/vscode-hooks.js --test \"test/**/*.test.js\""
