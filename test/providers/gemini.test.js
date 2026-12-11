@@ -202,7 +202,7 @@ test('keeps a known plan through readings that leave it out and shows only one a
   await writeReading(directory, statusPayload(first, { plan_tier: 'Antigravity Starter Quota' }), now.getTime() - 400)
   await writeReading(directory, statusPayload(first, { plan_tier: undefined, conversation_title: 'Renamed chat' }), now.getTime() - 300)
 
-  assert.equal(soleAccountPlan(await readingsIn(directory, now)), 'Antigravity Starter Quota')
+  assert.equal(soleAccountPlan(await readingsIn(directory, now), now), 'Antigravity Starter Quota')
   assert.equal(selectSnapshotUsage(await readingsIn(directory, now), [first], now).plan, 'Antigravity Starter Quota')
 
   await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat', plan_tier: 'Pro' }), now.getTime() - 200)
@@ -210,13 +210,31 @@ test('keeps a known plan through readings that leave it out and shows only one a
   /** Readings from two chats of the same account, the newer with an upgraded plan. */
   const upgraded = await readingsIn(directory, now)
 
-  assert.equal(soleAccountPlan(upgraded), 'Pro')
+  assert.equal(soleAccountPlan(upgraded, now), 'Pro')
   assert.equal(selectSnapshotUsage(upgraded, [first], now).plan, 'Pro')
 
   await writeReading(directory, statusPayload(second, { email: 'other@example.test', plan_tier: 'Ultra' }), now.getTime() - 100)
 
-  assert.equal(soleAccountPlan(await readingsIn(directory, now)), null)
-  assert.equal(soleAccountPlan([]), null)
+  assert.equal(soleAccountPlan(await readingsIn(directory, now), now), null)
+  assert.equal(soleAccountPlan([], now), null)
+})
+
+test('the plan beside agy usage quota comes only from readings of the last 7 days, and an older account\'s reading no longer hides it', { skip: process.platform === 'win32' }, async t => {
+  /** An isolated snapshot folder. */
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'statumo-gemini-plan-age-'))
+
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+
+  /** A day, in milliseconds. */
+  const dayMs = 86_400_000
+
+  await writeReading(directory, statusPayload(first, { email: 'old@example.test', plan_tier: 'Ultra' }), now.getTime() - 8 * dayMs)
+
+  assert.equal(soleAccountPlan(await readingsIn(directory, now), now), null, 'a plan read 8 days ago isn\'t shown')
+
+  await writeReading(directory, statusPayload(second, { conversation_id: 'other-chat', plan_tier: 'Pro' }), now.getTime() - dayMs)
+
+  assert.equal(soleAccountPlan(await readingsIn(directory, now), now), 'Pro', 'one read yesterday is, beside another account\'s reading from 8 days ago')
 })
 
 test('the packaged helper forwards a custom formatter’s input and supports context-only readings', { skip: process.platform === 'win32' }, async t => {
@@ -333,6 +351,12 @@ test('shows the status-line helper’s plan beside quota from agy usage', async 
     /** Report a weekly quota with a quarter used. */
     fetch: async () => ({ outcome: 'answered', limits: { fiveHour: null, sevenDay: { percentUsed: 25, resetsAt: null } } }),
     planDirectory: '/helper/readings',
+
+    /**
+     * Give the fixtures' time, so the helper's reading counts as recent.
+     * @returns {Date} The time.
+     */
+    now: () => now,
   })
 
   /** CLI settings without the terminal feed. */

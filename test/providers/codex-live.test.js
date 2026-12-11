@@ -8,9 +8,10 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { createCodexAccount, fingerprintAccount } from '../../src/providers/codex/account.js'
 import { AppServerError, findCodexProgram, requestAppServer } from '../../src/providers/codex/app-server.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
-import { consumeReset, createLivePoller, currentResets, readLiveStatus } from '../../src/providers/codex/live.js'
+import { consumeReset, createLivePoller, currentResets, forSignIn, mergeLiveStatus, readLiveStatus } from '../../src/providers/codex/live.js'
 import { createTools } from '../../src/providers/index.js'
 import { setProgramFolder } from '../../src/programs.js'
 import { limitsObservedAt } from '../../src/usage/model.js'
@@ -828,4 +829,122 @@ test('Codex live: leaves out a reset that has expired, lowering the count, and e
 
   assert.equal(codex.age(kept, new Date(now.getTime() + 2 * 86_400_000)).resets.availableCount, 0)
   assert.equal(codex.age(kept, new Date(now.getTime() + 8 * 86_400_000)).resets, null)
+})
+
+test('Codex live: an answer for another account than the one current before its read began is dropped, two in a row settle on it, and nothing is kept from the previous account', async () => {
+  /** The Codex home folder, and the account tracker. */
+  const home = '/codex/live-account'
+  const account = createCodexAccount()
+
+  /** The answers in turn. */
+  const answers = [
+    { accountId: 'acct-a', rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } } },
+    { accountId: 'acct-b', rateLimits: { primary: { usedPercent: 50, windowDurationMins: 300 } } },
+    { accountId: 'acct-b', rateLimitResetCredits: { availableCount: 1, credits: null } },
+  ]
+
+  /** The poller's clock, and what it logged. */
+  const clock = { now: new Date('2026-11-22T09:00:00.000Z') }
+  const warnings = []
+
+  /** The poller under test. */
+  const poller = createLivePoller({
+    /**
+     * Give the target, whose answers come in turn, with the account tracker's checks.
+     * @returns {import('../../src/providers/codex/live.js').LiveTarget} The target.
+     */
+    getTarget: () => ({
+      home,
+
+      /**
+       * Give the next answer.
+       * @returns {Promise<object>} The answer.
+       */
+      request: async () => answers.shift(),
+
+      /**
+       * Give the current account.
+       * @returns {Promise<string | null>} Its fingerprint.
+       */
+      identify: async () => (await account.identity(home)).current,
+
+      /**
+       * Decide whether an answer shows.
+       * @param {string | null} before - The current account when the read began.
+       * @param {string | null | undefined} accountId - The answer's account ID.
+       * @param {Date} readAt - When the read began.
+       * @returns {Promise<import('../../src/providers/codex/account.js').AnswerVerdict>} The verdict.
+       */
+      admit: (before, accountId, readAt) => account.admit(home, before, accountId, readAt),
+    }),
+
+    /**
+     * Never read on the timer.
+     * @returns {boolean} False.
+     */
+    isWanted: () => false,
+
+    /**
+     * Ignore a change.
+     * @returns {void}
+     */
+    onChange: () => {},
+
+    /**
+     * Record a warning.
+     * @param {string} message - The warning.
+     * @returns {void}
+     */
+    warn: message => warnings.push(message),
+
+    /**
+     * Give the poller's clock.
+     * @returns {Date} The time.
+     */
+    now: () => clock.now,
+  })
+
+  await poller.read()
+  assert.deepEqual([poller.latest().limits.fiveHour.percentUsed, poller.latest().account], [40, fingerprintAccount('acct-a')])
+
+  clock.now = new Date('2026-11-22T09:05:00.000Z')
+
+  assert.equal(await poller.read(), null, 'the sign-in changed while the read was in flight')
+  assert.equal(poller.latest().limits.fiveHour.percentUsed, 40)
+  assert.deepEqual(warnings, ['Codex answered for another account than the one signed in, so Statumo set the answer aside until the sign-in settles.'])
+
+  clock.now = new Date('2026-11-22T09:10:00.000Z')
+  await poller.read()
+
+  /** The status once the sign-in settled on account B. */
+  const settled = poller.latest()
+
+  assert.equal(settled.account, fingerprintAccount('acct-b'))
+  assert.equal(settled.limits, null, 'account A\'s limits aren\'t kept for account B')
+  assert.equal(settled.resets.availableCount, 1)
+  assert.deepEqual(await account.identity(home), { current: fingerprintAccount('acct-b'), changedAt: clock.now })
+  poller.dispose()
+})
+
+test('Codex live: a status for another account, or a part read before the last sign-in change, is left out, and two accounts\' statuses don\'t mix', () => {
+  /** Two accounts, and the times around a change. */
+  const [first, second] = [fingerprintAccount('acct-a'), fingerprintAccount('acct-b')]
+  const [before, changedAt, after] = ['09:00', '09:10', '09:20'].map(time => new Date(`2026-11-22T${time}:00.000Z`))
+  const limits = { fiveHour: { percentUsed: 40, resetsAt: null }, sevenDay: null }
+  const resets = { availableCount: 1, credits: null }
+
+  /** A status read before the change, and one an older Statumo shared, with no account. */
+  const old = { limits, limitsReadAt: before, resets, resetsReadAt: after, readAt: after, account: first }
+  const unnamed = { ...old, account: null }
+
+  assert.equal(forSignIn(old, { current: second, changedAt }), null, 'another account\'s status')
+  assert.deepEqual(forSignIn(unnamed, { current: second, changedAt }), { ...unnamed, limits: null, limitsReadAt: null }, 'a status without an account is judged by its read times')
+  assert.equal(forSignIn(unnamed, { current: second, changedAt: new Date('2026-11-22T09:30:00.000Z') }), null)
+  assert.equal(forSignIn(old, { current: first, changedAt: null }), old)
+
+  /** A newer status for the second account. */
+  const newer = { limits: null, limitsReadAt: null, resets: { availableCount: 2, credits: null }, resetsReadAt: after, readAt: new Date('2026-11-22T09:25:00.000Z'), account: second }
+
+  assert.equal(mergeLiveStatus(old, newer), newer, 'the newer answer wins whole')
+  assert.equal(mergeLiveStatus(newer, old), newer)
 })

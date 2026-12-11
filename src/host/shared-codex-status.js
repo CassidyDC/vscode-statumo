@@ -21,8 +21,15 @@ import { dateOrNull } from '../usage/model.js'
 const sharedStatusFormats = Object.freeze({ write: 1, oldest: 0, newest: 1 })
 
 /**
+ * A fingerprint as the account tracker writes it: 64 hexadecimal digits.
+ * @type {RegExp}
+ */
+const fingerprintPattern = /^[0-9a-f]{64}$/
+
+/**
  * Restore the dates in a saved status. A status saved by an older Statumo has one `readAt` for the
- * whole answer, which both parts take.
+ * whole answer, which both parts take, and no account fingerprint, so it's judged by its read times
+ * alone.
  * @param {any} data - The stored status.
  * @returns {import('../providers/codex/live.js').LiveStatus | undefined} The status, if valid.
  */
@@ -52,6 +59,7 @@ function restoreStatus(data) {
     resets: resets ?? null,
     resetsReadAt: datesParts ? dateOrNull(data.resetsReadAt) : readAt,
     readAt,
+    account: typeof data.account === 'string' && fingerprintPattern.test(data.account) ? data.account : null,
   }
 }
 
@@ -99,7 +107,9 @@ function createSharedCodexStatus(directory, formats = sharedStatusFormats, { log
   /**
    * Publish a reading atomically so other windows never read a partial file. Each part keeps the
    * newer of this reading and the one another window may already have published, by its own read
-   * time. A file in a format this build can't read counts as none, so this reading replaces it.
+   * time, unless the two belong to different accounts, when the newer answer replaces the other whole.
+   * The reading keeps a fingerprint of its account, never the ID. A file in a format this build can't
+   * read counts as none, so this reading replaces it.
    * @param {string} home - The Codex home folder.
    * @param {import('../providers/codex/live.js').LiveStatus} status - The reading.
    * @returns {Promise<void>} Resolves once the reading is available.
@@ -114,9 +124,14 @@ function createSharedCodexStatus(directory, formats = sharedStatusFormats, { log
     const merged = mergeLiveStatus(previous, status)
 
     /** Whether the merged reading adds nothing to the published one. */
-    const isUnchanged = previous && ['limitsReadAt', 'resetsReadAt', 'readAt'].every(key => merged[key]?.getTime() === previous[key]?.getTime())
+    const isUnchanged = previous && ['limitsReadAt', 'resetsReadAt', 'readAt'].every(key => merged[key]?.getTime() === previous[key]?.getTime()) && (merged.account ?? null) === previous.account
 
-    if (!isUnchanged) await writeJsonAtomically(file(home), { version: formats.write, ...merged })
+    if (isUnchanged) return
+
+    /** The fields it keeps, which never include an account ID. */
+    const { limits, limitsReadAt, resets, resetsReadAt, readAt, account = null } = merged
+
+    await writeJsonAtomically(file(home), { version: formats.write, limits, limitsReadAt, resets, resetsReadAt, readAt, account })
   }
 
   return { read, write, reason }

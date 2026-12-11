@@ -12,6 +12,7 @@ import { createSourceTracker, readClock, timeRead } from '../../usage/sources.js
 import { createAccountReader } from './account.js'
 import { createLimitsReader } from './limits.js'
 import { createSessionReader, createStatusReader, pruneClaudeSessions } from './sessions.js'
+import { createSignInWatch } from './sign-in.js'
 import { createTranscriptReader } from './transcript.js'
 
 /**
@@ -57,13 +58,15 @@ const hitWindows = Object.freeze(['fiveHour', 'sevenDay'])
  * Show each limit Claude Code stopped a turn at as fully used, since the turn that reached it never
  * reports a reading and the last one can be 99% or less. Use the stop's reset when the latest reading
  * lacks one for that window. A stop counts until a later turn reports the same limit or it resets.
- * Each such limit is inferred from the transcript, observed when the turn stopped.
+ * Each such limit is inferred from the transcript, observed when the turn stopped. A stop from before
+ * the last sign-in change may be another account's, so it counts for nothing.
  * @param {import('../../usage/model.js').Limits} picked - The limits to show.
  * @param {import('./limits.js').ClaudeLimits | null} modLimits - The limits the mod wrote.
  * @param {Array<import('./transcript.js').Transcript | null>} transcripts - The transcripts read, with their latest stop at each limit.
+ * @param {Date | null} [signInChangedAt] - When the last sign-in change was noticed, or null before any.
  * @returns {import('../../usage/model.js').Limits} The limits with each reached one at 100%.
  */
-function markLimitHits(picked, modLimits, transcripts) {
+function markLimitHits(picked, modLimits, transcripts, signInChangedAt = null) {
   /** The limits so far, and when the picked 5-hour and weekly readings were observed. */
   let limits = picked
   const pickedAt = limitsObservedAt(picked)
@@ -71,9 +74,11 @@ function markLimitHits(picked, modLimits, transcripts) {
   for (const window of hitWindows) {
     /** The latest stop at the limit across the transcripts, and whether its transcript's reading was kept after a failure. */
     const { hit, isKept } = transcripts.reduce((latest, transcript) => {
-      /** The transcript's stop at the limit. */
+      /** The transcript's stop at the limit, and whether it's from after the last sign-in change. */
       const stop = transcript?.limitHits[window] ?? null
-      return stop && (!latest.hit || stop.at > latest.hit.at) ? { hit: stop, isKept: Boolean(transcript.isKept) } : latest
+      const isCurrent = stop && (!signInChangedAt || stop.at >= signInChangedAt)
+
+      return isCurrent && (!latest.hit || stop.at > latest.hit.at) ? { hit: stop, isKept: Boolean(transcript.isKept) } : latest
     }, { hit: null, isKept: false })
 
     if (!hit) continue
@@ -154,18 +159,27 @@ const modInputs = Object.freeze(['sessions', 'statuses', 'limits'])
 
 /**
  * Create a Claude Code usage reader, which keeps what it has read of each file between calls.
- * @param {object} [options] - How the reader logs and times its reads.
- * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of each file kind that holds up other extensions.
+ *
+ * When the signed-in account changes, including to signed out, the reader ignores the Usage mod's
+ * `limits.json` until the mod rewrites it, and the transcripts' limit stops from before the change,
+ * since neither names an account. It judges the limits by the time of the reading it returns, so a
+ * rewrite that can't be read, which returns the last good reading, stays ignored.
+ * @param {object} [options] - How the reader logs and times its reads, and where it keeps the account it last saw.
+ * @param {{ info: (message: string) => void, warn?: (message: string) => void, debug?: (message: string) => void }} [options.log] - Logs the first parse of each file kind that holds up other extensions, and a sign-in that couldn't be saved.
  * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each input's read.
+ * @param {import('./sign-in.js').SignInStore} [options.signInStore] - Where the account last seen and the last change's time are kept for each config folder, by default in memory.
  * @returns {((options: ClaudeReadOptions) => Promise<import('../../usage/model.js').ToolUsage | null>) & { failures: () => ClaudeFailures, sources: () => import('../../usage/sources.js').SourceState[], modWrittenAt: () => Date | null }} The reader, why each input failed in its last read, each input's last attempt, how long it took, success, reading and failure, and when the mod last wrote a file it read.
  */
-function createClaudeReader({ log, clock = readClock } = {}) {
+function createClaudeReader({ log, clock = readClock, signInStore } = {}) {
   /** The session, status, limits, transcript, and account readers. */
   const readSessions = createSessionReader(undefined, { log })
   const readStatuses = createStatusReader(undefined, { log })
   const readLimits = createLimitsReader(undefined, { log })
   const readTranscripts = createTranscriptReader()
   const readAccount = createAccountReader({ log })
+
+  /** The watch on the signed-in account. */
+  const signIn = createSignInWatch(signInStore, { log })
 
   /**
    * Why each input failed in the last read.
@@ -176,8 +190,9 @@ function createClaudeReader({ log, clock = readClock } = {}) {
   /** Each input's last attempt, success, reading, and failure. */
   const tracker = createSourceTracker(claudeInputs)
 
-  /** When the mod last wrote a session or limits file the reader read. */
+  /** When the mod last wrote a session or limits file the reader read, and when the last read's sign-in change was noticed. */
   let lastModWriteAt = null
+  let lastSignInChangeAt = null
 
   /**
    * Read Claude Code's usage for a workspace.
@@ -208,6 +223,17 @@ function createClaudeReader({ log, clock = readClock } = {}) {
     lastFailures = { sessions: readSessions.reason(), statuses: null, limits: readLimits.reason(), ...readAccount.reasons(), transcripts: null }
     lastModWriteAt = cache.activeAt
 
+    /**
+     * When the last sign-in change was noticed, judged only from a config file that's there and could
+     * be read. A config file without an account is a sign-out, and a missing one says nothing.
+     */
+    const signInChangedAt = await signIn.observe(configDirectory, lastFailures.account || !readAccount.hasFile() ? null : account, now)
+
+    /** The mod's limits, unless the reading is from before the last sign-in change and so may be another account's. */
+    const accountLimits = modLimits && (!signInChangedAt || modLimits.updatedAt > signInChangedAt) ? modLimits : null
+
+    lastSignInChangeAt = signInChangedAt
+
     // The account and Claude Code's usage cache come from one read of the same file.
     tracker.record('sessions', now, { reason: lastFailures.sessions, hasReading: sessions.length > 0, durationMs: timedSessions.durationMs })
     tracker.record('limits', now, { reason: lastFailures.limits, hasReading: Boolean(modLimits && hasLimits(modLimits.limits)), durationMs: timedLimits.durationMs })
@@ -215,7 +241,7 @@ function createClaudeReader({ log, clock = readClock } = {}) {
     tracker.record('usageCache', now, { reason: lastFailures.usageCache, hasReading: Boolean(account.usage && hasLimits(account.usage.limits)), durationMs: timedAccount.durationMs })
     onCache?.(cache)
 
-    if (!sessions.length && !modLimits && !account.usage && !resets) return null
+    if (!sessions.length && !accountLimits && !account.usage && !resets) return null
 
     /** The newest session in the workspace. */
     const session = sessions.find(candidate => isInWorkspace(candidate.cwd, folders)) ?? null
@@ -244,7 +270,7 @@ function createClaudeReader({ log, clock = readClock } = {}) {
     /** The workspace session's title, its context with where it came from, and the limits to show. */
     const title = session?.transcriptPath ? transcripts[transcriptPaths.indexOf(session.transcriptPath)]?.title ?? null : null
     const context = session?.context && { ...session.context, source: 'mod', observedAt: session.updatedAt }
-    const limits = markLimitHits(pickLimits(modLimits, account.usage), modLimits, transcripts)
+    const limits = markLimitHits(pickLimits(accountLimits, account.usage), accountLimits, transcripts, signInChangedAt)
 
     return {
       session: session && { title, cwd: session.cwd, context, activity: session.activity, statuses, updatedAt: session.updatedAt },
@@ -252,7 +278,7 @@ function createClaudeReader({ log, clock = readClock } = {}) {
       ...(resets && { resets }),
       plan: account.plan,
       // Claude Code reports rate limits only on a subscription, so limits stand in when the account file doesn't say.
-      access: account.access ?? (modLimits || account.usage ? 'subscription' : null),
+      access: account.access ?? (accountLimits || account.usage ? 'subscription' : null),
     }
   }
 
@@ -268,7 +294,14 @@ function createClaudeReader({ log, clock = readClock } = {}) {
    * @returns {Date | null} The time, or null when the mod's files hold nothing.
    */
   const modWrittenAt = () => lastModWriteAt
-  return Object.assign(readClaudeUsage, { failures, sources: tracker.list, modWrittenAt })
+
+  /**
+   * List each input's last attempt, success, reading, and failure. The account's input carries when
+   * the last sign-in change was noticed, for the diagnostics report.
+   * @returns {import('../../usage/sources.js').SourceState[]} Each input's state.
+   */
+  const sources = () => tracker.list().map(state => (state.id === 'account' && lastSignInChangeAt ? { ...state, signInChangedAt: lastSignInChangeAt } : state))
+  return Object.assign(readClaudeUsage, { failures, sources, modWrittenAt })
 }
 
 export { claudeInputs, createClaudeReader, modInputs, pruneClaudeSessions }

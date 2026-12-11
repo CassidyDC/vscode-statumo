@@ -232,13 +232,16 @@ function keepUsage(usage) {
  * account, plan, and access stay current.
  * @param {object} [options] - Where a slow parse is logged.
  * @param {{ info: (message: string) => void }} [options.log] - Logs the first parse of the config file that holds up other extensions.
- * @returns {((configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>) & { reasons: () => AccountFailures }} Reads the account for a Claude config folder, and gives why its last read failed.
+ * @returns {((configDirectory: string, usesConfigDirVariable: boolean) => Promise<ClaudeAccount>) & { reasons: () => AccountFailures, hasFile: () => boolean }} Reads the account for a Claude config folder, gives why its last read failed, and whether the config file was there.
  */
 function createAccountReader({ log } = {}) {
   /** The config file's reader, the file last read, and why its last read failed. */
   const reader = createCachedJson(toAccount, undefined, { name: 'Claude Code’s .claude.json', log })
   let lastPath = null
   let lastReasons = { account: null, usageCache: null }
+
+  /** Whether the last read found the config file, or kept a reading of it. */
+  let lastHasFile = false
 
   /**
    * The last usage cache read in a shape Statumo can read, and the account it belongs to.
@@ -265,6 +268,8 @@ function createAccountReader({ log } = {}) {
     const reading = await reader.read(filePath)
     const fileReason = reader.reason(filePath)
 
+    lastHasFile = Boolean(reading)
+
     /** The account reading, without whether its cache changed shape. */
     const { isUsageChanged, ...account } = reading?.value ?? noAccount
 
@@ -284,7 +289,14 @@ function createAccountReader({ log } = {}) {
    * @returns {AccountFailures} The reason for the file and for its usage cache.
    */
   const reasons = () => ({ ...lastReasons })
-  return Object.assign(readAccount, { reasons })
+
+  /**
+   * Give whether the last read found the config file. Claude Code writes it on its first run, and
+   * removes only the account from it at a sign-out.
+   * @returns {boolean} True when the file was there.
+   */
+  const hasFile = () => lastHasFile
+  return Object.assign(readAccount, { reasons, hasFile })
 }
 
 export { createAccountReader, globalConfigPath }

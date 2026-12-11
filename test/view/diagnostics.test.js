@@ -72,6 +72,19 @@ test('lists a provider with no usage, each of its inputs, and the time each took
   assert.match(codex, /\| `logs` \| Codex session logs \| No \| .* \| — \| unreadable \| — \|/)
 })
 
+test('says when the signed-in account last changed, by its time alone', () => {
+  /** The report, with a change on Claude's account input and none for Codex. */
+  const report = buildDiagnosticsReport(reportInput({
+    providers: [
+      { id: 'claude', name: 'Claude Code', enabled: true, usage: null, sources: [source('account', { signInChangedAt: new Date('2026-12-11T09:40:00.000Z') })] },
+      { id: 'codex', name: 'Codex', enabled: true, usage: null, sources: [source('auth')] },
+    ],
+  }))
+
+  assert.match(part(report, 'Claude Code'), /The signed-in account changed at 2026-12-11T09:40:00Z, so readings that name no account from before then are left out\./)
+  assert.doesNotMatch(part(report, 'Codex'), /signed-in account changed/)
+})
+
 test('names where each reading came from, and marks kept, run out, inferred and estimated readings', () => {
   /** When the readings were observed. */
   const observedAt = new Date('2026-12-11T08:00:00.000Z')

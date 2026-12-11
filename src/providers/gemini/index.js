@@ -62,6 +62,23 @@ function sourceSession(session) {
 }
 
 /**
+ * How long ago a status-line reading may have been observed and still give the plan shown beside
+ * `agy usage` quota, in milliseconds: the length of Gemini's weekly window.
+ * @type {number}
+ */
+const planMaxAgeMs = 7 * 86_400_000
+
+/**
+ * Give when a status-line reading was last observed: its session's last change or its quota's
+ * reading, whichever is newer.
+ * @param {object} entry - The reading.
+ * @returns {number} The time in epoch milliseconds, or 0 when it carries none.
+ */
+function snapshotObservedAt(entry) {
+  return Math.max(entry.session?.updatedAt.getTime() ?? 0, entry.limitsUpdatedAt ?? 0)
+}
+
+/**
  * Find the newest plan the status-line helper saw for one account.
  * @param {object[]} snapshots - The available status-line observations.
  * @param {string | null} account - The account's fingerprint.
@@ -76,7 +93,7 @@ function accountPlan(snapshots, account) {
     if (!account || entry.account !== account || !entry.plan) continue
 
     /** The snapshot's newest observation. */
-    const observedAt = Math.max(entry.session?.updatedAt.getTime() ?? 0, entry.limitsUpdatedAt ?? 0)
+    const observedAt = snapshotObservedAt(entry)
 
     if (observedAt > planAt) {
       plan = entry.plan
@@ -88,14 +105,21 @@ function accountPlan(snapshots, account) {
 }
 
 /**
- * Find the plan for quota that names no account, which the snapshots can supply only when they all describe one account.
+ * Find the plan for quota that names no account, as `agy usage` gives, which the snapshots can supply
+ * only when the ones observed in the last 7 days all describe one account. An older reading counts
+ * for neither, so after a switch in the CLI the previous account's plan shows for at most 7 days,
+ * until a terminal session reports the new account, and an old account's reading stops hiding the
+ * plan once it's 7 days old.
  * @param {object[]} snapshots - The available status-line observations.
+ * @param {Date} now - The current time.
  * @returns {string | null} That account's newest plan, or null when there is none or the account is unclear.
  */
-function soleAccountPlan(snapshots) {
-  /** The accounts the snapshots identify. */
-  const accounts = new Set(snapshots.map(entry => entry.account).filter(Boolean))
-  return accounts.size === 1 ? accountPlan(snapshots, accounts.values().next().value) : null
+function soleAccountPlan(snapshots, now) {
+  /** The readings recent enough to count, and the accounts they identify. */
+  const recent = snapshots.filter(entry => now.getTime() - snapshotObservedAt(entry) <= planMaxAgeMs)
+  const accounts = new Set(recent.map(entry => entry.account).filter(Boolean))
+
+  return accounts.size === 1 ? accountPlan(recent, accounts.values().next().value) : null
 }
 
 /**

@@ -6,8 +6,10 @@
 import os from 'node:os'
 import path from 'node:path'
 import * as vscode from 'vscode'
+import { createClaudeSignInStore } from './host/claude-sign-in.js'
 import { createClaudeUsage } from './host/claude-usage.js'
 import { createCodexResets } from './host/codex-resets.js'
+import { createCodexSignInFile } from './host/codex-sign-in.js'
 import { createDiagnostics } from './host/diagnostics.js'
 import { createGeminiUsage } from './host/gemini-usage.js'
 import { commandIds } from './commands.js'
@@ -289,8 +291,8 @@ function activate(context) {
     }
   }
 
-  /** The Codex account tracker, which the live status and the usage reader share. */
-  const codexAccount = createCodexAccount({ log })
+  /** The Codex account tracker, which the live status and the usage reader share, and which keeps sign-in changes beside the shared Codex status. */
+  const codexAccount = createCodexAccount({ log, signInStore: createCodexSignInFile(context.globalStorageUri.fsPath) })
 
   /** The Codex app server's live status and usage resets, which redraw the items after each read. */
   const codexResets = setUp('codexResets', 'the Codex live usage reader', () => controllerFactories.createCodexResets({
@@ -373,6 +375,7 @@ function activate(context) {
     readGeminiUsage: geminiUsage.latest,
     codexAccount,
     savedClaudeVersion: claudeUsage.claudeVersion,
+    claudeSignInStore: createClaudeSignInStore({ globalState: context.globalState, machineId }),
     log,
     controllerSources: {
       claude: claudeUsage.sources,

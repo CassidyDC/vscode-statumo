@@ -12,7 +12,8 @@ import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import { createCodexResets } from '../../src/host/codex-resets.js'
 import { createCodexWaits } from '../../src/host/codex-waits.js'
-import { fingerprintAccount } from '../../src/providers/codex/account.js'
+import { createCodexSignInFile } from '../../src/host/codex-sign-in.js'
+import { createCodexAccount, fingerprintAccount } from '../../src/providers/codex/account.js'
 import { forgetRememberedReset, readRememberedReset, rememberedResetPath, rewriteRememberedReset } from '../../src/providers/codex/remembered-reset.js'
 import { createTools } from '../../src/providers/index.js'
 import { setProgramFolder } from '../../src/programs.js'
@@ -93,9 +94,10 @@ async function installFakeCodex(answers) {
  * @param {() => Date} [options.now] - Gives the time the window's reset command goes by.
  * @param {boolean} [options.readAppServer] - The value of `statumo.codex.readAppServer`.
  * @param {() => void} [options.onChange] - Called after each live read.
+ * @param {ReturnType<typeof createCodexAccount>} [options.account] - The window's Codex account tracker, by default one that keeps its state in memory.
  * @returns {{ resets: ReturnType<typeof createCodexResets>, warnings: string[], debugs: string[] }} The commands, and the warnings and debug lines they logged.
  */
-function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), storageDirectory, { isFocused = false, requestTimeoutMs, now, readAppServer = true, onChange = () => {} } = {}) {
+function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), storageDirectory, { isFocused = false, requestTimeoutMs, now, readAppServer = true, onChange = () => {}, account } = {}) {
   /** The warnings and debug lines logged. */
   const warnings = []
   const debugs = []
@@ -105,6 +107,7 @@ function createResets(home = homeGetter(mkdtempSync(path.join(root, 'home-'))), 
     storageDirectory,
     requestTimeoutMs,
     now,
+    account,
 
     /**
      * Read settings with the Codex item on.
@@ -516,6 +519,67 @@ test('a shared status from an older Statumo gives both parts its one read time, 
   await writeOld(new Date(Date.now() - 8 * 86_400_000))
 
   assert.equal((await readCodexItem(resets, home)).usage, null)
+})
+
+test('after a Codex sign-in change, the live readings from before it show no more, and a shared status an older Statumo rewrites without a fingerprint is judged by its read time and leaves the change in place', async t => {
+  /** The shared folder, a Codex home whose sign-in file names account 1, and its shared file's path. */
+  const storage = await fs.mkdtemp(path.join(root, 'shared-sign-in-'))
+  const home = path.join(root, 'sign-in-home')
+  const file = path.join(storage, `codex-status-${createHash('sha256').update(home).digest('hex')}.json`)
+
+  /**
+   * Write the sign-in file for an account.
+   * @param {string} accountId - The account ID.
+   * @returns {Promise<void>} Resolves once written.
+   */
+  const writeAuth = async accountId => {
+    await fs.mkdir(home, { recursive: true })
+    await fs.writeFile(path.join(home, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: accountId } }))
+  }
+
+  await writeAuth('acct-1')
+
+  /** The window's account tracker, which keeps its state beside the shared file, and the window. */
+  const account = createCodexAccount({ signInStore: createCodexSignInFile(storage) })
+  const { resets } = createResets(() => home, storage, { account })
+
+  t.after(() => resets.dispose())
+
+  await account.read(home)
+  await installFakeCodex([goodAnswer])
+  await resets.fetchNow()
+
+  /** The shared file's text. */
+  const shared = await fs.readFile(file, 'utf8')
+
+  assert.equal((await resets.latest(home)).limits.fiveHour.percentUsed, 55)
+  assert.equal(JSON.parse(shared).account, fingerprintAccount('acct-1'), 'the shared status keeps the account\'s fingerprint')
+  assert.ok(!shared.includes('acct-1'), 'never its ID')
+
+  // The sign-in file names account 2, noticed a second from now.
+  await writeAuth('acct-2')
+
+  /** When the change was noticed. */
+  const changedAt = new Date(Date.now() + 1000)
+
+  await account.read(home, changedAt)
+
+  assert.equal(await resets.latest(home), null, 'neither this window\'s reading nor the shared one is account 2\'s')
+  assert.equal((await fs.readdir(storage)).filter(name => name.startsWith('codex-status-')).length, 1, 'the shared file stays')
+
+  /**
+   * Write the shared file as an older Statumo does, without a fingerprint.
+   * @param {Date} readAt - The read time.
+   * @returns {Promise<void>} Resolves once it's written.
+   */
+  const writeOld = readAt => fs.writeFile(file, JSON.stringify({ version: 1, readAt, limitsReadAt: readAt, resetsReadAt: readAt, limits: { fiveHour: { percentUsed: 44, resetsAt: null }, sevenDay: null, sevenDayFable: null }, resets: null }))
+
+  await writeOld(new Date(changedAt.getTime() - 60_000))
+  assert.equal(await resets.latest(home), null, 'one read before the change is left out')
+
+  await writeOld(new Date(changedAt.getTime() + 60_000))
+  assert.equal((await resets.latest(home)).limits.fiveHour.percentUsed, 44, 'one read after it shows')
+  assert.deepEqual(await account.identity(home), { current: fingerprintAccount('acct-2'), changedAt }, 'the rewrite leaves the change\'s time in place')
 })
 
 /**

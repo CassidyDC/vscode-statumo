@@ -37,7 +37,8 @@ import { consumeResetRequest, readRateLimitsRequest, resetOutcomes } from './pro
  * @property {ResetCredits | null} resets - The usage resets, or null when not reported.
  * @property {Date | null} resetsReadAt - When the resets were read, or null when no answer has given resets Statumo can read.
  * @property {Date} readAt - When the latest answer came.
- * @property {string | null} [accountId] - The account the answer belongs to, when the backend supplies one. Only `readLiveStatus` gives it, for the reset command, and nothing keeps it.
+ * @property {string | null} [account] - A fingerprint of the account the status belongs to, never its ID, or null when none is known. A status an older Statumo shared has none.
+ * @property {string | null} [accountId] - The account the answer belongs to, when the backend supplies one. Only `readLiveStatus` gives it, for the reset command and the account tracker, and nothing keeps it.
  * @property {Map<string, string>} [creditStatuses] - The status of every reset the answer lists, such as `available` or `redeemed`, by its ID. Only `readLiveStatus` gives it, for the reset command.
  */
 
@@ -228,13 +229,15 @@ function timeOf(time) {
 /**
  * Merge two statuses part by part, each part taking the newer of the two by its own read time, so
  * one window's kept, older limits never replace another window's newer ones because its resets are
- * newer.
+ * newer. Two statuses for different accounts don't mix: the newer answer wins whole.
  * @param {LiveStatus | null} first - One status.
  * @param {LiveStatus | null} second - The other, which wins a tie.
  * @returns {LiveStatus | null} The merged status, or null when there's neither.
  */
 function mergeLiveStatus(first, second) {
   if (!first || !second) return second ?? first ?? null
+
+  if (first.account && second.account && first.account !== second.account) return timeOf(second.readAt) >= timeOf(first.readAt) ? second : first
 
   /** Which status each part comes from. */
   const limitsFrom = timeOf(second.limitsReadAt) >= timeOf(first.limitsReadAt) ? second : first
@@ -246,6 +249,36 @@ function mergeLiveStatus(first, second) {
     resets: resetsFrom.resets,
     resetsReadAt: resetsFrom.resetsReadAt,
     readAt: timeOf(second.readAt) >= timeOf(first.readAt) ? second.readAt : first.readAt,
+    account: second.account ?? first.account ?? null,
+  }
+}
+
+/**
+ * Keep only what a status says of the signed-in account: nothing when it names another account, and
+ * no part read before the last sign-in change. A status that names no account, as an older Statumo
+ * shares it, is judged by its read times alone.
+ * @param {LiveStatus | null} status - The status.
+ * @param {import('./account.js').SignInIdentity} signIn - The current account and when the last sign-in change was noticed.
+ * @returns {LiveStatus | null} The status, without the parts that may be another account's, or null when none is left.
+ */
+function forSignIn(status, { current, changedAt }) {
+  if (!status || (status.account && current && status.account !== current)) return null
+
+  /** When the last change was noticed, and which parts were read since. */
+  const since = changedAt?.getTime() ?? -Infinity
+  const hasLimits = timeOf(status.limitsReadAt) >= since
+  const hasResets = timeOf(status.resetsReadAt) >= since
+
+  if (hasLimits && hasResets) return status
+
+  if (!hasLimits && !hasResets) return null
+
+  return {
+    ...status,
+    limits: hasLimits ? status.limits : null,
+    limitsReadAt: hasLimits ? status.limitsReadAt : null,
+    resets: hasResets ? status.resets : null,
+    resetsReadAt: hasResets ? status.resetsReadAt : null,
   }
 }
 
@@ -303,6 +336,8 @@ async function consumeReset(request, creditId, idempotencyKey) {
  * @property {AppServerRequest} request - Sends a request to the app server.
  * @property {string} home - The Codex home folder, which names the account the status belongs to.
  * @property {() => Promise<'subscription' | 'api' | null>} [readAccess] - Reads how Codex signs in, from the home folder's sign-in file.
+ * @property {() => Promise<string | null>} [identify] - Gives the fingerprint of the account the account tracker holds as current, before a read begins.
+ * @property {(before: string | null, accountId: string | null | undefined, readAt: Date) => Promise<import('./account.js').AnswerVerdict>} [admit] - Decides whether an answer can show, by the account it names and the one current before its read began.
  */
 
 /**
@@ -399,7 +434,7 @@ function memoryWaits() {
  * @param {LiveWaits} [options.waits] - Where the wait after failures is kept for each home, by default in memory.
  * @param {() => Date} [options.now] - Gives the current time for each read and wait, which tests move.
  * @param {() => number} [options.random] - Gives the random part of a lengthened wait, from 0 up to 1, which tests fix.
- * @returns {{ latest: () => LiveStatus | null, read: (how?: { isAutomatic?: boolean }) => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null, home?: string | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], settled: () => Promise<void>, dispose: () => void }} The poller.
+ * @returns {{ latest: () => LiveStatus | null, read: (how?: { isAutomatic?: boolean }) => Promise<LiveStatus | null>, receive: (next: LiveStatus, target: LiveTarget, before: string | null, durationMs?: number | null) => Promise<boolean>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null, home?: string | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], settled: () => Promise<void>, dispose: () => void }} The poller.
  */
 function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, debug = () => {}, intervalMs = 5 * 60_000, clock = readClock, waits = memoryWaits(), now: currentTime = () => new Date(), random = Math.random }) {
   /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
@@ -488,8 +523,9 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
   /**
    * Show a status read for a home folder, unless the folder has changed since. A part the answer
-   * couldn't give keeps its last value, marked as kept.
-   * @param {LiveStatus} next - The status read.
+   * couldn't give keeps its last value, marked as kept, unless the status on display belongs to
+   * another account.
+   * @param {LiveStatus} next - The status read, with the account it belongs to.
    * @param {string} home - The home folder it was read from.
    * @param {number | null} [durationMs] - How long the read took, in milliseconds, or null when it wasn't timed.
    * @returns {void}
@@ -498,6 +534,9 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     if (getTarget()?.home !== home) return
 
     syncHome(home)
+
+    // What was kept for the previous account counts for nothing after a sign-in change.
+    if (status?.account && next.account && status.account !== next.account) status = null
 
     /** The resets on display, and whether each part of the answer could be read. */
     const last = status?.resets ?? null
@@ -520,6 +559,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
       resets: hasResets ? (keepsDetails ? { ...next.resets, credits: last.credits } : next.resets) : (last && { ...last, isKept: true }),
       resetsReadAt: hasResets ? next.resetsReadAt : (status?.resetsReadAt ?? null),
       readAt: next.readAt,
+      account: next.account ?? null,
     }
 
     lastFailures = { limits: hasLimits ? null : 'invalidResponse', resets: hasResets ? null : 'invalidResponse' }
@@ -539,6 +579,31 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
 
     report(unread.length ? `shape:${unread.join()}` : null, `Codex answered with ${unread.join(' and ')} in a shape Statumo can't read, so it ${outcomes.join(' and ')}.`)
     onChange(status, home)
+  }
+
+  /**
+   * Take an answer: drop it when it names another account than the one current before its read
+   * began, and otherwise show it with the account it belongs to. A dropped answer isn't a failure.
+   * @param {LiveStatus} next - The status read.
+   * @param {LiveTarget} target - Where it was read.
+   * @param {string | null} before - The current account's fingerprint when the read began.
+   * @param {number | null} [durationMs] - How long the read took, in milliseconds, or null when it wasn't timed.
+   * @returns {Promise<boolean>} Whether the answer shows.
+   */
+  async function receive(next, target, before, durationMs = null) {
+    /** What the account tracker decided. */
+    const verdict = target.admit ? await target.admit(before, next.accountId, next.readAt) : { isAdmitted: true, account: null }
+
+    if (!verdict.isAdmitted) {
+      recordWait(target.home, next.readAt, null)
+      report('account', 'Codex answered for another account than the one signed in, so Statumo set the answer aside until the sign-in settles.')
+
+      return false
+    }
+
+    accept({ ...next, account: verdict.account }, target.home, durationMs)
+
+    return true
   }
 
   /**
@@ -599,12 +664,11 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     /** The read. */
     const promise = (async () => {
       try {
-        /** The new status. */
+        /** The current account before the read, and the new status. */
+        const before = await target.identify?.() ?? null
         const next = await readLiveStatus(target.request, startedAt, target.readAccess)
 
-        accept(next, target.home, clock() - startedAtMs)
-
-        return next
+        return await receive(next, target, before, clock() - startedAtMs) ? next : null
       } catch (error) {
         fail(error, startedAt, clock() - startedAtMs, target.home)
         return null
@@ -634,6 +698,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
      */
     latest: () => (statusHome !== null && getTarget()?.home === statusHome ? status : null),
     read,
+    receive,
     accept,
     fail,
 
@@ -670,4 +735,4 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
   }
 }
 
-export { consumeReset, createLivePoller, currentResets, isLiveRecent, liveMaxAgeMs, mergeLiveStatus, readLiveStatus }
+export { consumeReset, createLivePoller, currentResets, forSignIn, isLiveRecent, liveMaxAgeMs, mergeLiveStatus, readLiveStatus }

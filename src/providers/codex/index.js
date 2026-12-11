@@ -71,7 +71,8 @@ function keepLimits(limits, limitsAt) {
 const codexInputs = Object.freeze(['logs', 'titles', 'auth'])
 
 /**
- * Create a Codex usage reader, which keeps what it has read of each log between calls.
+ * Create a Codex usage reader, which keeps what it has read of each log between calls. After a sign-in
+ * change, the logs' limits from before it are left out, since the logs name no account.
  * @param {object} [options] - How to read the file system, and the account tracker to share.
  * @param {(filePath: string) => Promise<{ size: number, mtimeMs: number } | undefined>} [options.stat] - Stats a log, or resolves undefined when it's gone.
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The Codex account tracker, which the live status shares.
@@ -94,13 +95,16 @@ function createCodexReader({ stat, account = createCodexAccount(), clock = readC
   /** Each input's last attempt, success, reading, and failure. */
   const tracker = createSourceTracker(codexInputs)
 
+  /** When the last read's sign-in change was noticed. */
+  let lastSignInChangeAt = null
+
   /**
    * Read Codex's usage for a workspace.
    * @param {object} options - Where to read and what to match.
    * @param {string} options.homeDirectory - The Codex home folder.
    * @param {readonly string[]} options.folders - The workspace folders' paths.
    * @param {Date} options.now - The current time.
-   * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read. Each part shows only while it's no older than 7 days.
+   * @param {import('./live.js').LiveStatus | null} [options.live] - The app server's latest status, if read, without what may be another account's. Each part shows only while it's no older than 7 days.
    * @param {(home: string, threadId: string, now: Date) => import('./waiting.js').WaitingReading | null} [options.getWaiting] - Read cached live activity for this profile and thread.
    * @param {boolean} [options.full] - Whether to stat every recent log, not only the ones likely to have changed.
    * @returns {Promise<import('../../usage/model.js').ToolUsage | null>} The usage, or null when there are no recent logs and no live status.
@@ -205,29 +209,34 @@ function createCodexReader({ stat, account = createCodexAccount(), clock = readC
       }
     }
 
-    /** Whether the live limits are newer than the logs' latest limits. */
-    const isLiveNewer = Boolean(liveLimits) && (!limitsScan?.limitsAt || live.limitsReadAt > limitsScan.limitsAt)
-
-    /** The logs' limits, marked as kept when their log couldn't be read or its latest limits changed shape. */
-    const logLimits = limitsScan?.limits && isLimitsKept ? keepLimits(limitsScan.limits, limitsScan.limitsAt) : limitsScan?.limits
-
-    /** The limits to show, each naming its source and when it was observed. */
-    const limits = isLiveNewer ? sourceLimits(liveLimits, 'appServer', live.limitsReadAt) : (logLimits ? sourceLimits(logLimits, 'log', limitsScan.limitsAt) : emptyLimits())
-
     /** How long the logs took, and how Codex signs in, with how long reading that took. */
     const logsMs = clock() - startedAt - titlesMs
-    const { value: { access }, durationMs: authMs } = await timeRead(() => account.read(homeDirectory), clock)
+    const { value: { access }, durationMs: authMs } = await timeRead(() => account.read(homeDirectory, now), clock)
+
+    /** When the last sign-in change was noticed, and the scan with the logs' limits, unless they were logged before it and so may be another account's. */
+    const { changedAt: signInChangedAt } = await account.identity(homeDirectory)
+    const accountScan = limitsScan && (!signInChangedAt || limitsTime(limitsScan) >= signInChangedAt.getTime()) ? limitsScan : null
+
+    /** Whether the live limits are newer than the logs' latest limits. */
+    const isLiveNewer = Boolean(liveLimits) && (!accountScan?.limitsAt || live.limitsReadAt > accountScan.limitsAt)
+
+    /** The logs' limits, marked as kept when their log couldn't be read or its latest limits changed shape. */
+    const logLimits = accountScan?.limits && isLimitsKept ? keepLimits(accountScan.limits, accountScan.limitsAt) : accountScan?.limits
+
+    /** The limits to show, each naming its source and when it was observed. */
+    const limits = isLiveNewer ? sourceLimits(liveLimits, 'appServer', live.limitsReadAt) : (logLimits ? sourceLimits(logLimits, 'log', accountScan.limitsAt) : emptyLimits())
 
     lastFailures = { logs: logsReason, titles: lastFailures.titles, auth: account.reason() }
-    tracker.record('logs', now, { reason: logsReason, hasReading: Boolean(session?.context || (logLimits && hasLimits(logLimits))), durationMs: logsMs })
+    lastSignInChangeAt = signInChangedAt
+    tracker.record('logs', now, { reason: logsReason, hasReading: Boolean(session?.context || (limitsScan?.limits && hasLimits(limitsScan.limits))), durationMs: logsMs })
     tracker.record('auth', now, { reason: lastFailures.auth, hasReading: access !== null, durationMs: authMs })
 
     return {
       session,
       limits,
-      plan: limitsScan?.plan ?? null,
+      plan: accountScan?.plan ?? null,
       // Only a ChatGPT sign-in reports a plan or live limits, so either stands in when the auth file doesn't say.
-      access: access ?? (limitsScan?.plan || liveLimits ? 'subscription' : null),
+      access: access ?? (accountScan?.plan || liveLimits ? 'subscription' : null),
       resets,
     }
   }
@@ -237,7 +246,14 @@ function createCodexReader({ stat, account = createCodexAccount(), clock = readC
    * @returns {CodexFailures} Each input's reason code, or null for one that didn't fail.
    */
   const failures = () => ({ ...lastFailures })
-  return Object.assign(readCodexUsage, { failures, sources: tracker.list })
+
+  /**
+   * List each input's last attempt, success, reading, and failure. The sign-in file's input carries
+   * when the last sign-in change was noticed, for the diagnostics report.
+   * @returns {import('../../usage/sources.js').SourceState[]} Each input's state.
+   */
+  const sources = () => tracker.list().map(state => (state.id === 'auth' && lastSignInChangeAt ? { ...state, signInChangedAt: lastSignInChangeAt } : state))
+  return Object.assign(readCodexUsage, { failures, sources })
 }
 
 export { codexInputs, createCodexReader }

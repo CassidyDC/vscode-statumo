@@ -76,12 +76,16 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
 
   /**
    * Read the plan the status-line helper last saw, since `agy usage` doesn't report one.
-   * @returns {Promise<string | null>} The plan, or null without the helper or when its readings name more than one account.
+   * @returns {Promise<string | null>} The plan, or null without the helper or when its readings from the last 7 days name more than one account.
    */
   async function readPlan() {
     try {
       planReader ??= createReader(planDirectory)
-      return soleAccountPlan((await planReader.read(new Date())).readings)
+
+      /** The current time, which dates the readings that count. */
+      const now = currentTime()
+
+      return soleAccountPlan((await planReader.read(now)).readings, now)
     } catch {
       return null
     }

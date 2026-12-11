@@ -9,6 +9,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { codexSignInFormats, createCodexSignInFile } from '../../src/host/codex-sign-in.js'
 import { createCodexAccount, fingerprintAccount } from '../../src/providers/codex/account.js'
 import { createCodexReader } from '../../src/providers/codex/index.js'
 import { emptyScan, foldTokenCounts } from '../../src/providers/codex/scan.js'
@@ -941,4 +942,167 @@ test('Codex: the account tracker reads the sign-in mode and account ID, fingerpr
 
   assert.deepEqual(await account.read(homeDirectory), { access: 'api', accountId: null, fingerprint: null, hasFile: true })
   assert.equal(account.reason(), null)
+})
+
+/**
+ * Write Codex's sign-in file for an account, with its modified time set when given.
+ * @param {string} homeDirectory - The Codex home folder.
+ * @param {string | null} accountId - The account ID, or null for a ChatGPT sign-in file that names none.
+ * @param {Date} [modifiedAt] - The file's modified time.
+ * @returns {Promise<void>} Resolves once written.
+ */
+async function writeAuth(homeDirectory, accountId, modifiedAt) {
+  /** The sign-in file. */
+  const authPath = path.join(homeDirectory, 'auth.json')
+
+  await fs.mkdir(homeDirectory, { recursive: true })
+  await fs.writeFile(authPath, JSON.stringify({ auth_mode: 'chatgpt', tokens: accountId ? { account_id: accountId, access_token: 'secret' } : { access_token: 'secret' } }))
+
+  if (modifiedAt) await fs.utimes(authPath, modifiedAt, modifiedAt)
+}
+
+/**
+ * Give a time on the fixtures' day.
+ * @param {string} time - The time of day, in local time, such as `09:30`.
+ * @returns {Date} The time.
+ */
+function at(time) {
+  return new Date(`2026-11-22T${time}:00.000`)
+}
+
+test('Codex: the account tracker notices a change of the sign-in file\'s account, dated when it\'s noticed, and not a file that disappears or names no account', async () => {
+  /** A Codex home folder, the storage folder the windows share, and the first window's tracker. */
+  const homeDirectory = path.join(root, 'codex-sign-in-file')
+  const storage = await fs.mkdtemp(path.join(root, 'codex-sign-in-storage-'))
+  const account = createCodexAccount({ signInStore: createCodexSignInFile(storage) })
+
+  await account.read(homeDirectory, at('09:00'))
+  assert.deepEqual(await account.identity(homeDirectory), { current: null, changedAt: null })
+
+  await writeAuth(homeDirectory, 'acct-a')
+  await account.read(homeDirectory, at('09:10'))
+  assert.deepEqual(await account.identity(homeDirectory), { current: fingerprintAccount('acct-a'), changedAt: null }, 'the first account is no change')
+
+  await writeAuth(homeDirectory, null)
+  await account.read(homeDirectory, at('09:20'))
+  await fs.rm(path.join(homeDirectory, 'auth.json'))
+  await account.read(homeDirectory, at('09:30'))
+  assert.deepEqual(await account.identity(homeDirectory), { current: fingerprintAccount('acct-a'), changedAt: null }, 'a file without an account ID, or none, changes nothing')
+
+  // A saved sign-in file moved back into place keeps its old modified time.
+  await writeAuth(homeDirectory, 'acct-b', at('06:00'))
+  await account.read(homeDirectory, at('09:40'))
+  assert.deepEqual(await account.identity(homeDirectory), { current: fingerprintAccount('acct-b'), changedAt: at('09:40') })
+
+  /** The file the windows share. */
+  const [fileName] = await fs.readdir(storage)
+  const saved = JSON.parse(await fs.readFile(path.join(storage, fileName), 'utf8'))
+
+  assert.match(fileName, /^codex-sign-in-[0-9a-f]{64}\.json$/)
+  assert.deepEqual(saved, { version: codexSignInFormats.write, signInFile: fingerprintAccount('acct-b'), current: fingerprintAccount('acct-b'), changedAt: at('09:40').getTime() })
+
+  /** A window that starts after the change. */
+  const later = createCodexAccount({ signInStore: createCodexSignInFile(storage) })
+
+  await later.read(homeDirectory, at('09:50'))
+  assert.deepEqual(await later.identity(homeDirectory), { current: fingerprintAccount('acct-b'), changedAt: at('09:40') }, 'a window that starts later applies the change and records none')
+
+  await fs.writeFile(path.join(storage, fileName), JSON.stringify({ version: codexSignInFormats.newest + 1, current: 'a newer shape' }))
+  await writeAuth(homeDirectory, 'acct-c')
+  await later.read(homeDirectory, at('10:00'))
+
+  assert.equal(JSON.parse(await fs.readFile(path.join(storage, fileName), 'utf8')).current, 'a newer shape', 'a file in a newer format is never replaced')
+  assert.deepEqual(await later.identity(homeDirectory), { current: fingerprintAccount('acct-c'), changedAt: at('10:00') }, 'the window still applies the change itself')
+})
+
+test('Codex: the account tracker drops a live answer for another account, takes two in a row as a sign-in change, and takes the account from the live answers without a sign-in file', async () => {
+  /** A Codex home folder with no sign-in file, as with a keyring sign-in, and the tracker under test. */
+  const homeDirectory = path.join(root, 'codex-sign-in-live')
+  const account = createCodexAccount()
+  const [live, other] = [fingerprintAccount('acct-live'), fingerprintAccount('acct-other')]
+
+  await account.read(homeDirectory, at('09:00'))
+
+  assert.deepEqual(await account.admit(homeDirectory, null, 'acct-live', at('09:05')), { isAdmitted: true, account: live })
+  assert.deepEqual(await account.identity(homeDirectory), { current: live, changedAt: null }, 'the live answer names the account, and that\'s no change')
+  assert.deepEqual(await account.admit(homeDirectory, live, 'acct-other', at('09:10')), { isAdmitted: false, account: null }, 'an answer for another account is dropped')
+  assert.deepEqual(await account.admit(homeDirectory, live, 'acct-live', at('09:15')), { isAdmitted: true, account: live })
+  assert.deepEqual(await account.admit(homeDirectory, live, 'acct-other', at('09:20')), { isAdmitted: false, account: null }, 'two answers for another account count only in a row')
+  assert.deepEqual(await account.admit(homeDirectory, live, 'acct-other', at('09:25')), { isAdmitted: true, account: other })
+  assert.deepEqual(await account.identity(homeDirectory), { current: other, changedAt: at('09:25') }, 'the second in a row is a sign-in change, from when its read began')
+  assert.deepEqual(await account.admit(homeDirectory, other, null, at('09:30')), { isAdmitted: true, account: other }, 'an answer that names no account shows, as before')
+})
+
+test('Codex: a leftover auth.json beside live answers for another account settles on the live account with one change, and a window that opens later records none', async () => {
+  /** A Codex home folder whose sign-in file names account A, the storage folder the windows share, and the first window's tracker. */
+  const homeDirectory = path.join(root, 'codex-sign-in-leftover')
+  const storage = await fs.mkdtemp(path.join(root, 'codex-sign-in-leftover-storage-'))
+  const account = createCodexAccount({ signInStore: createCodexSignInFile(storage) })
+  const [first, live] = [fingerprintAccount('acct-a'), fingerprintAccount('acct-b')]
+
+  await writeAuth(homeDirectory, 'acct-a')
+  await account.read(homeDirectory, at('09:00'))
+
+  assert.equal((await account.admit(homeDirectory, first, 'acct-b', at('09:05'))).isAdmitted, false)
+  assert.equal((await account.admit(homeDirectory, first, 'acct-b', at('09:10'))).isAdmitted, true)
+
+  for (const time of ['09:15', '09:20', '09:25']) {
+    await account.read(homeDirectory, at(time))
+    assert.equal((await account.admit(homeDirectory, (await account.identity(homeDirectory)).current, 'acct-b', at(time))).isAdmitted, true)
+  }
+
+  assert.deepEqual(await account.identity(homeDirectory), { current: live, changedAt: at('09:10') }, 'one change, not one at every pass')
+
+  /** A window that opens after the sign-in settled. */
+  const later = createCodexAccount({ signInStore: createCodexSignInFile(storage) })
+
+  await later.read(homeDirectory, at('09:30'))
+  assert.deepEqual(await later.admit(homeDirectory, (await later.identity(homeDirectory)).current, 'acct-b', at('09:30')), { isAdmitted: true, account: live })
+  assert.deepEqual(await later.identity(homeDirectory), { current: live, changedAt: at('09:10') })
+})
+
+test('Codex: after a sign-in change, the logs\' limits from before it are left out, in a window that starts later too', async () => {
+  /** A Codex home folder, the storage folder the windows share, the current time, and today's log folder. */
+  const homeDirectory = path.join(root, 'codex-sign-in-logs')
+  const storage = await fs.mkdtemp(path.join(root, 'codex-sign-in-logs-storage-'))
+  const now = at('12:00')
+  const day = dayFolder(homeDirectory, now)
+
+  /**
+   * Write a log whose limits were logged at a time, and was last modified then.
+   * @param {string} name - The log's file name.
+   * @param {Date} loggedAt - When the limits were logged.
+   * @param {number} percent - The 5-hour limit's percent used.
+   * @returns {Promise<void>} Resolves once written.
+   */
+  const writeLog = async (name, loggedAt, percent) => {
+    await fs.mkdir(day, { recursive: true })
+    await fs.writeFile(path.join(day, name), `${tokenCount({ timestamp: loggedAt.toISOString(), primary: { used_percent: percent, window_minutes: 300 } })}\n`)
+    await fs.utimes(path.join(day, name), loggedAt, loggedAt)
+  }
+
+  /** The first window's reader. */
+  const readCodexUsage = createCodexReader({ account: createCodexAccount({ signInStore: createCodexSignInFile(storage) }) })
+
+  await writeAuth(homeDirectory, 'acct-a')
+  await writeLog('rollout-2026-11-22T10-00-00-08b900b0-4500-7642-bd37-dc1c8bda390f.jsonl', at('10:00'), 40)
+
+  assert.equal((await readCodexUsage({ homeDirectory, folders: [], now, full: true })).limits.fiveHour.percentUsed, 40)
+
+  await writeAuth(homeDirectory, 'acct-b')
+
+  /** The reading once account B signed in. */
+  const after = await readCodexUsage({ homeDirectory, folders: [], now: at('12:01'), full: true })
+
+  assert.equal(after?.limits.fiveHour ?? null, null, 'account A\'s logged limits show under account B no more')
+  assert.deepEqual(readCodexUsage.sources().find(state => state.id === 'auth').signInChangedAt, at('12:01'))
+
+  /** A window that starts after the change. */
+  const later = createCodexReader({ account: createCodexAccount({ signInStore: createCodexSignInFile(storage) }) })
+
+  assert.equal((await later({ homeDirectory, folders: [], now: at('12:02'), full: true }))?.limits.fiveHour ?? null, null, 'it ignores the older log limits too')
+
+  await writeLog('rollout-2026-11-22T12-03-00-09ca00c0-4500-7642-bd37-dc1c8bda390f.jsonl', at('12:03'), 10)
+
+  assert.equal((await later({ homeDirectory, folders: [], now: at('12:04'), full: true })).limits.fiveHour.percentUsed, 10, 'limits logged after the change show')
 })

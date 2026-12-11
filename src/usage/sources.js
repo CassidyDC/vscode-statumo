@@ -38,6 +38,7 @@ async function timeRead(read, clock = readClock) {
  * @property {Date | null} [nextAttemptAt] - When the next automatic attempt is due while the input waits after failures, or because the provider asked Statumo to hold off, or null while it doesn't wait. Only inputs Statumo tries on a timer have it.
  * @property {boolean} [isOff] - Whether a setting switched the input off.
  * @property {string} [version] - The program version a reason of `unsupportedVersion` is about, as Statumo found it.
+ * @property {Date} [signInChangedAt] - When Statumo noticed the last change of the signed-in account, on the input that names the account, since when it ignores readings from before the change.
  */
 
 /**

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { AppServerError, findCodexProgram, invalidRequestCode, requestAppServer } from '../providers/codex/app-server.js'
 import { createCodexAccount } from '../providers/codex/account.js'
-import { consumeReset, createLivePoller, mergeLiveStatus, readLiveStatus } from '../providers/codex/live.js'
+import { consumeReset, createLivePoller, forSignIn, mergeLiveStatus, readLiveStatus } from '../providers/codex/live.js'
 import { createRememberedReset, forgetDamagedReset, forgetRememberedReset, readRememberedReset, rememberedResetPath, resolveResetAccount, rewriteRememberedReset } from '../providers/codex/remembered-reset.js'
 import { createSourceTracker, readClock, timeRead } from '../usage/sources.js'
 import { formatReset } from '../view/format.js'
@@ -168,6 +168,21 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
        * @returns {Promise<'subscription' | 'api' | null>} How Codex signs in, or null when its sign-in file doesn't say.
        */
       readAccess: async () => (await account.read(home)).access,
+
+      /**
+       * Give the account the tracker holds as current for this home folder, before a read begins.
+       * @returns {Promise<string | null>} The account's fingerprint, or null when none is known.
+       */
+      identify: async () => (await account.identity(home)).current,
+
+      /**
+       * Decide whether an answer for this home folder can show, by the account it names.
+       * @param {string | null} before - The current account's fingerprint when the read began.
+       * @param {string | null | undefined} accountId - The account ID the answer names.
+       * @param {Date} readAt - When the read began.
+       * @returns {Promise<import('../providers/codex/account.js').AnswerVerdict>} Whether it shows, and its account.
+       */
+      admit: (before, accountId, readAt) => account.admit(home, before, accountId, readAt),
     }
   }
 
@@ -219,7 +234,9 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
 
   /**
    * Give the newest reading from this window or another window in the profile, each part the newer
-   * of the two by its own read time.
+   * of the two by its own read time. A reading for another account than the current one, or a part
+   * read before the last sign-in change, is left out. The shared file stays, since another window may
+   * have just written it.
    * @param {string} home - The Codex home folder.
    * @returns {Promise<import('../providers/codex/live.js').LiveStatus | null>} The newest reading.
    */
@@ -233,9 +250,12 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
 
     if (shared) sharedTracker.record('sharedStatus', readAt, { reason: threw ? 'unexpected' : shared.reason(home), hasReading: Boolean(saved), durationMs })
 
+    /** The current account, and when the last sign-in change was noticed. */
+    const signIn = await account.identity(home)
+
     if (getTarget()?.home !== home) return null
 
-    return mergeLiveStatus(local, saved ?? null)
+    return mergeLiveStatus(forSignIn(local, signIn), forSignIn(saved ?? null, signIn))
   }
 
   /**
@@ -265,7 +285,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
         let latest = null
 
         for (let attempt = 0; attempt < detailReadAttempts; attempt += 1) {
-          /** When this read began, by the wall clock and on the read clock. */
+          /** The current account before the read, and when the read began, by the wall clock and on the read clock. */
+          const before = await target.identify()
           const startedAt = new Date()
           const startedAtMs = readClock()
 
@@ -276,7 +297,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
             return null
           }
 
-          poller.accept(latest, target.home, readClock() - startedAtMs)
+          // The reset goes by this read's own account check; only what shows goes by the tracker's.
+          await poller.receive(latest, target, before, readClock() - startedAtMs)
 
           if (!latest.resets || latest.resets.availableCount === 0 || latest.resets.credits?.length) break
         }

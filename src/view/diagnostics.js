@@ -405,12 +405,16 @@ function providerPart(provider, program, now) {
 
   if (mod) steps.push(...mod.steps)
 
+  /** When Statumo last noticed the signed-in account change, by its time alone, never the account. */
+  const signInChangedAt = provider.sources.find(state => state.signInChangedAt instanceof Date)?.signInChangedAt
+
   return [
     `## ${provider.name}`,
     provider.usage ? 'The item has usage to show.' : 'The item has no usage to show.',
     ...(provider.usage ? ['### Readings', readingsTable(provider.usage, now)] : []),
     '### Inputs',
     provider.sources.length ? inputsTable(provider.sources) : 'No inputs listed.',
+    ...(signInChangedAt ? [`The signed-in account changed at ${formatTime(signInChangedAt)}, so readings that name no account from before then are left out.`] : []),
     ...(mod ? ['### Usage mod', mod.lines.join('\n')] : []),
     ...(steps.length ? ['### What to try', [...new Set(steps)].map(step => `- ${step}`).join('\n')] : []),
   ].join('\n\n')

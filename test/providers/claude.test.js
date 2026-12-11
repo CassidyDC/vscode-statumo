@@ -8,6 +8,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
+import { createClaudeSignInStore } from '../../src/host/claude-sign-in.js'
 import { createClaudeReader, pruneClaudeSessions } from '../../src/providers/claude/index.js'
 import { createLimitsReader } from '../../src/providers/claude/limits.js'
 import { createSessionReader, createStatusReader, modFileFormats } from '../../src/providers/claude/sessions.js'
@@ -1115,4 +1116,160 @@ test('Claude: a session or status file in a newer format counts only for a live 
   // The same files, read four minutes later, are past the cut-offs.
   await readSessions(configDirectory, new Date(Date.now() + 4 * 60_000))
   assert.equal(readSessions.reason(), null)
+})
+
+/**
+ * Write Claude Code's global config file with only a signed-in account, or with none, as after a sign-out.
+ * @param {string} configDirectory - The Claude config folder.
+ * @param {string | null} accountUuid - The account's ID, or null for no account.
+ * @returns {Promise<void>} Resolves once written.
+ */
+function writeAccount(configDirectory, accountUuid) {
+  return writeFile(path.join(configDirectory, '.claude.json'), JSON.stringify(accountUuid ? { oauthAccount: { accountUuid, organizationType: 'claude_max' } } : { numStartups: 3 }))
+}
+
+/**
+ * Make a stand-in for Statumo's global state, kept in a map.
+ * @returns {{ values: Map<string, unknown>, get: (key: string) => unknown, update: (key: string, value: unknown) => Promise<void> }} The stand-in.
+ */
+function memoryGlobalState() {
+  /** The stored values. */
+  const values = new Map()
+
+  return {
+    values,
+
+    /**
+     * Read a value.
+     * @param {string} key - Its key.
+     * @returns {unknown} The value.
+     */
+    get: key => values.get(key),
+
+    /**
+     * Store a value.
+     * @param {string} key - Its key.
+     * @param {unknown} value - The value.
+     * @returns {Promise<void>} Resolves at once.
+     */
+    update: async (key, value) => {
+      values.set(key, value)
+    },
+  }
+}
+
+/**
+ * Give a time on the fixtures' day.
+ * @param {string} time - The time of day, in UTC, such as `09:30`.
+ * @returns {Date} The time.
+ */
+function at(time) {
+  return new Date(`2026-11-22T${time}:00.000Z`)
+}
+
+test('Claude: after a sign-in change, ignores limits.json until the mod rewrites it, and the limit stops from before, in a window that opens later too', async () => {
+  /** The config folder, the session's transcript, the global state the windows share, and the first window's reader. */
+  const configDirectory = path.join(root, 'claude-sign-in-change')
+  const transcriptPath = path.join(configDirectory, 'projects', '-work-project', 'session.jsonl')
+  const globalState = memoryGlobalState()
+  const readClaudeUsage = createClaudeReader({ signInStore: createClaudeSignInStore({ globalState, machineId: 'machine-1' }) })
+
+  /**
+   * Read the usage for the workspace.
+   * @param {Date} now - When the read runs.
+   * @param {typeof readClaudeUsage} [reader] - The window's reader.
+   * @returns {Promise<import('../../src/usage/model.js').ToolUsage>} The usage.
+   */
+  const read = (now, reader = readClaudeUsage) => reader({ configDirectory, folders: ['/work/project'], now })
+
+  /**
+   * Give when the reader last noticed a sign-in change, from its account input.
+   * @param {typeof readClaudeUsage} [reader] - The window's reader.
+   * @returns {Date | undefined} The time.
+   */
+  const changedAt = (reader = readClaudeUsage) => reader.sources().find(state => state.id === 'account').signInChangedAt
+
+  await writeAccount(configDirectory, 'account-a')
+  await writeSession(configDirectory, 'session', { cwd: '/work/project', transcriptPath }, at('09:00'))
+  await writeLimits(configDirectory, [
+    { kind: 'five_hour', percentUsed: 40, resetsAt: '2026-11-22T12:00:00.000Z' },
+    { kind: 'seven_day', percentUsed: 97, resetsAt: '2026-11-24T02:00:00.000Z' },
+  ], at('09:10'))
+
+  await writeFile(transcriptPath, limitRow('You\'ve hit your weekly limit · resets Nov 24 at 9am', '2026-11-22T09:20:00.000Z'))
+
+  /** The first reading, for account A. */
+  const before = await read(at('09:30'))
+
+  assert.deepEqual([before.limits.fiveHour.percentUsed, before.limits.sevenDay.percentUsed, before.limits.sevenDay.isInferred], [40, 100, true])
+  assert.equal(changedAt(), undefined, 'the first start records the account and no change')
+
+  await writeAccount(configDirectory, 'account-b')
+
+  /** The reading once account B signed in. */
+  const after = await read(at('09:40'))
+
+  assert.deepEqual([after.limits.fiveHour, after.limits.sevenDay], [null, null], 'account A\'s limits and its stop show under account B at 100% no more')
+  assert.deepEqual(changedAt(), at('09:40'))
+  assert.ok(!JSON.stringify([...globalState.values]).includes('account-'), 'global state keeps a fingerprint, never the account ID')
+
+  /** A window that opens after the change. */
+  const later = createClaudeReader({ signInStore: createClaudeSignInStore({ globalState, machineId: 'machine-1' }) })
+
+  assert.deepEqual(Object.values((await read(at('09:45'), later)).limits).filter(Boolean), [], 'a window that opens later ignores them too')
+  assert.deepEqual(changedAt(later), at('09:40'))
+
+  await writeFile(path.join(configDirectory, 'statumo', 'limits.json'), '{not json', at('09:50'))
+
+  assert.equal((await read(at('09:51'))).limits.fiveHour, null, 'a rewrite that can\'t be read stays ignored, judged by the reading it returns')
+
+  await writeLimits(configDirectory, [{ kind: 'five_hour', percentUsed: 5, resetsAt: '2026-11-22T14:50:00.000Z' }], at('09:55'))
+
+  /** The reading once the mod rewrote the limits for account B. */
+  const rewritten = await read(at('09:56'))
+
+  assert.deepEqual([rewritten.limits.fiveHour.percentUsed, rewritten.limits.sevenDay], [5, null], 'the mod\'s rewrite shows, without the stop from before the change')
+
+  await writeAccount(configDirectory, null)
+
+  /** The reading after a sign-out. */
+  const signedOut = await read(at('10:10'))
+
+  assert.equal(signedOut?.limits.fiveHour ?? null, null, 'a sign-out is a change too')
+  assert.deepEqual(changedAt(), at('10:10'))
+})
+
+test('Claude: the first start and a switch of config folder record no sign-in change, and two machines keep their own', async () => {
+  /** Two config folders, each signed in to its own account, and the global state two machines share. */
+  const firstFolder = path.join(root, 'claude-sign-in-first')
+  const secondFolder = path.join(root, 'claude-sign-in-second')
+  const globalState = memoryGlobalState()
+
+  await writeAccount(firstFolder, 'account-a')
+  await writeAccount(secondFolder, 'account-b')
+  await writeLimits(firstFolder, [{ kind: 'five_hour', percentUsed: 40 }], at('09:00'))
+  await writeLimits(secondFolder, [{ kind: 'five_hour', percentUsed: 50 }], at('09:00'))
+
+  /** A remote window on each of two machines, of the same kind. */
+  const machineOne = createClaudeReader({ signInStore: createClaudeSignInStore({ globalState, machineId: 'machine-1' }) })
+  const machineTwo = createClaudeReader({ signInStore: createClaudeSignInStore({ globalState, machineId: 'machine-2' }) })
+
+  /**
+   * Read the 5-hour limit in a config folder.
+   * @param {typeof machineOne} reader - The window's reader.
+   * @param {string} configDirectory - The config folder.
+   * @param {Date} now - When the read runs.
+   * @returns {Promise<number | null>} The percent used, or null when it's not shown.
+   */
+  const fiveHour = async (reader, configDirectory, now) => (await reader({ configDirectory, folders: [], now }))?.limits.fiveHour?.percentUsed ?? null
+
+  assert.equal(await fiveHour(machineOne, firstFolder, at('09:30')), 40)
+  assert.equal(await fiveHour(machineOne, secondFolder, at('09:31')), 50, 'switching statumo.claude.configDirectory isn\'t a change')
+  assert.equal(await fiveHour(machineOne, firstFolder, at('09:32')), 40)
+
+  await writeAccount(firstFolder, 'account-c')
+
+  assert.equal(await fiveHour(machineOne, firstFolder, at('09:40')), null)
+  assert.equal(await fiveHour(machineTwo, firstFolder, at('09:41')), 40, 'another machine starts with nothing stored, which is no change')
+  assert.equal(machineTwo.sources().find(state => state.id === 'account').signInChangedAt, undefined)
 })
