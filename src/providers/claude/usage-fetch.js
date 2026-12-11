@@ -56,11 +56,11 @@ function isFetchDue({ cachedAt, activeAt, access }, now, intervalMs, needsInitia
  * @param {(how: { isManual: boolean }) => Promise<void>} options.fetch - Has Claude Code fetch the usage, told whether the user asked for it.
  * @param {() => void} options.onFetched - Called after a fetch succeeds, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a fetch starts or finishes.
- * @param {(message: string) => void} options.warn - Logs a new failure message once.
+ * @param {(message: string) => void} options.debug - Logs a new failure message once, at the debug level, since it can hold what Claude Code printed. The refresh loop logs the failure's reason code.
  * @param {() => Date} [options.now] - Gives the current time for a fetch the user asks for, which tests move.
  * @returns {UsageFetcher} The fetcher.
  */
-function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, warn, now: currentTime = () => new Date() }) {
+function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, debug, now: currentTime = () => new Date() }) {
   /** The running fetch, when the last one started, and the last failure message. */
   let running = null
   let lastStartedAt = 0
@@ -85,7 +85,7 @@ function createUsageFetcher({ fetch, onFetched, onFetchingChange = () => {}, war
       .catch(error => {
         /** The failure's message. */
         const message = error instanceof Error ? error.message : String(error)
-        if (message !== lastError) warn(`Couldn't have Claude Code fetch its usage: ${message}`)
+        if (message !== lastError) debug(`Couldn't have Claude Code fetch its usage: ${message}`)
         lastError = message
         throw error
       })

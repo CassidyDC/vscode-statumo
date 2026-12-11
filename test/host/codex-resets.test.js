@@ -174,13 +174,14 @@ test('sends no consume request when the confirmation is canceled', async () => {
 test('says a failed read couldn\'t read the resets, and never asks to confirm', async () => {
   /** The fake Codex's log, and the commands under test. */
   const logPath = await installFakeCodex({ [methods.read]: { error: { message: 'not signed in' } } })
-  const { resets, warnings } = createResets()
+  const { resets, warnings, debugs } = createResets()
 
   await resets.useReset()
   resets.dispose()
 
   assert.deepEqual(callsTo('showWarningMessage'), [['Couldn’t read Codex usage resets. See the Statumo output for details.']])
-  assert.match(warnings[0], /not signed in/)
+  assert.deepEqual(warnings, [])
+  assert.match(debugs[0], /not signed in/)
   assert.deepEqual((await readFakeLog(logPath)).map(request => request.method), [methods.read])
 })
 
@@ -352,7 +353,7 @@ for (const { name, answer, hasResets } of wrongAnswers) {
     /** The Codex home, the fake Codex's log, and a focused window. */
     const home = await writeCodexHome(`wrong-${name.replaceAll(' ', '-')}`)
     const logPath = await installFakeCodex([answer])
-    const { resets, warnings } = createResets(() => home, undefined, { isFocused: true, requestTimeoutMs: answer.hangs ? 4000 : 10_000 })
+    const { resets, warnings, debugs } = createResets(() => home, undefined, { isFocused: true, requestTimeoutMs: answer.hangs ? 4000 : 10_000 })
 
     await resets.readIfOld()
     await resets.readIfOld()
@@ -364,7 +365,7 @@ for (const { name, answer, hasResets } of wrongAnswers) {
 
     assert.equal((await readFakeLog(logPath)).length, hasResets ? 1 : 2)
     assert.deepEqual(popUps(), [])
-    assert.equal(warnings.length, 1)
+    assert.equal(warnings.length + debugs.length, 1)
     assert.equal(usage.limits.fiveHour.percentUsed, 98)
     assert.equal(Boolean(usage.resets), hasResets)
     assert.equal(/Usage Resets/.test(hover), hasResets)

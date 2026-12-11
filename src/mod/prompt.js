@@ -197,12 +197,13 @@ async function readJson({ cli, env }, args, signal) {
  * @param {string[]} args - The command's arguments.
  * @param {AbortSignal} signal - Stops it at the check's deadline.
  * @returns {Promise<void>} Resolves once the command succeeds.
- * @throws {Error} When the command fails.
+ * @throws {Error} When the command fails, with the `kind` of a program that exited with an error when it answers with a failure.
  */
 async function runPluginCommand(inspection, args, signal) {
   /** The command's result. */
   const result = await runClaudeJson(inspection.cli, args, inspection.env, { signal })
-  if (result?.outcome && result.outcome !== 'ok') throw new Error(String(result.message ?? `\`claude ${args.join(' ')}\` didn't finish.`))
+  // A command that answers with a failure counts as one that exited with an error, so its reason code is `refused`.
+  if (result?.outcome && result.outcome !== 'ok') throw Object.assign(new Error(String(result.message ?? `\`claude ${args.join(' ')}\` didn't finish.`)), { kind: 'exited' })
 }
 
 /**
@@ -339,7 +340,7 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
   /**
    * Log a message the first time this window sees it.
-   * @param {'info' | 'warn' | 'error'} level - The level.
+   * @param {'debug' | 'info' | 'warn' | 'error'} level - The level.
    * @param {string} message - The message.
    * @returns {boolean} True when it was logged now.
    */
@@ -347,7 +348,7 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
     if (logged.has(message)) return false
 
     logged.add(message)
-    log[level](message)
+    log[level]?.(message)
 
     return true
   }
@@ -380,12 +381,17 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
   }
 
   /**
-   * Log the errors Claude Code reports for the mod, once each, without keeping their text.
+   * Log the errors Claude Code reports for the mod, once each, without keeping their text, which goes
+   * only to the debug level, since it can hold paths.
    * @param {import('./plan.js').InstalledMod | null} installed - The installed mod.
    * @returns {void}
    */
   const logModErrors = installed => {
-    if (installed?.errors.length) logOnce('warn', `Claude Code reports a problem with the Usage mod: ${installed.errors.join('; ')}`)
+    if (installed?.errors.length) {
+      logOnce('warn', installed.loadFailed ? 'Claude Code reports that the Usage mod’s marketplace failed to load.' : 'Claude Code reports a problem with the Usage mod.')
+      logOnce('debug', `Claude Code reports a problem with the Usage mod: ${installed.errors.join('; ')}`)
+    }
+
     if (installed?.otherErrors.length) logOnce('warn', `Claude Code reports errors of type ${installed.otherErrors.join(', ')} for the Usage mod, so Statumo leaves it as it is.`)
   }
 
@@ -431,10 +437,12 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
       try {
         await runPluginCommand(inspection, ['plugin', 'marketplace', 'add', bundledFolder], signal)
         marketplaceFolder = bundledFolder
-        log.info(`Pointed the Statumo marketplace at ${bundledFolder} (${plan.repoint}).`)
+        log.info(`Pointed the Statumo marketplace at this Statumo’s copy of the Usage mod (${plan.repoint}).`)
+        log.debug?.(`Pointed the Statumo marketplace at ${bundledFolder}.`)
       } catch (error) {
         signal.throwIfAborted()
-        failure = `Couldn't point the Statumo marketplace at ${bundledFolder}: ${describeError(error)}`
+        failure = `Couldn't point the Statumo marketplace at this Statumo’s copy of the Usage mod: ${programReason(error)}.`
+        log.debug?.(`Couldn't point the Statumo marketplace at ${bundledFolder}: ${describeError(error)}`)
       }
     }
 
@@ -449,7 +457,8 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
         await runPluginCommand(inspection, ['plugin', 'update', modId, '--scope', inspection.installed.scope], signal)
       } catch (error) {
         signal.throwIfAborted()
-        updateError = describeError(error)
+        updateError = `\`claude plugin update\` failed with ${programReason(error)}.`
+        log.debug?.(`\`claude plugin update\` failed: ${describeError(error)}`)
       }
     }
 
@@ -583,7 +592,9 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
       /** Why the check stopped. */
       const reason = controller.signal.aborted ? 'timeout' : programReason(error)
 
-      return saveAttempt(reason, reason === 'timeout' ? `The Usage mod check didn't finish in ${Math.round(deadlineMs / 60_000)} minutes, so Statumo tries again later.` : `Couldn't check the Usage mod: ${describeError(error)}`)
+      if (reason !== 'timeout') logOnce('debug', `Couldn't check the Usage mod: ${describeError(error)}`)
+
+      return saveAttempt(reason, reason === 'timeout' ? `The Usage mod check didn't finish in ${Math.round(deadlineMs / 60_000)} minutes, so Statumo tries again later.` : `Couldn't check the Usage mod: ${reason}.`)
     } finally {
       clearTimeout(timer)
       await state.set('startedAt', undefined)
@@ -647,7 +658,8 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
     try {
       await installNow(settings, state, controller.signal)
     } catch (error) {
-      log.error(`Couldn't install or update the Usage mod: ${describeError(error)}`)
+      log.error(error?.isOwnMessage ? describeError(error) : `Couldn't install or update the Usage mod: ${controller.signal.aborted ? 'timeout' : programReason(error)}.`)
+      log.debug?.(`Couldn't install or update the Usage mod: ${describeError(error)}`)
 
       /** The button the user chose. */
       const choice = await vscode.window.showErrorMessage(`Statumo couldn't install or update the Usage mod for Claude Code: ${controller.signal.aborted ? 'Claude Code didn\'t answer in time.' : describeError(error)}`, 'Show Log')
@@ -726,7 +738,7 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
     await saveFinished(state, inspection, result)
 
-    if (result.failure) throw new Error(result.failure)
+    if (result.failure) throw Object.assign(new Error(result.failure), { isOwnMessage: true })
 
     if (isNewer && !useBundled) return
 
@@ -776,7 +788,8 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
     try {
       await removeNow(settings, openState(settings))
     } catch (error) {
-      log.error(`Couldn't remove the Usage mod: ${describeError(error)}`)
+      log.error(`Couldn't remove the Usage mod: ${programReason(error)}.`)
+      log.debug?.(`Couldn't remove the Usage mod: ${describeError(error)}`)
 
       /** The button the user chose. */
       const choice = await vscode.window.showErrorMessage(`Statumo couldn't remove the Usage mod for Claude Code: ${describeError(error)}`, 'Show Log')
@@ -844,7 +857,8 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
           await runPluginCommand(before, args, signal)
         } catch (error) {
           signal.throwIfAborted()
-          log.warn(`\`claude ${args.join(' ')}\` failed: ${describeError(error)}`)
+          log.warn(`\`claude ${args.slice(0, 3).join(' ')}\` failed with ${programReason(error)}.`)
+          log.debug?.(`\`claude ${args.join(' ')}\` failed: ${describeError(error)}`)
         }
       }
 
@@ -919,9 +933,11 @@ function createModCheck({ context, log, machineId, now = Date.now, deadlineMs = 
 
     try {
       await rm(dataFolder, { recursive: true, force: true })
-      log.info(`Deleted ${dataFolder}.`)
+      log.info('Deleted the files the Usage mod wrote.')
+      log.debug?.(`Deleted ${dataFolder}.`)
     } catch (error) {
-      log.error(`Couldn't delete ${dataFolder}: ${describeError(error)}`)
+      log.error('Couldn\'t delete the files the Usage mod wrote.')
+      log.debug?.(`Couldn't delete ${dataFolder}: ${describeError(error)}`)
       void vscode.window.showErrorMessage(`Statumo couldn't delete ${dataFolder}: ${describeError(error)}`)
     }
   }

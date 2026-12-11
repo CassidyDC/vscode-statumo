@@ -110,4 +110,4 @@ async function fetchGeminiLimits(configured, signal, { timeoutMs = usageTimeoutM
   return judgeUsageAnswer(parseJson(stdout))
 }
 
-export { fetchGeminiLimits, minimumAgyVersion, newestCheckedAgyVersion }
+export { executable as findAgyProgram, fetchGeminiLimits, minimumAgyVersion, newestCheckedAgyVersion }

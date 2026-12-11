@@ -194,7 +194,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
     onChange: (status, home) => {
       if (shared) {
         lastWrite = lastWrite.then(() => shared.write(home, status)).catch(error => {
-          log.warn(`Couldn't share Codex usage: ${error.message}`)
+          log.warn('Couldn\'t share Codex usage with other windows.')
+          log.debug?.(`Couldn't share Codex usage: ${error.message}`)
         })
       }
 
@@ -207,6 +208,13 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
      * @returns {void}
      */
     warn: message => log.warn(message),
+
+    /**
+     * Log a failure's own text.
+     * @param {string} message - The text.
+     * @returns {void}
+     */
+    debug: message => log.debug?.(message),
   })
 
   /**
@@ -293,7 +301,7 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
         () => consumeReset(target.request, reset.creditId, reset.idempotencyKey),
       )
 
-      log.info(`Codex usage reset ${reset.creditId}: ${outcome ?? 'an outcome Statumo can’t read'}`)
+      log.info(`Codex usage reset: ${outcome ?? 'an outcome Statumo can’t read'}`)
 
       return outcome ? { kind: 'outcome', outcome } : { kind: 'unknown', reason: 'invalidResponse', isAnswer: true }
     } catch (error) {
@@ -301,8 +309,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
       const reason = error instanceof AppServerError ? error.reason : 'unexpected'
       const isNotSent = error instanceof AppServerError && (error.delivery === 'notSent' || (error.delivery === 'refused' && error.code === invalidRequestCode))
 
-      log.warn(`Codex usage reset ${reset.creditId} failed with ${reason}${isNotSent ? ' before it reached OpenAI' : ''}.`)
-      log.debug?.(`Codex usage reset ${reset.creditId}: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn(`Codex usage reset failed with ${reason}${isNotSent ? ' before it reached OpenAI' : ''}.`)
+      log.debug?.(`Codex usage reset: ${error instanceof Error ? error.message : String(error)}`)
 
       return isNotSent ? { kind: 'notSent', reason } : { kind: 'unknown', reason, isAnswer: false }
     }
@@ -321,7 +329,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
     const next = { ...reset, requests: [...reset.requests, { sentAt: now(), window: windowId, kind }] }
 
     await rewriteRememberedReset(filePath, next).catch(error => {
-      log.warn(`Couldn't save the time of a Codex usage reset request: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t save the time of a Codex usage reset request.')
+      log.debug?.(`Couldn't save the time of a Codex usage reset request: ${error instanceof Error ? error.message : String(error)}`)
     })
 
     return next
@@ -337,7 +346,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
     try {
       await forgetRememberedReset(filePath, idempotencyKey)
     } catch (error) {
-      log.warn(`Couldn't forget a Codex usage reset: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t forget a Codex usage reset.')
+      log.debug?.(`Couldn't forget a Codex usage reset: ${error instanceof Error ? error.message : String(error)}`)
       void vscode.window.showWarningMessage(resetMessages.cantWrite)
     }
   }
@@ -413,7 +423,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
     try {
       isRemembered = await createRememberedReset(filePath, reset)
     } catch (error) {
-      log.warn(`Couldn't save a Codex usage reset before using it: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t save a Codex usage reset before using it.')
+      log.debug?.(`Couldn't save a Codex usage reset before using it: ${error instanceof Error ? error.message : String(error)}`)
       void vscode.window.showWarningMessage(resetMessages.cantSave)
 
       return false
@@ -480,7 +491,8 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
     try {
       if (!await forgetDamagedReset(filePath, text)) void vscode.window.showWarningMessage(resetMessages.changed)
     } catch (error) {
-      log.warn(`Couldn't forget a Codex usage reset: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t forget a Codex usage reset.')
+      log.debug?.(`Couldn't forget a Codex usage reset: ${error instanceof Error ? error.message : String(error)}`)
       void vscode.window.showWarningMessage(resetMessages.cantWrite)
     }
   }

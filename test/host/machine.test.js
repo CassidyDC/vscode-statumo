@@ -55,7 +55,7 @@ test('leaves a machine ID file in a newer format alone, and keeps an ID for this
   assert.notEqual(ids[0], ids[1])
   assert.equal(await fs.readFile(path.join(storage, machineFileName), 'utf8'), text)
   assert.equal(warnings.length, 2)
-  assert.match(warnings[0], /newer format/)
+  assert.match(warnings[0], /newerFormat/)
 })
 
 test('keys state by machine and folder, without showing either', () => {

@@ -284,9 +284,11 @@ async function repairLaunchers(context, log) {
 
     try {
       await writeLauncher(filePath, script)
-      log.info(`Rewrote the ${kind === 'codex' ? 'Codex' : 'Gemini'} launcher at ${filePath} for the installed extensions.`)
+      log.info(`Rewrote the ${kind === 'codex' ? 'Codex' : 'Gemini'} launcher for the installed extensions.`)
+      log.debug?.(`Rewrote the launcher at ${filePath}.`)
     } catch (error) {
-      log.warn(`Couldn't rewrite the launcher at ${filePath}: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn(`Couldn't rewrite the ${kind === 'codex' ? 'Codex' : 'Gemini'} launcher.`)
+      log.debug?.(`Couldn't rewrite the launcher at ${filePath}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 }
@@ -407,7 +409,8 @@ async function setUpLaunchers(context, log) {
 
     await writeLauncher(paths.gemini, buildLauncher('gemini', installed))
   } catch (error) {
-    log.error(`Couldn't write the launchers: ${error instanceof Error ? error.message : String(error)}`)
+    log.error('Couldn\'t write the launchers.')
+    log.debug?.(`Couldn't write the launchers: ${error instanceof Error ? error.message : String(error)}`)
     void vscode.window.showErrorMessage(`Statumo couldn't write the launchers: ${error instanceof Error ? error.message : String(error)}`)
     return
   }
@@ -415,10 +418,11 @@ async function setUpLaunchers(context, log) {
   /** The Gemini `statusLine` command. */
   const geminiCommand = shellQuote(paths.gemini)
 
-  if (codexScript) log.info(`Wrote the Codex launcher. Set ${codexSetting} to ${paths.codex}`)
+  if (codexScript) log.info(`Wrote the Codex launcher. Set ${codexSetting} to the path Statumo shows.`)
   else log.info('Didn\'t write the Codex launcher, since the Codex extension, or the Codex CLI in it, isn\'t installed.')
 
-  log.info(`Wrote the Gemini launcher. Set Antigravity's statusLine command to ${geminiCommand}`)
+  log.info('Wrote the Gemini launcher. Set Antigravity\'s statusLine command to the command Statumo shows.')
+  log.debug?.(`Wrote the launchers: ${codexScript ? `${codexSetting} ${paths.codex}, ` : ''}statusLine ${geminiCommand}`)
 
   if (codexScript) await offerSyncException()
 

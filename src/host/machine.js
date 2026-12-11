@@ -28,10 +28,11 @@ const machineFileFormats = Object.freeze({ write: 1, oldest: 1, newest: 1 })
  * build can't read, the ID holds for this session only.
  * @param {string} storageFolder - Statumo's global storage folder.
  * @param {object} [options] - What to tell about a failure.
- * @param {(message: string) => void} [options.warn] - Logs why the ID holds for this session only.
+ * @param {(message: string) => void} [options.warn] - Logs why the ID holds for this session only, by its reason code.
+ * @param {(message: string) => void} [options.debug] - Logs the failure's own text, which can hold the file's path.
  * @returns {string} The machine's ID.
  */
-function readMachineId(storageFolder, { warn = () => {} } = {}) {
+function readMachineId(storageFolder, { warn = () => {}, debug = () => {} } = {}) {
   /** The machine ID file. */
   const filePath = path.join(storageFolder, machineFileName)
 
@@ -39,7 +40,8 @@ function readMachineId(storageFolder, { warn = () => {} } = {}) {
     return readIdFile(filePath)
   } catch (error) {
     if (error?.code !== 'ENOENT') {
-      warn(`Statumo couldn't read its machine ID, so state it keeps for each machine lasts only until it restarts: ${error instanceof Error ? error.message : String(error)}`)
+      warn(`Statumo couldn't read its machine ID (${idFileReason(error)}), so state it keeps for each machine lasts only until it restarts.`)
+      debug(`Statumo couldn't read its machine ID: ${error instanceof Error ? error.message : String(error)}`)
       return randomUUID()
     }
   }
@@ -60,7 +62,8 @@ function readMachineId(storageFolder, { warn = () => {} } = {}) {
       }
     }
 
-    warn(`Statumo couldn't save its machine ID, so state it keeps for each machine lasts only until it restarts: ${error instanceof Error ? error.message : String(error)}`)
+    warn('Statumo couldn\'t save its machine ID (unreadable), so state it keeps for each machine lasts only until it restarts.')
+    debug(`Statumo couldn't save its machine ID: ${error instanceof Error ? error.message : String(error)}`)
 
     return id
   }
@@ -79,9 +82,19 @@ function readIdFile(filePath) {
   /** How the file's format compares with what this build reads. */
   const format = judgeFormat(data, machineFileFormats)
 
-  if (format !== 'current') throw new Error(`The machine ID file is in a${format === 'newer' ? ' newer' : 'n unknown'} format.`)
-  if (typeof data.id !== 'string' || !data.id) throw new Error('The machine ID file holds no ID.')
+  if (format !== 'current') throw Object.assign(new Error(`The machine ID file is in a${format === 'newer' ? ' newer' : 'n unknown'} format.`), { reason: format === 'newer' ? 'newerFormat' : 'invalidResponse' })
+  if (typeof data.id !== 'string' || !data.id) throw Object.assign(new Error('The machine ID file holds no ID.'), { reason: 'invalidResponse' })
   return data.id
+}
+
+/**
+ * Give the reason code for a machine ID file that couldn't be read.
+ * @param {unknown} error - What reading it threw.
+ * @returns {import('../usage/reasons.js').ReasonCode} `newerFormat` or `invalidResponse` for a file in a format this build doesn't read, `invalidResponse` for one that isn't JSON or holds no ID, or `unreadable`.
+ */
+function idFileReason(error) {
+  if (error && typeof error === 'object' && 'reason' in error) return error.reason
+  return error instanceof SyntaxError || !(error && typeof error === 'object' && 'code' in error) ? 'invalidResponse' : 'unreadable'
 }
 
 /**

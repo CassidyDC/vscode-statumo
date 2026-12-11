@@ -23,14 +23,16 @@ import { reset, setConfiguration, statusBarItems } from './support/fake-vscode.j
  * @param {() => object} [options.readSettings] - Reads the settings, in place of settings with the tool turned on.
  * @param {(usage: object | null) => void} [options.render] - Runs before each render is counted, and may throw.
  * @param {() => number} [options.clock] - The loop's clock, which times each pass and read.
- * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], hides: number[], warnings: string[] }} The loop, and records of what it did.
+ * @param {() => object[]} [options.sources] - Lists the fake tool's inputs.
+ * @returns {{ loop: import('../src/refresh.js').RefreshLoop, reads: number[], renders: number[], hides: number[], warnings: string[], debugs: string[] }} The loop, and records of what it did.
  */
-function fakeLoop({ read, readSettings: readFakeSettings, render, clock } = {}) {
-  /** How many reads and renders ran, and which warnings were logged. */
+function fakeLoop({ read, readSettings: readFakeSettings, render, clock, sources } = {}) {
+  /** How many reads and renders ran, and which warnings and debug lines were logged. */
   const reads = [0]
   const renders = [0]
   const hides = [0]
   const warnings = []
+  const debugs = []
 
   /** The fake tool. */
   const tool = {
@@ -46,6 +48,7 @@ function fakeLoop({ read, readSettings: readFakeSettings, render, clock } = {}) 
       reads[0] += 1
       return read ? read(...args) : {}
     },
+    ...sources && { sources },
   }
 
   /** The fake tool's item. */
@@ -94,10 +97,19 @@ function fakeLoop({ read, readSettings: readFakeSettings, render, clock } = {}) 
       warn: message => {
         warnings.push(message)
       },
+
+      /**
+       * Record a debug line.
+       * @param {string} message - The line.
+       * @returns {void}
+       */
+      debug: message => {
+        debugs.push(message)
+      },
     },
     ...clock && { clock },
   })
-  return { loop, reads, renders, hides, warnings }
+  return { loop, reads, renders, hides, warnings, debugs }
 }
 
 test('folds refreshes asked for during a pass into one more pass', async () => {
@@ -262,9 +274,9 @@ test('times each pass and each tool\'s read, including one that rejects', async 
   loop.dispose()
 })
 
-test('logs a repeated read failure once', async () => {
+test('logs a repeated read failure once, by its reason code, with its own text only at the debug level', async () => {
   /** A loop whose reads always fail. */
-  const { loop, warnings } = fakeLoop({
+  const { loop, warnings, debugs } = fakeLoop({
     /**
      * Fail.
      * @returns {Promise<never>} A rejection.
@@ -276,7 +288,82 @@ test('logs a repeated read failure once', async () => {
   await loop.refresh()
   loop.dispose()
 
-  assert.deepEqual(warnings, ["Couldn't read Claude Code usage: broken"])
+  assert.deepEqual(warnings, ["Couldn't read Claude Code usage: unexpected."])
+  assert.deepEqual(debugs, ["Couldn't read Claude Code usage: broken"])
+})
+
+test('logs each input\'s new failure once by its name and reason code, again after it recovers, and not while a setting switches it off', async () => {
+  /** What the fake tool's one input says, pass by pass. */
+  const states = [
+    { reason: 'invalidResponse' },
+    { reason: 'invalidResponse' },
+    { reason: 'unreadable' },
+    { reason: null },
+    { reason: 'unreadable' },
+    { reason: 'timeout', isOff: true },
+  ]
+
+  /** The state the current pass lists. */
+  let current = states[0]
+
+  /** A loop over a tool with one input. */
+  const { loop, warnings } = fakeLoop({
+    /**
+     * List the input's state for this pass.
+     * @returns {object[]} The input.
+     */
+    sources: () => [{ id: 'limits', attemptedAt: new Date(), durationMs: null, succeededAt: null, readingAt: null, ...current }],
+  })
+
+  for (const state of states) {
+    current = state
+    await loop.refresh()
+  }
+
+  loop.dispose()
+
+  assert.deepEqual(warnings, [
+    'Claude Code input limits failed: invalidResponse.',
+    'Claude Code input limits failed: unreadable.',
+    'Claude Code input limits failed: unreadable.',
+  ])
+})
+
+test('gives each tool\'s last usage for the report, keeps it through a failed read, and clears it when a read gives nothing', async () => {
+  /** What the next read gives: a usage, a failure, or nothing. */
+  let next = 'usage'
+
+  /** The usage the read gives. */
+  const usage = { session: null, limits: { fiveHour: null, sevenDay: null, sevenDayFable: null }, plan: null, access: null }
+
+  /** A loop whose read follows `next`. */
+  const { loop } = fakeLoop({
+    /**
+     * Give the usage, fail, or give nothing.
+     * @returns {Promise<object | null>} The usage, or null.
+     */
+    read: async () => {
+      if (next === 'fail') throw new Error('broken')
+      return next === 'usage' ? usage : null
+    },
+  })
+
+  assert.equal(loop.lastUsage('claude'), null)
+
+  await loop.refresh()
+
+  assert.equal(loop.lastUsage('claude'), usage)
+
+  next = 'fail'
+  await loop.refresh()
+
+  assert.equal(loop.lastUsage('claude'), usage)
+
+  next = 'none'
+  await loop.refresh()
+  loop.dispose()
+
+  assert.equal(loop.lastUsage('claude'), null)
 })
 
 test('skips a pass whose settings read throws, logs it once, and draws on the next pass', async () => {
@@ -308,7 +395,7 @@ test('skips a pass whose settings read throws, logs it once, and draws on the ne
   loop.dispose()
 
   assert.deepEqual([reads[0], renders[0]], [1, 1])
-  assert.deepEqual(warnings, ['Couldn\'t read the settings or the workspace folders, so the items weren\'t refreshed: bad settings'])
+  assert.deepEqual(warnings, ['Couldn\'t read the settings or the workspace folders, so the items weren\'t refreshed.'])
 })
 
 test('logs each setting whose value was ignored once, and again once it is fixed and broken again', async () => {
@@ -365,7 +452,7 @@ test('logs a render that throws as a drawing failure, once, hides the item, and 
   loop.dispose()
 
   assert.equal(renders[0], 1)
-  assert.deepEqual(warnings, ['Couldn\'t draw Claude Code usage: bad drawing'])
+  assert.deepEqual(warnings, ['Couldn\'t draw Claude Code usage: unexpected.'])
 })
 
 test('rereads and redraws on the timer without a focus event', async t => {

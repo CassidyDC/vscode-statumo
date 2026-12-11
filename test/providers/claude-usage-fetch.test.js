@@ -85,11 +85,11 @@ test('Claude usage fetch: runs one fetch at a time, once per interval, and logs 
     onFetchingChange: active => fetching.push(active),
 
     /**
-     * Record the warning.
-     * @param {string} message - The warning.
+     * Record the failure, logged at the debug level.
+     * @param {string} message - The failure.
      * @returns {void}
      */
-    warn: message => warnings.push(message),
+    debug: message => warnings.push(message),
   })
 
   /** A state that's due for a fetch. */

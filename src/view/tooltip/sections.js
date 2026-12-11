@@ -34,6 +34,17 @@ function sectionNote(text) {
 }
 
 /**
+ * Build a note on the tool's sources, with a link to the diagnostics report when the note asks for one.
+ * @param {import('../notes.js').SourceNote} note - The note.
+ * @returns {string} The note's HTML.
+ */
+function sourceNote(note) {
+  if (!note.linksReport) return sectionNote(note.text)
+
+  return `<p><em>${dim(escapeHtml(note.text))}</em> ${commandLink(commandIds.showDiagnostics, 'Show diagnostics', 'Open the integration diagnostics report, which you can attach to an issue')}</p>`
+}
+
+/**
  * Build the tooltip section for the session's context. A session idle for longer than the cut-off
  * shows no context, with how long ago it was last used.
  * @param {import('../../usage/model.js').SessionReading | null} session - The workspace's session.
@@ -168,11 +179,12 @@ function planLabel({ plan, access = null }) {
  * read time is left out when it shows the same age as the chat's activity, since one turn usually
  * writes both. The Fable limit gets its own read time when it comes from an older reading than the
  * other limits. Each time is the one its reading was observed. Any notes on readings a failed source
- * left older follow the table.
+ * left older follow the table, and one for a source that gave data Statumo can't read links to the
+ * diagnostics report.
  * @param {import('../../usage/model.js').ToolUsage} usage - The tool's readings.
  * @param {Date} now - The current time.
  * @param {import('../../usage/activity.js').Activity} [activity] - What the session is doing.
- * @param {readonly string[]} [notes] - The notes on the tool's sources, unescaped.
+ * @param {readonly import('../notes.js').SourceNote[]} [notes] - The notes on the tool's sources.
  * @returns {string} The footer's HTML, or an empty string when there are no details or notes.
  */
 function footerSection(usage, now, activity = null, notes = []) {
@@ -209,7 +221,7 @@ function footerSection(usage, now, activity = null, notes = []) {
   /** The footer's table, when it has rows. */
   const table = rows.length ? `<table>${gapRow(3)}${rows.join('')}${gapRow(3, footerEndGap)}</table>` : ''
 
-  return table + notes.map(sectionNote).join('')
+  return table + notes.map(sourceNote).join('')
 }
 
 export { contextSection, footerSection, limitSection, resetSection }

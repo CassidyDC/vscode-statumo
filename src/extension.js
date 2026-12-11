@@ -8,6 +8,7 @@ import path from 'node:path'
 import * as vscode from 'vscode'
 import { createClaudeUsage } from './host/claude-usage.js'
 import { createCodexResets } from './host/codex-resets.js'
+import { createDiagnostics } from './host/diagnostics.js'
 import { createGeminiUsage } from './host/gemini-usage.js'
 import { commandIds } from './commands.js'
 import { createTools } from './providers/index.js'
@@ -63,6 +64,13 @@ const startupTasks = {
    */
   checkClaudeMod: (modCheck, trigger) => modCheck.check(trigger),
 }
+
+/**
+ * Describe an error for the log's debug level, where its own text, which can hold paths, belongs.
+ * @param {unknown} error - The error.
+ * @returns {string} Its message.
+ */
+const describeError = error => (error instanceof Error ? error.message : String(error))
 
 /**
  * A controller that failed to set up, kept for the diagnostics that report it.
@@ -219,6 +227,13 @@ function activate(context) {
      * @returns {void}
      */
     warn: message => log.warn(message),
+
+    /**
+     * Log the failure's own text.
+     * @param {string} message - The text.
+     * @returns {void}
+     */
+    debug: message => log.debug(message),
   })
 
   /** The Usage mod check, which keeps its state for each machine and Claude config folder. */
@@ -229,7 +244,10 @@ function activate(context) {
    * @param {'start' | 'focus'} trigger - What asks for the check.
    * @returns {void}
    */
-  const checkClaudeMod = trigger => void startupTasks.checkClaudeMod(modCheck, trigger).catch(error => log.warn(`Couldn't check the Usage mod: ${error instanceof Error ? error.message : String(error)}`))
+  const checkClaudeMod = trigger => void startupTasks.checkClaudeMod(modCheck, trigger).catch(error => {
+    log.warn('Couldn\'t check the Usage mod: unexpected.')
+    log.debug(`Couldn't check the Usage mod: ${describeError(error)}`)
+  })
 
   /**
    * The controllers that failed to set up, by name, for the diagnostics to report.
@@ -251,7 +269,8 @@ function activate(context) {
     try {
       return create()
     } catch (error) {
-      log.error(`Couldn't set up ${label}, so it reports nothing until Statumo restarts: ${error instanceof Error ? error.message : String(error)}`)
+      log.error(`Couldn't set up ${label}, so it reports nothing until Statumo restarts: unexpected.`)
+      log.debug(`Couldn't set up ${label}: ${describeError(error)}`)
 
       /** The setup failure. */
       const failure = { reason: 'unexpected', attemptedAt: new Date() }
@@ -387,6 +406,9 @@ function activate(context) {
     log,
   })
 
+  /** The diagnostics report, which reads what the loop and the Usage mod check last found. */
+  const diagnostics = createDiagnostics({ context, loop, tools, readSettings, claudeVersion: claudeUsage.claudeVersion, machineId, log })
+
   /**
    * Delete old Claude session files and Gemini status-line readings, logging rather than failing,
    * and pruning each even when the other fails.
@@ -402,7 +424,8 @@ function activate(context) {
       })
       if (deleted) log.info(`Deleted ${deleted} old Claude session and status files.`)
     } catch (error) {
-      log.warn(`Couldn't prune Claude session files: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t prune Claude session files.')
+      log.debug(`Couldn't prune Claude session files: ${describeError(error)}`)
     }
 
     try {
@@ -413,7 +436,8 @@ function activate(context) {
       })
       if (deleted) log.info(`Deleted ${deleted} old Gemini status-line readings.`)
     } catch (error) {
-      log.warn(`Couldn't prune Gemini status-line readings: ${error instanceof Error ? error.message : String(error)}`)
+      log.warn('Couldn\'t prune Gemini status-line readings.')
+      log.debug(`Couldn't prune Gemini status-line readings: ${describeError(error)}`)
     }
   }
 
@@ -470,6 +494,7 @@ function activate(context) {
     codexResets,
     codexWaiting,
     geminiUsage,
+    diagnostics,
     {
       /**
        * Stop pruning old Claude session files.
@@ -486,6 +511,8 @@ function activate(context) {
     vscode.commands.registerCommand(commandIds.installClaudeMod, () => modCheck.install()),
     vscode.commands.registerCommand(commandIds.removeClaudeMod, () => modCheck.remove()),
     vscode.commands.registerCommand(commandIds.setUpLaunchers, () => setUpLaunchers(context, log)),
+    vscode.commands.registerCommand(commandIds.showDiagnostics, () => diagnostics.show()),
+    vscode.commands.registerCommand(commandIds.reportIssue, uri => diagnostics.reportIssue(uri)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('statumo')) return
 
@@ -513,7 +540,10 @@ function activate(context) {
   void loop.refresh()
   void codexResets.readIfOld()
   checkClaudeMod('start')
-  void startupTasks.repairLaunchers(context, log).catch(error => log.warn(`Couldn't check the launchers: ${error instanceof Error ? error.message : String(error)}`))
+  void startupTasks.repairLaunchers(context, log).catch(error => {
+    log.warn('Couldn\'t check the launchers.')
+    log.debug(`Couldn't check the launchers: ${describeError(error)}`)
+  })
 }
 
 /**

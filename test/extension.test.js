@@ -10,10 +10,12 @@ import path from 'node:path'
 import { after, afterEach, beforeEach, test } from 'node:test'
 import { commandIds } from '../src/commands.js'
 import { activate, controllerFactories, deactivate, startupTasks } from '../src/extension.js'
+import { fileURLToPath } from 'node:url'
+import { issueReporterCommand, programLocators } from '../src/host/diagnostics.js'
 import { isOwnLauncher, launcherPath, nodePathKey } from '../src/host/launchers.js'
 import { emptyLimits } from '../src/usage/model.js'
-import { codexPlatform, writeFakeExtension } from './support/fake-programs.js'
-import { ConfigurationTarget, ExtensionMode, answerWith, callsTo, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems } from './support/fake-vscode.js'
+import { codexPlatform, writeFakeClaude, writeFakeExtension } from './support/fake-programs.js'
+import { ConfigurationTarget, ExtensionMode, answerWith, builtInCommands, callsTo, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, workspace } from './support/fake-vscode.js'
 
 /**
  * A temporary folder for the Claude and Codex profiles and Statumo's storage.
@@ -90,6 +92,18 @@ const standInFactories = {
     summarizeResets: () => null,
 
     /**
+     * Give no Claude Code version.
+     * @returns {null} Nothing.
+     */
+    claudeVersion: () => null,
+
+    /**
+     * List no inputs.
+     * @returns {object[]} None.
+     */
+    sources: () => [],
+
+    /**
      * Record the fetch.
      * @returns {Promise<void>} Resolves at once.
      */
@@ -126,6 +140,12 @@ const standInFactories = {
     useReset: async () => recordCall('codexResets', 'useReset'),
 
     /**
+     * List no inputs.
+     * @returns {object[]} None.
+     */
+    sources: () => [],
+
+    /**
      * Do nothing.
      * @returns {void}
      */
@@ -148,6 +168,12 @@ const standInFactories = {
      * @returns {null} Nothing.
      */
     latest: () => null,
+
+    /**
+     * List no inputs.
+     * @returns {object[]} None.
+     */
+    sources: () => [],
 
     /**
      * Do nothing.
@@ -193,6 +219,12 @@ const standInFactories = {
      * @returns {Promise<void>} Resolves at once.
      */
     refreshIfDue: async () => {},
+
+    /**
+     * List no inputs.
+     * @returns {object[]} None.
+     */
+    sources: () => [],
 
     /**
      * Do nothing.
@@ -284,7 +316,8 @@ for (const failing of Object.keys(standInFactories)) {
     assert.deepEqual([...registeredCommands.keys()].sort(), Object.values(commandIds).sort())
     assert.equal(statusBarItems.length, 3)
     assert.equal(log.lines.filter(([level]) => level === 'error').length, 1)
-    assert.match(log.lines.find(([level]) => level === 'error')[1], /^Couldn't set up .+, so it reports nothing until Statumo restarts: setup broke$/)
+    assert.match(log.lines.find(([level]) => level === 'error')[1], /^Couldn't set up .+, so it reports nothing until Statumo restarts: unexpected\.$/)
+    assert.ok(log.lines.some(([level, message]) => level === 'debug' && message.endsWith(': setup broke')))
 
     if (failing !== 'createCodexWaiting') assert.ok(controllerCalls.get('codexWaiting')?.includes('setHome'))
 
@@ -495,4 +528,164 @@ test('checks the Usage mod at the start, when a window gains focus, and when the
   assert.deepEqual(modChecks, ['start', 'focus', 'start', 'start'])
   assert.equal(machineFile.version, 1)
   assert.match(machineFile.id, /^[0-9a-f-]{36}$/)
+})
+
+/**
+ * Show the diagnostics report.
+ * @returns {Promise<{ uri: import('./support/fake-vscode.js').Uri, getText: () => string }>} The report's document.
+ */
+async function showDiagnostics() {
+  await registeredCommands.get(commandIds.showDiagnostics)()
+
+  return callsTo('showTextDocument').at(-1)[0]
+}
+
+test('opens the issue reporter with the report, and copies the report with where to paste it when feedback is off, the reporter is missing, or it fails', async t => {
+  /** The real program locators, put back after the test, which finds no program, so nothing on the PATH runs. */
+  const realLocators = { ...programLocators }
+
+  t.after(() => Object.assign(programLocators, realLocators))
+
+  for (const id of Object.keys(programLocators)) {
+    /**
+     * Find no program.
+     * @returns {Promise<null>} Nothing.
+     */
+    programLocators[id] = async () => null
+  }
+
+  await activateStatumo()
+
+  /** The report's document, and its text. */
+  const document = await showDiagnostics()
+  const report = document.getText()
+
+  assert.equal(document.uri.scheme, 'statumo-diagnostics')
+  assert.match(report, /^# Statumo Integration Diagnostics\n/)
+  assert.match(report, /\| Claude Code \| None: notFound \|/)
+  assert.deepEqual(callsTo('showTextDocument').at(-1)[1], { preview: false })
+
+  await registeredCommands.get(commandIds.reportIssue)(document.uri)
+
+  assert.deepEqual(callsTo('executeCommand').at(-1), [issueReporterCommand, { extensionId: 'jacobcassidy.statumo', issueBody: report }])
+  assert.deepEqual(callsTo('clipboard.writeText'), [])
+
+  /**
+   * Report an issue from the report's button, choosing to open a new issue, and give where the report went.
+   * @returns {Promise<{ copied: unknown[] | undefined, message: unknown, opened: unknown[] | undefined }>} What was copied, said and opened.
+   */
+  const reportCopied = async () => {
+    answerWith('showInformationMessage', 'Open New Issue')
+    await registeredCommands.get(commandIds.reportIssue)(document.uri)
+
+    return { copied: callsTo('clipboard.writeText').at(-1), message: callsTo('showInformationMessage').at(-1)?.[0], opened: callsTo('openExternal').at(-1) }
+  }
+
+  /** What each fallback did, with feedback off, then with no reporter, then with a reporter that fails. */
+  const results = []
+
+  setConfiguration({ 'telemetry.feedback.enabled': false })
+  results.push(await reportCopied())
+  setConfiguration({ 'telemetry.feedback.enabled': true })
+  builtInCommands.clear()
+  results.push(await reportCopied())
+  builtInCommands.add(issueReporterCommand)
+  registeredCommands.set(issueReporterCommand, () => {
+    throw new Error('The reporter broke.')
+  })
+
+  results.push(await reportCopied())
+  registeredCommands.delete(issueReporterCommand)
+
+  assert.equal(callsTo('clipboard.writeText').length, 3)
+
+  for (const { copied, message, opened } of results) {
+    assert.deepEqual(copied, [report])
+    assert.equal(message, 'Statumo copied the diagnostics report to the clipboard. Paste it into a new issue at https://github.com/CassidyDC/vscode-statumo/issues.')
+    assert.deepEqual(opened, ['https://github.com/CassidyDC/vscode-statumo/issues/new'])
+  }
+})
+
+test('keeps paths, email addresses, IDs, tokens and chat titles out of the diagnostics report and the log at its default levels, and lists a provider with no usage', { skip: process.platform === 'win32' }, async () => {
+  /** A recognizable string of each kind, which each input holds. */
+  const secrets = { path: 'SECRET-PATH-7f3a', email: 'secret.person@example.com', id: 'acct-SECRET-ID-91c2', token: 'sk-ant-SECRET-TOKEN-55e1', title: 'SECRET CHAT TITLE 0b7d' }
+
+  /** The folders: everything sits in a folder whose path holds the secret path. */
+  const base = path.join(root, secrets.path)
+  const claudeFolder = path.join(base, 'claude')
+  const codexHome = path.join(base, 'codex')
+  const work = path.join(base, 'work')
+  const transcript = path.join(claudeFolder, 'projects', 'work', 'session.jsonl')
+  const extensionsFolder = path.join(base, 'extensions')
+
+  /** The text every program and file adds, so a raw message would carry the secrets. */
+  const leak = `${secrets.path} ${secrets.email} ${secrets.id} ${secrets.token} ${secrets.title} ${base}`
+
+  await fs.mkdir(path.join(claudeFolder, 'statumo', 'sessions'), { recursive: true })
+  await fs.mkdir(path.dirname(transcript), { recursive: true })
+  await fs.mkdir(codexHome, { recursive: true })
+  await fs.mkdir(work, { recursive: true })
+  await fs.writeFile(path.join(claudeFolder, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: secrets.id, emailAddress: secrets.email, organizationType: 'claude_max' }, primaryApiKey: secrets.token }))
+  await fs.writeFile(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: leak } })}\n`)
+  await fs.writeFile(path.join(claudeFolder, 'statumo', 'sessions', 'session.json'), JSON.stringify({ version: 1, cwd: work, title: secrets.title, transcriptPath: transcript, context: { tokens: 1000, window: 200_000, percent: 1 } }))
+  await fs.writeFile(path.join(claudeFolder, 'statumo', 'limits.json'), `{not json ${leak}`)
+  await fs.writeFile(path.join(codexHome, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { account_id: secrets.id, id_token: secrets.token, access_token: secrets.token } }))
+
+  /** A Claude Code that lists the mod with a load error naming the secrets, a Codex CLI that prints them beside its version, and an `agy` that fails with them. */
+  const claudeExtension = await writeFakeExtension(extensionsFolder, 'anthropic.claude-code', path.join('resources', 'native-binary', 'claude'), filePath => writeFakeClaude(filePath, {
+    logPath: path.join(base, 'claude.log'),
+    version: '2.1.340',
+    state: { pluginListOutput: [{ id: 'usage@statumo', version: '0.5.0', scope: 'user', errors: [`Marketplace statumo failed to load: ${leak}`], errorDetails: [{ type: 'marketplace-load-failed', marketplace: 'statumo' }] }] },
+  }))
+
+  /** The Codex extension, and the `agy` program. */
+  const codexExtension = await writeFakeExtension(extensionsFolder, 'openai.chatgpt', path.join('bin', codexPlatform, 'codex'), filePath => fs.writeFile(filePath, `#!/bin/sh\necho "codex-cli 0.175.0 ${leak}"\n`, { mode: 0o755 }))
+  const agy = path.join(base, 'agy')
+
+  await fs.writeFile(agy, `#!/bin/sh\necho "${leak}" >&2\nexit 1\n`, { mode: 0o755 })
+  setExtension('anthropic.claude-code', claudeExtension)
+  setExtension('openai.chatgpt', codexExtension)
+  setConfiguration({ 'statumo.claude.configDirectory': claudeFolder, 'statumo.codex.homeDirectory': codexHome, 'statumo.gemini.cliPath': agy })
+  workspace.workspaceFolders = [{ uri: { fsPath: work } }]
+
+  /** The Usage mod checks started, which run the fake Claude Code. */
+  const checks = []
+
+  /**
+   * Run the real check, keeping its promise.
+   * @param {...unknown} args - The check's arguments.
+   * @returns {Promise<void>} The check.
+   */
+  startupTasks.checkClaudeMod = (...args) => {
+    /** The check. */
+    const check = realStartupTasks.checkClaudeMod(...args)
+
+    checks.push(check)
+
+    return check
+  }
+
+  await activateStatumo({ extensionPath: fileURLToPath(new URL('..', import.meta.url)), globalStoragePath: path.join(base, 'storage') })
+  await Promise.all(checks)
+  await registeredCommands.get(commandIds.refresh)()
+
+  /** The report, and the log's lines at each level. */
+  const report = (await showDiagnostics()).getText()
+  const { lines } = outputChannels[0]
+  const shown = lines.filter(([level]) => level !== 'debug' && level !== 'trace').map(([, message]) => message)
+  const debugs = lines.filter(([level]) => level === 'debug').map(([, message]) => message)
+
+  for (const secret of [...Object.values(secrets), root]) {
+    assert.ok(!report.includes(secret), `the report holds ${secret}`)
+    assert.deepEqual(shown.filter(message => message.includes(secret)), [], `the log holds ${secret}`)
+  }
+
+  assert.ok(debugs.some(message => message.includes(secrets.path)), 'the debug level keeps the raw text')
+  assert.ok(shown.includes('Claude Code input limits failed: invalidResponse.'))
+  assert.match(report, /\| Claude Code \| 2\.1\.340 \| 2\.1\.333 \| Newer than Statumo was checked with \|/)
+  assert.match(report, /\| Codex CLI \| 0\.175\.0 \|/)
+  assert.match(report, /\| Antigravity CLI \| None: refused \|/)
+  assert.match(report, /\| `limits` \| Usage mod limits file \| No \| .* \| invalidResponse \|/)
+  assert.match(report, /- Failed to load at that check: yes/)
+  assert.match(report, /\n## Codex\n\nThe item has no usage to show\.\n/)
 })

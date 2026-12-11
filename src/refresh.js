@@ -2,7 +2,8 @@
  * Refresh loop.
  * @file Re-read every tool's usage and redraw its item on a timer and on demand, one pass at a time,
  * redrawing the last usage against the current clock when a read fails, keeping a failure to read
- * the settings or to draw an item from stopping the loop, and timing each pass and each tool's read.
+ * the settings or to draw an item from stopping the loop, timing each pass and each tool's read, and
+ * logging each input's new failure by its name and reason code.
  */
 
 import { keepUsage } from './usage/model.js'
@@ -36,6 +37,7 @@ const refreshIntervalMs = 3000
  * @property {(toolId: string) => ReadFailure | null} readFailure - Gives a tool's last read failure, or null once a read succeeds.
  * @property {(toolId: string, settings?: import('./settings.js').Settings) => import('./usage/sources.js').SourceState[]} sources - Lists what the tool last tried with each input: first its read as a whole, as `read`, then each input the tool reads.
  * @property {() => PassTiming | null} lastPass - Gives when the last pass that read the tools began and how long it took, or null before the first.
+ * @property {(toolId: string) => import('./usage/model.js').ToolUsage | null} lastUsage - Gives the tool's last usage that a read gave, which a failed read redraws, or null when there's none, for the diagnostics report.
  * @property {() => void} dispose - Stops the timer and any pass that's running, so nothing is redrawn afterward.
  */
 
@@ -49,14 +51,15 @@ const refreshIntervalMs = 3000
  * waits, working chats, idle context, and limits past their reset expire as they would. Otherwise the
  * item is hidden. A throw while drawing is logged as a drawing failure, apart from read failures, and
  * hides the item. A pass that can't read the settings or the workspace folders is skipped, and the
- * next pass tries again. Each new failure message, and each setting whose value was ignored, is
- * logged once.
+ * next pass tries again. Each new failure, and each setting whose value was ignored, is logged once.
+ * At the default levels the log names the tool or input and its reason code, never a failure's own
+ * text, which can hold paths, and that text goes to the debug level.
  * @param {object} options - What to refresh, and where its inputs come from.
  * @param {import('./providers/index.js').Tool[]} options.tools - The tools.
  * @param {Map<string, import('./view/status-item.js').StatusItem>} options.items - Each tool's item, by tool id.
  * @param {() => import('./settings.js').Settings} options.readSettings - Reads the current settings.
  * @param {() => string[]} options.readFolders - Reads the workspace folders' paths.
- * @param {{ warn: (message: string) => void }} options.log - Where failures and ignored settings are logged.
+ * @param {{ warn: (message: string) => void, debug?: (message: string) => void }} options.log - Where failures and ignored settings are logged, with each failure's own text at the debug level.
  * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each pass and each tool's read.
  * @returns {RefreshLoop} The loop.
  */
@@ -75,6 +78,9 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
   /** Each tool's last read failure, and when its last read that succeeded began, by tool id. */
   const failures = new Map()
   const succeededAt = new Map()
+
+  /** The reason code each tool's input last failed with, as logged, by tool id and input name. */
+  const loggedReasons = new Map()
 
   /** Each tool's read as a whole, as an input with its last attempt, how long it took, success, reading, and failure. */
   const reads = new Map(tools.map(tool => [tool.id, createSourceTracker(['read'])]))
@@ -102,8 +108,32 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
   }
 
   /**
+   * Log each of a tool's inputs whose last attempt newly failed, once for each new reason, by the
+   * input's name and the reason code. An input a setting switched off isn't failing, and the read as
+   * a whole has its own line.
+   * @param {import('./providers/index.js').Tool} tool - The tool.
+   * @param {readonly import('./usage/sources.js').SourceState[]} sources - What the tool last tried with each input.
+   * @returns {void}
+   */
+  function logInputFailures(tool, sources) {
+    for (const state of sources) {
+      if (state.id === 'read') continue
+
+      /** The input's key, and the reason it fails with now. */
+      const key = `${tool.id}.${state.id}`
+      const reason = state.isOff ? null : state.reason
+
+      if (reason && loggedReasons.get(key) !== reason) log.warn(`${tool.name} input ${state.id} failed: ${reason}.`)
+
+      if (reason) loggedReasons.set(key, reason)
+      else loggedReasons.delete(key)
+    }
+  }
+
+  /**
    * Draw a tool's item with its sources, or hide it and log a new drawing failure message once when
-   * preparing the usage, listing the sources, or drawing it throws.
+   * preparing the usage, listing the sources, or drawing it throws. Each input's new failure is logged
+   * once too.
    * @param {import('./providers/index.js').Tool} tool - The tool.
    * @param {import('./view/status-item.js').StatusItem} item - The tool's item.
    * @param {() => import('./usage/model.js').ToolUsage | null} prepare - Gives the usage to draw.
@@ -113,13 +143,20 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
    */
   function draw(tool, item, prepare, settings, now) {
     try {
-      item.render(prepare(), settings, now, toolSources(tool, settings))
+      /** What the tool last tried with each input. */
+      const sources = toolSources(tool, settings)
+
+      logInputFailures(tool, sources)
+      item.render(prepare(), settings, now, sources)
       lastDrawErrors.delete(tool.id)
     } catch (error) {
       /** The failure's message. */
       const message = error instanceof Error ? error.message : String(error)
 
-      if (lastDrawErrors.get(tool.id) !== message) log.warn(`Couldn't draw ${tool.name} usage: ${message}`)
+      if (lastDrawErrors.get(tool.id) !== message) {
+        log.warn(`Couldn't draw ${tool.name} usage: unexpected.`)
+        log.debug?.(`Couldn't draw ${tool.name} usage: ${message}`)
+      }
 
       lastDrawErrors.set(tool.id, message)
       item.hide()
@@ -156,7 +193,10 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
       /** The failure's message. */
       const message = error instanceof Error ? error.message : String(error)
 
-      if (lastErrors.get(tool.id) !== message) log.warn(`Couldn't read ${tool.name} usage: ${message}`)
+      if (lastErrors.get(tool.id) !== message) {
+        log.warn(`Couldn't read ${tool.name} usage: unexpected.`)
+        log.debug?.(`Couldn't read ${tool.name} usage: ${message}`)
+      }
 
       lastErrors.set(tool.id, message)
       failures.set(tool.id, { reason: 'unexpected', attemptedAt: now, succeededAt: succeededAt.get(tool.id) ?? null })
@@ -225,9 +265,13 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
       /** The failure's message. */
       const message = error instanceof Error ? error.message : String(error)
 
-      if (lastPassError !== message) log.warn(`Couldn't read the settings or the workspace folders, so the items weren't refreshed: ${message}`)
+      if (lastPassError !== message) {
+        log.warn('Couldn\'t read the settings or the workspace folders, so the items weren\'t refreshed.')
+        log.debug?.(`Couldn't read the settings or the workspace folders: ${message}`)
+      }
 
       lastPassError = message
+
       return null
     }
   }
@@ -310,6 +354,14 @@ function startRefreshLoop({ tools, items, readSettings, readFolders, log, clock 
      * @returns {PassTiming | null} The pass, or null before the first.
      */
     lastPass: () => lastPass && { ...lastPass },
+
+    /**
+     * Give a tool's last usage that a read gave, which a failed read redraws while the folders and
+     * the tool's profile are unchanged.
+     * @param {string} toolId - The tool's id.
+     * @returns {import('./usage/model.js').ToolUsage | null} The usage, or null when the last read gave nothing or none has.
+     */
+    lastUsage: toolId => kept.get(toolId)?.usage ?? null,
 
     /**
      * Stop the refresh timer, and keep a pass that's running from drawing.

@@ -46,6 +46,18 @@ const outputChannels = []
 const registeredCommands = new Map()
 
 /**
+ * The registered text document content providers, by URI scheme.
+ * @type {Map<string, { provideTextDocumentContent: (uri: Uri) => string }>}
+ */
+const contentProviders = new Map()
+
+/**
+ * The commands VS Code itself registers, which `commands.getCommands` lists beside Statumo's. Tests change it.
+ * @type {Set<string>}
+ */
+const builtInCommands = new Set(['workbench.action.openIssueReporter'])
+
+/**
  * The listeners of each event, by the event's name, such as `workspace.onDidChangeConfiguration`.
  * @type {Map<string, Set<(value: unknown) => unknown>>}
  */
@@ -149,11 +161,15 @@ function fire(name, value) {
 }
 
 /**
- * Clear every call, answer, setting, extension, item, output channel, command, listener and
- * workspace folder, and give the window focus again, between tests.
+ * Clear every call, answer, setting, extension, item, output channel, command, content provider,
+ * listener and workspace folder, give the window focus again, and put back VS Code's own commands,
+ * between tests.
  * @returns {void}
  */
 function reset() {
+  contentProviders.clear()
+  builtInCommands.clear()
+  builtInCommands.add('workbench.action.openIssueReporter')
   calls.length = 0
   answers.clear()
   configuration.clear()
@@ -165,6 +181,61 @@ function reset() {
   workspace.workspaceFolders = undefined
   window.state.focused = true
 }
+
+/**
+ * A URI, kept as its parts.
+ */
+class Uri {
+  /**
+   * Make a URI from its parts.
+   * @param {{ scheme: string, path?: string, query?: string }} parts - Its scheme, path and query.
+   */
+  constructor({ scheme, path = '', query = '' }) {
+    /** The scheme. */
+    this.scheme = scheme
+
+    /** The path. */
+    this.path = path
+
+    /** The query. */
+    this.query = query
+  }
+
+  /**
+   * Make a URI from its parts.
+   * @param {{ scheme: string, path?: string, query?: string }} parts - Its scheme, path and query.
+   * @returns {Uri} The URI.
+   */
+  static from(parts) {
+    return new Uri(parts)
+  }
+
+  /**
+   * Parse a URI.
+   * @param {string} text - The URI.
+   * @returns {Uri} The URI.
+   */
+  static parse(text) {
+    /** The scheme, and the rest. */
+    const [scheme, ...rest] = text.split(':')
+
+    return new Uri({ scheme, path: rest.join(':') })
+  }
+
+  /**
+   * Give the URI as text.
+   * @returns {string} The URI.
+   */
+  toString() {
+    return `${this.scheme}:${this.path}${this.query ? `?${this.query}` : ''}`
+  }
+}
+
+/**
+ * The VS Code version the fake reports.
+ * @type {string}
+ */
+const version = '1.101.0'
 
 /**
  * A theme color, kept by id.
@@ -417,6 +488,17 @@ const window = {
   },
 
   /**
+   * Show a document, recording it.
+   * @param {{ uri: Uri, getText: () => string }} document - The document.
+   * @param {object} [options] - How to show it.
+   * @returns {Promise<object>} The editor.
+   */
+  showTextDocument: async (document, options) => {
+    record('showTextDocument', [document, options])
+    return { document }
+  },
+
+  /**
    * Run a task with progress, recording the progress it reports.
    * @param {object} options - Where the progress shows, and its title.
    * @param {(progress: { report: (value: object) => void }) => Promise<unknown>} task - The task.
@@ -475,6 +557,53 @@ const workspace = {
    */
   workspaceFolders: undefined,
 
+  /**
+   * Register a content provider for a URI scheme.
+   * @param {string} scheme - The scheme.
+   * @param {{ provideTextDocumentContent: (uri: Uri) => string }} provider - The provider.
+   * @returns {{ dispose: () => void }} Removes the provider.
+   */
+  registerTextDocumentContentProvider: (scheme, provider) => {
+    record('registerTextDocumentContentProvider', [scheme])
+    contentProviders.set(scheme, provider)
+
+    return {
+      /**
+       * Remove the provider.
+       * @returns {void}
+       */
+      dispose: () => contentProviders.delete(scheme),
+    }
+  },
+
+  /**
+   * Open a document from its scheme's content provider.
+   * @param {Uri} uri - The document's URI.
+   * @returns {Promise<{ uri: Uri, getText: () => string }>} The document.
+   * @throws {Error} When no provider serves the scheme.
+   */
+  openTextDocument: async uri => {
+    record('openTextDocument', [uri])
+
+    /** The scheme's provider. */
+    const provider = contentProviders.get(uri.scheme)
+
+    if (!provider) throw new Error(`No content provider for ${uri.scheme}.`)
+
+    /** The document's text. */
+    const text = provider.provideTextDocumentContent(uri)
+
+    return {
+      uri,
+
+      /**
+       * Give the document's text.
+       * @returns {string} The text.
+       */
+      getText: () => text,
+    }
+  },
+
   /** Listen for a settings change, which tests fire as `workspace.onDidChangeConfiguration`. */
   onDidChangeConfiguration: fakeEvent('workspace.onDidChangeConfiguration'),
 
@@ -515,6 +644,12 @@ const commands = {
     record('executeCommand', [id, ...args])
     return registeredCommands.get(id)?.(...args)
   },
+
+  /**
+   * List every command: VS Code's own that the test keeps, and the registered ones.
+   * @returns {Promise<string[]>} The commands' ids.
+   */
+  getCommands: async () => [...builtInCommands, ...registeredCommands.keys()],
 }
 
 /**
@@ -536,6 +671,19 @@ const env = {
      */
     writeText: async text => record('clipboard.writeText', [text]),
   },
+
+  /** The kind of remote the window runs in, or undefined for a local window. */
+  remoteName: undefined,
+
+  /**
+   * Record a link opened outside VS Code.
+   * @param {Uri} uri - The link.
+   * @returns {Promise<boolean>} True, as when it opened.
+   */
+  openExternal: async uri => {
+    record('openExternal', [uri.toString()])
+    return true
+  },
 }
 
 /**
@@ -556,7 +704,7 @@ const extensions = {
  * @param {string} [options.extensionPath] - The extension's folder.
  * @param {string} [options.globalStoragePath] - The extension's global storage folder.
  * @param {number} [options.extensionMode] - How the extension was started, an `ExtensionMode`, by default `Test`.
- * @returns {{ extensionPath: string | undefined, extension: { id: string, extensionPath: string | undefined }, globalStorageUri: { fsPath: string } | undefined, extensionMode: number, subscriptions: Array<{ dispose: () => unknown }>, globalState: { values: Map<string, unknown>, get: (key: string, defaultValue?: unknown) => unknown, update: (key: string, value: unknown) => Promise<void> } }} The context.
+ * @returns {{ extensionPath: string | undefined, extension: { id: string, extensionPath: string | undefined, packageJSON: { version: string } }, globalStorageUri: { fsPath: string } | undefined, extensionMode: number, subscriptions: Array<{ dispose: () => unknown }>, globalState: { values: Map<string, unknown>, get: (key: string, defaultValue?: unknown) => unknown, update: (key: string, value: unknown) => Promise<void> } }} The context.
  */
 function fakeContext({ extensionPath, globalStoragePath, extensionMode = ExtensionMode.Test } = {}) {
   /** The stored values. */
@@ -564,7 +712,7 @@ function fakeContext({ extensionPath, globalStoragePath, extensionMode = Extensi
 
   return {
     extensionPath,
-    extension: { id: 'jacobcassidy.statumo', extensionPath },
+    extension: { id: 'jacobcassidy.statumo', extensionPath, packageJSON: { version: '0.1.0' } },
     globalStorageUri: globalStoragePath ? { fsPath: globalStoragePath } : undefined,
     extensionMode,
     subscriptions: [],
@@ -593,4 +741,4 @@ function fakeContext({ extensionPath, globalStoragePath, extensionMode = Extensi
   }
 }
 
-export { ConfigurationTarget, ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, answerWith, calls, callsTo, commands, env, extensions, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, window, workspace }
+export { ConfigurationTarget, ExtensionMode, MarkdownString, ProgressLocation, StatusBarAlignment, ThemeColor, Uri, answerWith, builtInCommands, calls, callsTo, commands, contentProviders, env, extensions, fakeContext, fire, outputChannels, registeredCommands, reset, setConfiguration, setExtension, statusBarItems, version, window, workspace }

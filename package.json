@@ -119,8 +119,34 @@
         "command": "statumo.setUpLaunchers",
         "title": "Set Up the Codex Wrapper and Gemini Status-Line Helper",
         "category": "Statumo"
+      },
+      {
+        "command": "statumo.showDiagnostics",
+        "title": "Show Integration Diagnostics",
+        "category": "Statumo"
+      },
+      {
+        "command": "statumo.reportIssue",
+        "title": "Report an Issue",
+        "category": "Statumo",
+        "icon": "$(report)"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "statumo.reportIssue",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "statumo.reportIssue",
+          "when": "resourceScheme == statumo-diagnostics",
+          "group": "navigation"
+        }
+      ]
+    },
     "icons": {
       "statumo-cx-0": {
         "description": "Context ring at 0%",

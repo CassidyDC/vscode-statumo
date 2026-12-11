@@ -440,6 +440,19 @@ test('combines readings from one source and time into one note, and names a chan
   assert.match(newer, />Using session-log limits from 9:45 AM\. Another window’s live status is from a newer Statumo or Usage mod\.</)
 })
 
+test('links a note on data Statumo can’t read to the diagnostics report, and no other note', () => {
+  /** Usage whose limits come from the Usage mod, read at 9:45. */
+  const modAt = new Date(2026, 10, 22, 9, 45)
+  const usage = makeUsage({ limits: { fiveHour: { ...makeUsage().limits.fiveHour, source: 'mod', observedAt: modAt }, sevenDay: { ...makeUsage().limits.sevenDay, source: 'mod', observedAt: modAt } } })
+
+  /** The tooltip after the limits file changed shape, and after it couldn't be opened. */
+  const changed = buildTooltip('Claude Code', usage, thresholds, now, null, false, undefined, [source('limits', now, 'invalidResponse')])
+  const unreadable = buildTooltip('Claude Code', usage, thresholds, now, null, false, undefined, [source('limits', now, 'unreadable')])
+
+  assert.match(changed, />Using Usage mod limits from 9:45 AM\. The Usage mod’s limits file gave data Statumo can’t read\.<\/span><\/em> <a href="command:statumo\.showDiagnostics" title="[^"]+">Show diagnostics<\/a><\/p>/)
+  assert.doesNotMatch(unreadable, /showDiagnostics/)
+})
+
 test('names the Claude Code version when it is too old for the Usage mod', () => {
   /** The mod's inputs, marked with the version Statumo found. */
   const sources = ['sessions', 'statuses', 'limits'].map(id => source(id, now, 'unsupportedVersion', { version: '2.1.300' }))

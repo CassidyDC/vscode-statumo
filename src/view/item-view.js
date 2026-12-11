@@ -124,7 +124,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false, sources
   const target = tool.collapseOnLimit === false ? null : collapseTarget(usage.limits, now)
 
   /** The notes on the tool's sources, which the label reads after the usage. */
-  const notes = sourceNotes(usage, sources, settings, now).map(note => ` ${note}`).join('')
+  const notes = sourceNotes(usage, sources, settings, now).map(note => ` ${note.text}`).join('')
 
   /** Whether the session waits on the person, and how a screen reader reads the wait. */
   const isWaiting = activity.state === 'waiting'

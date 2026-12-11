@@ -40,7 +40,7 @@ const fetchInputs = Object.freeze(['usageFetch', 'usageResets'])
  * @param {object} options - What to tell.
  * @param {() => void} options.onChange - Called after a fetch succeeds, to redraw the items.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when the Claude usage fetch starts or finishes.
- * @param {{ warn: (message: string) => void }} options.log - Where failures are logged.
+ * @param {{ debug?: (message: string) => void }} options.log - Where a failed fetch is logged, at the debug level, since its message can hold what Claude Code printed. The refresh loop logs its reason code.
  * @param {ResetInventory | null} [options.resetInventory] - The reset read to start with, which tests use to seed the grants.
  * @param {typeof globalThis.fetch} [options.fetch] - Makes the reset request, which tests replace.
  * @param {import('../providers/claude/resets.js').KeychainOptions} [options.keychain] - Where the Keychain is read, which tests replace.
@@ -241,11 +241,11 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
     now: currentTime,
 
     /**
-     * Log a failed fetch.
+     * Log a failed fetch's message, which can hold what Claude Code printed.
      * @param {string} message - The failure's message.
      * @returns {void}
      */
-    warn: message => log.warn(message),
+    debug: message => log.debug?.(message),
   })
 
   return {

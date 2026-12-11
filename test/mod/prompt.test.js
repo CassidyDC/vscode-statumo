@@ -61,15 +61,24 @@ async function writeStatumo(folder, modVersion) {
 }
 
 /**
- * Create a log that records its messages.
- * @returns {{ messages: string[], info: (message: string) => void, warn: (message: string) => void, error: (message: string) => void, show: () => void }} The log.
+ * Create a log that records its messages, and its debug lines apart from them.
+ * @returns {{ messages: string[], debugs: string[], debug: (message: string) => void, info: (message: string) => void, warn: (message: string) => void, error: (message: string) => void, show: () => void }} The log.
  */
 function recordingLog() {
-  /** The messages logged. */
+  /** The messages logged at the default levels, and at the debug level. */
   const messages = []
+  const debugs = []
 
   return {
     messages,
+    debugs,
+
+    /**
+     * Record a debug line.
+     * @param {string} message - The line.
+     * @returns {void}
+     */
+    debug: message => debugs.push(message),
 
     /**
      * Record a note.
@@ -378,7 +387,9 @@ test('points a marketplace whose folder is gone, and so fails to load, at Statum
 
   assert.deepEqual(await world.newRuns(), [...lookCommands, `plugin marketplace add ${world.ownMod}`, 'plugin update usage@statumo --scope user', 'plugin list'], 'a list with a load failure gives no folder version, so the update follows the repoint')
   assert.equal(world.state().finished().loadError, false)
-  assert.ok(world.log.messages.includes('Claude Code reports a problem with the Usage mod: Marketplace statumo failed to load: cache-miss'))
+  assert.ok(world.log.messages.includes('Claude Code reports that the Usage mod’s marketplace failed to load.'))
+  assert.ok(world.log.debugs.includes('Claude Code reports a problem with the Usage mod: Marketplace statumo failed to load: cache-miss'))
+  assert.equal(world.log.messages.some(message => message.includes('cache-miss') || message.includes(world.ownMod)), false, 'Claude Code\'s text and the folder stay at the debug level')
   assert.doesNotMatch(JSON.stringify([...world.context.globalState.values]), /cache-miss/)
 })
 
@@ -401,7 +412,8 @@ test('logs an update whose new list still shows the old version as failed, once'
   await check.check('start')
 
   assert.deepEqual((await world.newRuns()).filter(command => command.startsWith('plugin update')).length, 2)
-  assert.deepEqual(world.log.messages.filter(message => message.startsWith('Couldn\'t update the Usage mod')), ['Couldn\'t update the Usage mod: Plugin not found'])
+  assert.deepEqual(world.log.messages.filter(message => message.startsWith('Couldn\'t update the Usage mod')), ['Couldn\'t update the Usage mod: `claude plugin update` failed with refused.'])
+  assert.ok(world.log.debugs.includes('`claude plugin update` failed: Plugin not found'))
   assert.equal(world.state().finished().installed, true, 'the check still finished')
 })
 

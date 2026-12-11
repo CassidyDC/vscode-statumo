@@ -1,6 +1,6 @@
 /**
  * Degraded reading notes.
- * @file Say, in the hover and the screen reader label, when a reading on display is older because a source failed after it was observed, and when the Claude Code that Statumo found is too old for the Usage mod.
+ * @file Say, in the hover and the screen reader label, when a reading on display is older because a source failed after it was observed, and when the Claude Code that Statumo found is too old for the Usage mod, and which notes the hover links to the diagnostics report from.
  */
 
 import { minimumClaudeVersion } from '../mod/plan.js'
@@ -91,6 +91,13 @@ const sourceNames = Object.freeze({
 const kindNames = Object.freeze({ fiveHour: 'limits', sevenDay: 'limits', sevenDayFable: 'limits', context: 'context', resets: 'usage resets' })
 
 /**
+ * A note on a tool's sources.
+ * @typedef {object} SourceNote
+ * @property {string} text - The note, unescaped, a full sentence or two.
+ * @property {boolean} linksReport - Whether the hover links the note to the diagnostics report, as for a source that gave data Statumo can't read, the failure a changed shape most often gives and most worth hearing about.
+ */
+
+/**
  * One reading on display, with where it came from and when it was observed.
  * @typedef {object} ShownReading
  * @property {ReadingKind} kind - Which reading.
@@ -137,7 +144,7 @@ function shownReadings(usage, settings, now) {
  * @param {readonly import('../usage/sources.js').SourceState[]} sources - What the tool last tried with each input.
  * @param {{ timeFormat?: '12h' | '24h', contextIdleHours?: number }} settings - How to show times, and the context idle cut-off.
  * @param {Date} now - The current time.
- * @returns {string[]} The notes, unescaped, each a full sentence or two.
+ * @returns {SourceNote[]} The notes, each linking the report when its source gave data Statumo can't read.
  */
 function failureNotes(usage, sources, settings, now) {
   /** The inputs whose last attempt failed for a reason a note explains. */
@@ -145,7 +152,7 @@ function failureNotes(usage, sources, settings, now) {
 
   /**
    * Each note's readings, by what it says apart from them.
-   * @type {Map<string, { source: string | null, observedAt: Date, failure: string, kinds: Set<string> }>}
+   * @type {Map<string, { source: string | null, observedAt: Date, failure: string, isChangedShape: boolean, kinds: Set<string> }>}
    */
   const notes = new Map()
 
@@ -157,17 +164,17 @@ function failureNotes(usage, sources, settings, now) {
       const failure = `${inputNames[state.id]} ${reasonPhrases[state.reason] ?? reasonPhrases.unexpected}.`
       const key = JSON.stringify([reading.source, reading.observedAt.getTime(), failure])
 
-      if (!notes.has(key)) notes.set(key, { source: reading.source, observedAt: reading.observedAt, failure, kinds: new Set() })
+      if (!notes.has(key)) notes.set(key, { source: reading.source, observedAt: reading.observedAt, failure, isChangedShape: state.reason === 'invalidResponse', kinds: new Set() })
 
       notes.get(key).kinds.add(kindNames[reading.kind])
     }
   }
 
-  return [...notes.values()].map(({ source, observedAt, failure, kinds }) => {
+  return [...notes.values()].map(({ source, observedAt, failure, isChangedShape, kinds }) => {
     /** What the note's readings are, such as `session-log limits and context`. */
     const what = [source && sourceNames[source], [...kinds].join(' and ')].filter(Boolean).join(' ')
 
-    return `Using ${what} from ${formatCompactReset(observedAt, now, settings.timeFormat)}. ${failure}`
+    return { text: `Using ${what} from ${formatCompactReset(observedAt, now, settings.timeFormat)}. ${failure}`, linksReport: isChangedShape }
   })
 }
 
@@ -191,12 +198,15 @@ function versionNote(sources) {
  * @param {readonly import('../usage/sources.js').SourceState[]} sources - What the tool last tried with each input.
  * @param {{ timeFormat?: '12h' | '24h', contextIdleHours?: number }} settings - How to show times, and the context idle cut-off.
  * @param {Date} now - The current time.
- * @returns {string[]} The notes, unescaped.
+ * @returns {SourceNote[]} The notes.
  */
 function sourceNotes(usage, sources, settings, now) {
   if (!sources.length) return []
 
-  return [versionNote(sources), ...failureNotes(usage, sources, settings, now)].filter(Boolean)
+  /** The note on a Claude Code too old for the Usage mod. */
+  const version = versionNote(sources)
+
+  return [...(version ? [{ text: version, linksReport: false }] : []), ...failureNotes(usage, sources, settings, now)]
 }
 
 export { failureNotes, sourceNotes, versionNote }

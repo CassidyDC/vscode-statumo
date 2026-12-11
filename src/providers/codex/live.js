@@ -399,7 +399,8 @@ function memoryWaits() {
  * @param {() => boolean} options.isWanted - Whether a timed read should run now, such as while the window has focus.
  * @param {(status: LiveStatus, home: string) => void} options.onChange - Called after each read that the app server answers.
  * @param {(fetching: boolean) => void} [options.onFetchingChange] - Reports when a read starts or finishes.
- * @param {(message: string) => void} options.warn - Logs a new failure once.
+ * @param {(message: string) => void} options.warn - Logs an answer in a shape Statumo can't read, once.
+ * @param {(message: string) => void} [options.debug] - Logs a failed read once, with its own text, which can hold paths or the app server's messages. The refresh loop logs the failure's reason code.
  * @param {number} [options.intervalMs] - How often to read, in milliseconds.
  * @param {() => number} [options.clock] - Reads a clock that only moves forward, in milliseconds, which times each read.
  * @param {LiveWaits} [options.waits] - Where the wait after failures is kept for each home, by default in memory.
@@ -407,7 +408,7 @@ function memoryWaits() {
  * @param {() => number} [options.random] - Gives the random part of a lengthened wait, from 0 up to 1, which tests fix.
  * @returns {{ latest: () => LiveStatus | null, read: (how?: { isAutomatic?: boolean }) => Promise<LiveStatus | null>, accept: (next: LiveStatus, home: string, durationMs?: number | null) => void, fail: (error: unknown, attemptedAt?: Date, durationMs?: number | null, home?: string | null) => void, failures: () => LiveFailures, sources: () => import('../../usage/sources.js').SourceState[], settled: () => Promise<void>, dispose: () => void }} The poller.
  */
-function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, intervalMs = 5 * 60_000, clock = readClock, waits = memoryWaits(), now: currentTime = () => new Date(), random = Math.random }) {
+function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = () => {}, warn, debug = () => {}, intervalMs = 5 * 60_000, clock = readClock, waits = memoryWaits(), now: currentTime = () => new Date(), random = Math.random }) {
   /** The status on display, the home folder it belongs to, the last failure logged, and the read in flight. */
   let status = null
   let statusHome = null
@@ -446,7 +447,10 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
         lastWait = { home, backoff }
         await waits.write(home, backoff)
       })
-      .catch(error => warn(`Couldn't save how long to wait before reading Codex's live usage again: ${error instanceof Error ? error.message : String(error)}`))
+      .catch(error => {
+        warn('Couldn\'t save how long to wait before reading Codex\'s live usage again.')
+        debug(`Couldn't save the wait before reading Codex's live usage again: ${error instanceof Error ? error.message : String(error)}`)
+      })
   }
 
   /**
@@ -481,10 +485,11 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
    * Log a failure once, until a different failure or a good read.
    * @param {string | null} key - What tells the failure apart from others, or null after a good read.
    * @param {string} [message] - The line to log.
+   * @param {(message: string) => void} [level] - Where to log it: a warning, or the debug level for text that can hold paths or the app server's messages.
    * @returns {void}
    */
-  function report(key, message) {
-    if (key !== null && key !== lastError) warn(message)
+  function report(key, message, level = warn) {
+    if (key !== null && key !== lastError) level(message)
     lastError = key
   }
 
@@ -560,7 +565,7 @@ function createLivePoller({ getTarget, isWanted, onChange, onFetchingChange = ()
     tracker.record('appServerLimits', attemptedAt, { reason, durationMs })
     tracker.record('appServerResets', attemptedAt, { reason, durationMs })
     recordWait(home, attemptedAt, reason)
-    report(`${reason}:${text}`, `Couldn't read Codex's live usage: ${logText(text)}`)
+    report(`${reason}:${text}`, `Couldn't read Codex's live usage (${reason}): ${logText(text)}`, debug)
   }
 
   /**

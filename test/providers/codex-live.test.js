@@ -165,11 +165,11 @@ test('Codex live: uses a reset with the key it\'s given, and reads only the four
  * @param {object} [options] - The poller's clock and the random part of its waits, which tests fix.
  * @param {() => Date} [options.now] - Gives the current time.
  * @param {() => number} [options.random] - Gives the random part of a lengthened wait.
- * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, error: Error | null, access: string | null, requests: number, changes: number, warnings: string[], fetching: boolean[] } }} The poller, and the state it reads.
+ * @returns {{ poller: ReturnType<typeof createLivePoller>, state: { home: string | null, answer: object | Promise<object>, isFailing: boolean, error: Error | null, access: string | null, requests: number, changes: number, warnings: string[], debugs: string[], fetching: boolean[] } }} The poller, and the state it reads.
  */
 function fakePoller({ now, random } = {}) {
   /** The home folder, or null while Codex is off, the next answer, whether requests fail and with what, how Codex signs in, and counters. */
-  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, error: null, access: 'subscription', requests: 0, changes: 0, warnings: [], fetching: [] }
+  const state = { home: '/home/a', answer: rateLimitsResult, isFailing: false, error: null, access: 'subscription', requests: 0, changes: 0, warnings: [], debugs: [], fetching: [] }
 
   /**
    * Count a request, then answer it or fail.
@@ -225,6 +225,13 @@ function fakePoller({ now, random } = {}) {
      * @returns {number} The warnings' count.
      */
     warn: message => state.warnings.push(message),
+
+    /**
+     * Keep a debug line.
+     * @param {string} message - The line.
+     * @returns {number} The debug lines' count.
+     */
+    debug: message => state.debugs.push(message),
     ...(now && { now }),
     ...(random && { random }),
   })
@@ -282,9 +289,10 @@ test('Codex live: a failed read returns null and keeps the last status on displa
 
   assert.equal(await poller.read(), null)
   assert.equal(await poller.read(), null)
-  assert.equal(state.warnings.length, 1)
+  assert.deepEqual(state.warnings, [])
+  assert.equal(state.debugs.length, 1)
   assert.deepEqual(state.fetching, [true, false, true, false, true, false])
-  assert.match(state.warnings[0], /offline/)
+  assert.match(state.debugs[0], /^Couldn't read Codex's live usage \(unexpected\): offline$/)
   assert.equal(poller.latest().resets.availableCount, 2)
   assert.equal(poller.latest().limitsReadAt, readAt)
   assert.deepEqual(poller.sources().map(source => [source.reason, source.succeededAt, source.readingAt]), [['unexpected', readAt, readAt], ['unexpected', readAt, readAt]])
@@ -613,9 +621,10 @@ test('Codex live: an API-key refusal or unavailable usage is an answer with no l
   assert.equal(await poller.read(), null)
   assert.equal(await poller.read(), null)
   assert.deepEqual(poller.failures(), { limits: 'refused', resets: 'refused' })
-  assert.equal(state.warnings.length, 1)
-  assert.ok(state.warnings[0].length < 400)
-  assert.match(state.warnings[0], /unknown variant `account\/rateLimits\/read`.*…$/)
+  assert.deepEqual(state.warnings, [])
+  assert.equal(state.debugs.length, 1)
+  assert.ok(state.debugs[0].length < 400)
+  assert.match(state.debugs[0], /unknown variant `account\/rateLimits\/read`.*…$/)
   poller.dispose()
 })
 

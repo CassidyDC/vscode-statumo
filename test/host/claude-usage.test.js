@@ -98,11 +98,11 @@ test('says a failed fetch couldn\'t have Claude Code fetch its usage', async () 
     onChange: () => assert.fail('No fetch should succeed'),
     log: {
       /**
-       * Record a warning.
-       * @param {string} message - The warning.
+       * Record a failure logged at the debug level.
+       * @param {string} message - The failure.
        * @returns {void}
        */
-      warn: message => warnings.push(message),
+      debug: message => warnings.push(message),
     },
   })
 

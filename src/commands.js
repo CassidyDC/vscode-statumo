@@ -5,7 +5,7 @@
 
 /**
  * The ids of the commands Statumo contributes.
- * @type {{ openSettings: string, refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string, removeClaudeMod: string, setUpLaunchers: string }}
+ * @type {{ openSettings: string, refresh: string, useCodexReset: string, fetchClaudeUsage: string, fetchCodexUsage: string, fetchGeminiUsage: string, installClaudeMod: string, removeClaudeMod: string, setUpLaunchers: string, showDiagnostics: string, reportIssue: string }}
  */
 const commandIds = {
   openSettings: 'statumo.openSettings',
@@ -17,6 +17,8 @@ const commandIds = {
   installClaudeMod: 'statumo.installClaudeMod',
   removeClaudeMod: 'statumo.removeClaudeMod',
   setUpLaunchers: 'statumo.setUpLaunchers',
+  showDiagnostics: 'statumo.showDiagnostics',
+  reportIssue: 'statumo.reportIssue',
 }
 
 /**
@@ -29,5 +31,5 @@ const fetchUsageCommandIds = { claude: commandIds.fetchClaudeUsage, codex: comma
  * The commands a hover's links may run.
  * @type {string[]}
  */
-const hoverCommandIds = [commandIds.useCodexReset, commandIds.fetchClaudeUsage, commandIds.fetchCodexUsage, commandIds.fetchGeminiUsage]
+const hoverCommandIds = [commandIds.useCodexReset, commandIds.fetchClaudeUsage, commandIds.fetchCodexUsage, commandIds.fetchGeminiUsage, commandIds.showDiagnostics]
 export { commandIds, fetchUsageCommandIds, hoverCommandIds }
