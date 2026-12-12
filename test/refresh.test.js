@@ -400,7 +400,7 @@ test('skips a pass whose settings read throws, logs it once, and draws on the ne
 
 test('logs each setting whose value was ignored once, and again once it is fixed and broken again', async () => {
   /** The settings whose values the next read ignores. */
-  let invalidSettings = [{ key: 'statumo.codex.homeDirectory', isOff: false }, { key: 'statumo.claude.enabled', isOff: true }]
+  let invalidSettings = [{ key: 'statumo.codex.homeDirectoryOverride', isOff: false }, { key: 'statumo.claude.enabled', isOff: true }]
 
   /** A loop whose settings list the ignored values. */
   const { loop, warnings } = fakeLoop({
@@ -415,14 +415,14 @@ test('logs each setting whose value was ignored once, and again once it is fixed
   await loop.refresh()
   invalidSettings = []
   await loop.refresh()
-  invalidSettings = [{ key: 'statumo.codex.homeDirectory', isOff: false }]
+  invalidSettings = [{ key: 'statumo.codex.homeDirectoryOverride', isOff: false }]
   await loop.refresh()
   loop.dispose()
 
   assert.deepEqual(warnings, [
-    'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
+    'Statumo can\'t use the value of statumo.codex.homeDirectoryOverride, so it uses the setting\'s default.',
     'Statumo can\'t use the value of statumo.claude.enabled, so it treats the setting as off.',
-    'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
+    'Statumo can\'t use the value of statumo.codex.homeDirectoryOverride, so it uses the setting\'s default.',
   ])
 })
 
@@ -603,7 +603,7 @@ async function passAt(loop, now) {
  */
 function useClock(t) {
   reset()
-  setConfiguration({ 'statumo.claude.configDirectory': claudeFolder, 'statumo.codex.homeDirectory': path.join(os.tmpdir(), 'statumo-refresh-codex') })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': claudeFolder, 'statumo.codex.homeDirectoryOverride': path.join(os.tmpdir(), 'statumo-refresh-codex') })
   mock.timers.enable({ apis: ['Date', 'setInterval'], now: startMs })
   t.after(() => mock.timers.reset())
 }
@@ -818,7 +818,7 @@ test('draws nothing after a read with nothing to show, on a first pass that fail
 
   assert.equal(fakes.codex.isShown, true)
 
-  setConfiguration({ 'statumo.codex.homeDirectory': path.join(os.tmpdir(), 'statumo-refresh-codex-other') })
+  setConfiguration({ 'statumo.codex.homeDirectoryOverride': path.join(os.tmpdir(), 'statumo-refresh-codex-other') })
   await passAt(loop, minutesIn(1))
 
   assert.equal(fakes.claude.isShown, false)

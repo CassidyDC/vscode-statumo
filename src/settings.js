@@ -16,7 +16,7 @@ const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
 /**
  * A setting whose value Statumo ignored, since it has the wrong type or isn't one of the allowed values.
  * @typedef {object} InvalidSetting
- * @property {string} key - The setting's full key, such as `statumo.codex.homeDirectory`.
+ * @property {string} key - The setting's full key, such as `statumo.codex.homeDirectoryOverride`.
  * @property {boolean} isOff - Whether it counts as off, as a setting that switches something off does, rather than as unset.
  */
 
@@ -136,9 +136,9 @@ function readSettings() {
    */
   const readUsageRefreshMinutes = () => {
     /** The number the configured value reads as when it's text. */
-    const fromText = numberFromText(config.get('claude.usageRefreshMinutes'))
+    const fromText = numberFromText(config.get('claude.usageCheckInterval'))
 
-    return fromText ?? read('claude.usageRefreshMinutes', isNumber, 15, { isSwitch: true, off: 0 })
+    return fromText ?? read('claude.usageCheckInterval', isNumber, 15, { isSwitch: true, off: 0 })
   }
 
   /** The configured order, and the entries that name supported items. */
@@ -152,17 +152,17 @@ function readSettings() {
    */
   const readTool = id => ({
     enabled: read(`${id}.enabled`, isBoolean, true, { isSwitch: true }),
-    clickCommand: read(`${id}.clickCommand`, isString, defaultClickCommands[id]).trim(),
+    clickCommand: read(`${id}.statusBarClickCommand`, isString, defaultClickCommands[id]).trim(),
     statusBarLayout: read(`${id}.statusBarLayout`, isOneOf('standard', 'compact'), 'standard'),
     statusBarLabel: read(`${id}.statusBarLabel`, isOneOf('icon', 'text', 'iconAndText'), 'icon'),
   })
 
   /** Each tool's settings, the optional Antigravity executable and terminal source, and the folder settings. */
   const tools = { claude: readTool('claude'), codex: readTool('codex'), gemini: readTool('gemini') }
-  const cliPath = read('gemini.cliPath', isString, '').trim()
-  const statusLineDirectory = read('gemini.statusLineDirectory', isString, '').trim()
-  const claudeDirectory = read('claude.configDirectory', isString, '')
-  const codexDirectory = read('codex.homeDirectory', isString, '')
+  const cliPath = read('gemini.executablePathOverride', isString, '').trim()
+  const statusLineDirectory = read('gemini.statusLineHelperDirectory', isString, '').trim()
+  const claudeDirectory = read('claude.configDirectoryOverride', isString, '')
+  const codexDirectory = read('codex.homeDirectoryOverride', isString, '')
 
   if (tools.gemini.clickCommand === 'antigravity.panel.focus' && !vscode.extensions.getExtension('google.google-antigravity')) tools.gemini.clickCommand = ''
 
@@ -176,12 +176,12 @@ function readSettings() {
     statusBarOrder: [...new Set([...listedItems, ...defaultStatusBarOrder])],
     claudeProfile: resolveClaudeProfile(claudeDirectory, process.env.CLAUDE_CONFIG_DIR),
     claudeUsageRefreshMinutes: readUsageRefreshMinutes(),
-    claudeReadUsageResets: read('claude.readUsageResets', isBoolean, true, { isSwitch: true }),
+    claudeReadUsageResets: read('claude.fetchAvailableUsageResets', isBoolean, true, { isSwitch: true }),
     codexDirectory: resolveFolder(codexDirectory, process.env.CODEX_HOME, '.codex'),
-    codexReadAppServer: read('codex.readAppServer', isBoolean, true, { isSwitch: true }),
+    codexReadAppServer: read('codex.fetchLimitsFromAppServer', isBoolean, true, { isSwitch: true }),
     geminiCliPath: cliPath ? resolveFolder(cliPath, undefined, '') : null,
     geminiStatusLineDirectory: statusLineDirectory ? resolveFolder(statusLineDirectory, undefined, '') : null,
-    geminiAutoFetch: read('gemini.autoFetch', isBoolean, true, { isSwitch: true }),
+    geminiAutoFetch: read('gemini.fetchQuotaAutomatically', isBoolean, true, { isSwitch: true }),
     tools,
     invalidSettings,
   }

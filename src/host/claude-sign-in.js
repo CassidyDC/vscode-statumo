@@ -15,7 +15,7 @@ const claudeSignInKey = 'statumo.claudeSignIn'
 /**
  * Open the saved Claude Code sign-in for each Claude config folder on this machine. It's kept in
  * global state, so a window that reloads or opens after a change applies it too, and by machine and
- * folder, so a remote window beside a local one, or a switch of `statumo.claude.configDirectory`,
+ * folder, so a remote window beside a local one, or a switch of `statumo.claude.configDirectoryOverride`,
  * isn't a change.
  * @param {object} options - Where the sign-in is kept.
  * @param {{ get: (key: string) => unknown, update: (key: string, value: unknown) => Thenable<void> }} options.globalState - Statumo's global state.

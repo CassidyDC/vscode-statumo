@@ -257,9 +257,9 @@ beforeEach(() => {
   startupTasks.pruneGeminiReadings = async () => 0
 
   setConfiguration({
-    'statumo.claude.configDirectory': path.join(root, 'claude'),
-    'statumo.codex.homeDirectory': path.join(root, 'codex'),
-    'statumo.gemini.cliPath': path.join(root, 'missing-agy'),
+    'statumo.claude.configDirectoryOverride': path.join(root, 'claude'),
+    'statumo.codex.homeDirectoryOverride': path.join(root, 'codex'),
+    'statumo.gemini.executablePathOverride': path.join(root, 'missing-agy'),
   })
 })
 
@@ -349,7 +349,7 @@ test('starts with a number in the Codex home folder setting and text in the warn
   })
 
   process.env.CODEX_HOME = path.join(root, 'codex')
-  setConfiguration({ 'statumo.codex.homeDirectory': 5, 'statumo.warningThreshold': 'high' })
+  setConfiguration({ 'statumo.codex.homeDirectoryOverride': 5, 'statumo.warningThreshold': 'high' })
 
   await activateStatumo()
   await registeredCommands.get(commandIds.refresh)()
@@ -360,7 +360,7 @@ test('starts with a number in the Codex home folder setting and text in the warn
   assert.deepEqual([...registeredCommands.keys()].sort(), Object.values(commandIds).sort())
   assert.equal(statusBarItems[2].isShown, true)
   assert.deepEqual(warnings.filter(message => message.startsWith('Statumo can\'t use')), [
-    'Statumo can\'t use the value of statumo.codex.homeDirectory, so it uses the setting\'s default.',
+    'Statumo can\'t use the value of statumo.codex.homeDirectoryOverride, so it uses the setting\'s default.',
     'Statumo can\'t use the value of statumo.warningThreshold, so it uses the setting\'s default.',
   ])
 })
@@ -520,7 +520,7 @@ test('checks the Usage mod at the start, when a window gains focus, and when the
   fire('window.onDidChangeWindowState', { focused: false })
   fire('workspace.onDidChangeConfiguration', changeOf('statumo.warningThreshold'))
   fire('workspace.onDidChangeConfiguration', changeOf('statumo.claude.enabled'))
-  fire('workspace.onDidChangeConfiguration', changeOf('statumo.claude.configDirectory'))
+  fire('workspace.onDidChangeConfiguration', changeOf('statumo.claude.configDirectoryOverride'))
 
   /** The machine ID file, read as JSON. */
   const machineFile = JSON.parse(await fs.readFile(path.join(globalStoragePath, 'machine.json'), 'utf8'))
@@ -645,7 +645,7 @@ test('keeps paths, email addresses, IDs, tokens and chat titles out of the diagn
   await fs.writeFile(agy, `#!/bin/sh\necho "${leak}" >&2\nexit 1\n`, { mode: 0o755 })
   setExtension('anthropic.claude-code', claudeExtension)
   setExtension('openai.chatgpt', codexExtension)
-  setConfiguration({ 'statumo.claude.configDirectory': claudeFolder, 'statumo.codex.homeDirectory': codexHome, 'statumo.gemini.cliPath': agy })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': claudeFolder, 'statumo.codex.homeDirectoryOverride': codexHome, 'statumo.gemini.executablePathOverride': agy })
   workspace.workspaceFolders = [{ uri: { fsPath: work } }]
 
   /** The Usage mod checks started, which run the fake Claude Code. */

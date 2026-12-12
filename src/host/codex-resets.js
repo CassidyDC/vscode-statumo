@@ -66,14 +66,14 @@ const resetMessages = {
   outcomeUnknown: 'Statumo doesn’t know whether the Codex usage reset was used:',
   stillUnknown: 'Statumo still doesn’t know whether the earlier Codex usage reset was used:',
   runAgain: 'Run the command again to check the same reset, which can’t use a second one.',
-  appServerOff: 'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.readAppServer` is off. Turn the setting on to use a reset.',
+  appServerOff: 'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.fetchLimitsFromAppServer` is off. Turn the setting on to use a reset.',
 }
 
 /**
- * What the fetch command says while `statumo.codex.readAppServer` is off.
+ * What the fetch command says while `statumo.codex.fetchLimitsFromAppServer` is off.
  * @type {string}
  */
-const fetchOffMessage = 'Statumo shows the limits in Codex’s session logs, since `statumo.codex.readAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.'
+const fetchOffMessage = 'Statumo shows the limits in Codex’s session logs, since `statumo.codex.fetchLimitsFromAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.'
 
 /**
  * What one request to use a reset came back with:
@@ -133,7 +133,7 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
   let isResetting = false
 
   /**
-   * Give where app server requests go, or null while the Codex item or `statumo.codex.readAppServer`
+   * Give where app server requests go, or null while the Codex item or `statumo.codex.fetchLimitsFromAppServer`
    * is off, so no app server starts. The Codex program is found when a request is sent.
    * @returns {import('../providers/codex/live.js').LiveTarget | null} The target.
    */
@@ -678,7 +678,7 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
 
   /**
    * Read the live status now, showing progress in the status bar and a warning when it fails. While
-   * `statumo.codex.readAppServer` is off, redraw the items from the logs instead and say so.
+   * `statumo.codex.fetchLimitsFromAppServer` is off, redraw the items from the logs instead and say so.
    * @returns {Promise<void>} Resolves once the read finishes or fails.
    */
   async function fetchNow() {
@@ -702,7 +702,7 @@ function createCodexResets({ readSettings, storageDirectory, machineId = '', isF
 
   /**
    * List what the live reads last tried: the app server's limits and resets, switched off while
-   * `statumo.codex.readAppServer` is, and the status other windows share, which a newer Statumo can
+   * `statumo.codex.fetchLimitsFromAppServer` is, and the status other windows share, which a newer Statumo can
    * write in a format this build can't read.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @returns {import('../usage/sources.js').SourceState[]} Each input's state.

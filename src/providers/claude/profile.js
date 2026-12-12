@@ -20,7 +20,7 @@ import { resolveFolder } from '../../files/paths.js'
 /**
  * Resolve the Claude profile from Statumo's setting and the inherited `CLAUDE_CONFIG_DIR`. A setting
  * wins; one that names the default `~/.claude` folder means Claude Code runs without the variable.
- * @param {string | undefined} settingValue - The `statumo.claude.configDirectory` setting.
+ * @param {string | undefined} settingValue - The `statumo.claude.configDirectoryOverride` setting.
  * @param {string | undefined} environmentValue - The inherited `CLAUDE_CONFIG_DIR`.
  * @returns {ClaudeProfile} The profile.
  */

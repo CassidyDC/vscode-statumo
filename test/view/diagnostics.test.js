@@ -129,17 +129,17 @@ test('shows a switched-off input as off with no reason or recovery step, and nam
 
   assert.match(claude, /\| `usageFetch` \| `claude -p \/usage` \| Off \| .* \| — \| — \|/)
   assert.match(claude, /\| `usageResets` \| Reset request to Anthropic \| No \| .* \| refused \| 2026-12-11T10:20:00Z \|/)
-  assert.match(claude, /- `usageResets`: If it keeps failing, set `statumo\.claude\.readUsageResets` to `false`/)
+  assert.match(claude, /- `usageResets`: If it keeps failing, set `statumo\.claude\.fetchAvailableUsageResets` to `false`/)
   assert.doesNotMatch(claude, /usageRefreshMinutes/)
 })
 
 test('gives a recovery step for each failure Statumo can explain', () => {
-  assert.match(recoveryStep('gemini', source('cli', { reason: 'notFound' })), /statumo\.gemini\.cliPath/)
+  assert.match(recoveryStep('gemini', source('cli', { reason: 'notFound' })), /statumo\.gemini\.executablePathOverride/)
   assert.match(recoveryStep('claude', source('limits', { reason: 'unsupportedVersion' })), /Update Claude Code to 2\.1\.326 or later/)
   assert.match(recoveryStep('claude', source('limits', { reason: 'newerFormat' })), /Install or Update the Usage Mod/)
   assert.doesNotMatch(recoveryStep('codex', source('sharedStatus', { reason: 'newerFormat' })), /Usage Mod/)
   assert.match(recoveryStep('claude', source('sessions', { reason: 'olderFormat' })), /Restart the Claude Code sessions/)
-  assert.match(recoveryStep('codex', source('appServerLimits', { reason: 'invalidResponse' })), /Report an issue with this report\. If it keeps failing, set `statumo\.codex\.readAppServer` to `false`/)
+  assert.match(recoveryStep('codex', source('appServerLimits', { reason: 'invalidResponse' })), /Report an issue with this report\. If it keeps failing, set `statumo\.codex\.fetchLimitsFromAppServer` to `false`/)
   assert.equal(recoveryStep('claude', source('limits')), null)
   assert.equal(recoveryStep('claude', source('usageFetch', { reason: 'timeout', isOff: true })), null)
 })

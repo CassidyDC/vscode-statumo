@@ -44,7 +44,7 @@ const idleState = { cachedAt: new Date(), activeAt: null, access: 'subscription'
 
 beforeEach(() => {
   reset()
-  setConfiguration({ 'statumo.claude.configDirectory': path.join(root, 'profile') })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': path.join(root, 'profile') })
 })
 
 after(() => fs.rm(root, { recursive: true, force: true }))
@@ -473,14 +473,14 @@ test('tells a stored sign-in that’s missing, denied, late, expired or unreadab
   }
 })
 
-test('with statumo.claude.readUsageResets off, or of the wrong type, sends no reset request, starts no first read, hides the grants, and still fetches the usage', { skip: process.platform === 'win32' }, async t => {
+test('with statumo.claude.fetchAvailableUsageResets off, or of the wrong type, sends no reset request, starts no first read, hides the grants, and still fetches the usage', { skip: process.platform === 'win32' }, async t => {
   clearOverrides(t)
   await writeProfile()
   await fs.rm(logPath, { force: true })
 
   for (const value of [false, 'true']) {
     reset()
-    setConfiguration({ 'statumo.claude.configDirectory': path.join(root, 'profile'), 'statumo.claude.readUsageResets': value })
+    setConfiguration({ 'statumo.claude.configDirectoryOverride': path.join(root, 'profile'), 'statumo.claude.fetchAvailableUsageResets': value })
 
     /** The stub, which records any request that goes out, and the fetches seen. */
     const stub = stubFetch([])

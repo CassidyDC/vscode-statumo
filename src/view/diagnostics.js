@@ -77,11 +77,11 @@ const modInputs = Object.freeze(['sessions', 'statuses', 'limits'])
  * @type {Readonly<Record<string, string>>}
  */
 const inputSwitches = Object.freeze({
-  usageFetch: 'set `statumo.claude.usageRefreshMinutes` to `0`',
-  usageResets: 'set `statumo.claude.readUsageResets` to `false`',
-  appServerLimits: 'set `statumo.codex.readAppServer` to `false`',
-  appServerResets: 'set `statumo.codex.readAppServer` to `false`',
-  cli: 'set `statumo.gemini.autoFetch` to `false`',
+  usageFetch: 'set `statumo.claude.usageCheckInterval` to `0`',
+  usageResets: 'set `statumo.claude.fetchAvailableUsageResets` to `false`',
+  appServerLimits: 'set `statumo.codex.fetchLimitsFromAppServer` to `false`',
+  appServerResets: 'set `statumo.codex.fetchLimitsFromAppServer` to `false`',
+  cli: 'set `statumo.gemini.fetchQuotaAutomatically` to `false`',
 })
 
 /**
@@ -91,7 +91,7 @@ const inputSwitches = Object.freeze({
 const notFoundSteps = Object.freeze({
   claude: 'Install Claude Code, or the Claude Code extension, so Statumo can find `claude`.',
   codex: 'Install the Codex extension, or put `codex` on the PATH that VS Code sees.',
-  gemini: 'Install Antigravity CLI, or set `statumo.gemini.cliPath` to where it is.',
+  gemini: 'Install Antigravity CLI, or set `statumo.gemini.executablePathOverride` to where it is.',
 })
 
 /**

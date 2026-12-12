@@ -92,7 +92,7 @@ async function installFakeCodex(answers) {
  * @param {boolean} [options.isFocused] - Whether the window has focus, so a read on focus runs.
  * @param {number} [options.requestTimeoutMs] - How long each app server request may take.
  * @param {() => Date} [options.now] - Gives the time the window's reset command goes by.
- * @param {boolean} [options.readAppServer] - The value of `statumo.codex.readAppServer`.
+ * @param {boolean} [options.readAppServer] - The value of `statumo.codex.fetchLimitsFromAppServer`.
  * @param {() => void} [options.onChange] - Called after each live read.
  * @param {ReturnType<typeof createCodexAccount>} [options.account] - The window's Codex account tracker, by default one that keeps its state in memory.
  * @returns {{ resets: ReturnType<typeof createCodexResets>, warnings: string[], debugs: string[] }} The commands, and the warnings and debug lines they logged.
@@ -1321,7 +1321,7 @@ test('a reset remembered for another account doesn\'t apply, and stays remembere
   assert.equal((await readRememberedReset(file)).state, 'remembered')
 })
 
-test('with statumo.codex.readAppServer off, starts no app server, shows the logs\' limits without Usage Resets, and the fetch and reset commands say the setting is off', async () => {
+test('with statumo.codex.fetchLimitsFromAppServer off, starts no app server, shows the logs\' limits without Usage Resets, and the fetch and reset commands say the setting is off', async () => {
   /** The Codex home, the fake Codex's log, and how many redraws the fetch command asked for. */
   const home = await writeCodexHome('app-server-off')
   const logPath = await installFakeCodex({ [methods.read]: goodAnswer, [methods.consume]: { result: { outcome: 'reset' } } })
@@ -1358,8 +1358,8 @@ test('with statumo.codex.readAppServer off, starts no app server, shows the logs
   assert.deepEqual(warnings, [])
   assert.deepEqual(callsTo('showWarningMessage'), [])
   assert.deepEqual(callsTo('showInformationMessage').map(([message]) => message), [
-    'Statumo shows the limits in Codex’s session logs, since `statumo.codex.readAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.',
-    'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.readAppServer` is off. Turn the setting on to use a reset.',
+    'Statumo shows the limits in Codex’s session logs, since `statumo.codex.fetchLimitsFromAppServer` is off. Turn the setting on to read Codex’s current limits from the Codex app server.',
+    'Statumo reads Codex usage resets from the Codex app server, which it doesn’t start while `statumo.codex.fetchLimitsFromAppServer` is off. Turn the setting on to use a reset.',
   ])
 })
 

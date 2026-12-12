@@ -524,7 +524,7 @@ function activate(context) {
       void loop.refresh({ full: true })
       void codexResets.readIfOld()
 
-      if (event.affectsConfiguration('statumo.claude.enabled') || event.affectsConfiguration('statumo.claude.configDirectory')) checkClaudeMod('start')
+      if (event.affectsConfiguration('statumo.claude.enabled') || event.affectsConfiguration('statumo.claude.configDirectoryOverride')) checkClaudeMod('start')
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => void loop.refresh({ full: true })),
     vscode.window.onDidChangeWindowState(state => {

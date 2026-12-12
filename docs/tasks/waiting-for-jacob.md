@@ -57,7 +57,7 @@ The VM is set up for checks that use fake programs, so undo that while you sign 
 2. Then Claude, or you:
    1. Turn off the VM's network.
    2. Run `~/.gemini/bin/agy usage --output-format json` twice, and record each run's output and exit code.
-   3. In VS Code, with `statumo.gemini.cliPath` set to `~/.gemini/bin/agy`, run **Statumo: Fetch Gemini Usage Now**.
+   3. In VS Code, with `statumo.gemini.executablePathOverride` set to `~/.gemini/bin/agy`, run **Statumo: Fetch Gemini Usage Now**.
    4. Check that the Gemini item keeps its last quota and that the hover says the refresh failed. It should not say you're signed out.
 3. Record the result under step 3's **Outcome, the VM check** in the anti-fragility plan.
 

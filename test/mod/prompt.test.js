@@ -38,7 +38,7 @@ const worlds = { count: 0 }
 
 beforeEach(() => {
   reset()
-  setConfiguration({ 'statumo.claude.configDirectory': configDirectory })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': configDirectory })
 })
 
 after(() => fs.rm(root, { recursive: true, force: true }))
@@ -606,12 +606,12 @@ test('keeps what the check saved for one Claude config folder or machine apart f
 
   assert.deepEqual(await world.newRuns(), [...lookCommands, ...lookCommands])
 
-  setConfiguration({ 'statumo.claude.configDirectory': path.join(world.folder, 'other-profile') })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': path.join(world.folder, 'other-profile') })
   await world.window().check('start')
 
   assert.deepEqual(await world.newRuns(), lookCommands)
 
-  setConfiguration({ 'statumo.claude.configDirectory': configDirectory })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': configDirectory })
   await world.window().check('start')
   await world.window({ machineId: 'machine-b' }).check('start')
 
@@ -1120,7 +1120,7 @@ test('after removing the mod, deletes the statumo folder in the Claude config fo
   const dataFolder = path.join(profile, 'statumo')
   const beside = path.join(profile, 'settings.json')
 
-  setConfiguration({ 'statumo.claude.configDirectory': profile })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': profile })
   await fs.mkdir(path.join(dataFolder, 'sessions'), { recursive: true })
   await fs.writeFile(path.join(dataFolder, 'limits.json'), '{}')
   await fs.writeFile(beside, '{}')

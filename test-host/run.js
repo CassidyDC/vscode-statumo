@@ -55,10 +55,10 @@ async function main() {
 
     // The settings name the test profiles too, in case the login shell sets CLAUDE_CONFIG_DIR or CODEX_HOME.
     await fs.writeFile(path.join(userData, 'User', 'settings.json'), JSON.stringify({
-      'statumo.claude.configDirectory': claudeConfig,
-      'statumo.codex.homeDirectory': codexHome,
-      'statumo.gemini.cliPath': agy,
-      'statumo.gemini.autoFetch': false,
+      'statumo.claude.configDirectoryOverride': claudeConfig,
+      'statumo.codex.homeDirectoryOverride': codexHome,
+      'statumo.gemini.executablePathOverride': agy,
+      'statumo.gemini.fetchQuotaAutomatically': false,
     }))
 
     /** The VS Code version to test on, such as `1.101.0`, or the newest stable release when unset. */

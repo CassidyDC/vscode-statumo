@@ -1264,7 +1264,7 @@ test('Claude: the first start and a switch of config folder record no sign-in ch
   const fiveHour = async (reader, configDirectory, now) => (await reader({ configDirectory, folders: [], now }))?.limits.fiveHour?.percentUsed ?? null
 
   assert.equal(await fiveHour(machineOne, firstFolder, at('09:30')), 40)
-  assert.equal(await fiveHour(machineOne, secondFolder, at('09:31')), 50, 'switching statumo.claude.configDirectory isn\'t a change')
+  assert.equal(await fiveHour(machineOne, secondFolder, at('09:31')), 50, 'switching statumo.claude.configDirectoryOverride isn\'t a change')
   assert.equal(await fiveHour(machineOne, firstFolder, at('09:32')), 40)
 
   await writeAccount(firstFolder, 'account-c')

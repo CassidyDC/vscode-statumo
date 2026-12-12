@@ -259,8 +259,8 @@ function createGeminiUsage({ isFocused, onChange, onFetchingChange, createReader
 
   /**
    * List what the active source last tried: the terminal feed's folder, as `terminal`, while
-   * `statumo.gemini.statusLineDirectory` is set, and otherwise `agy usage`, as `cli`, switched off
-   * while `statumo.gemini.autoFetch` is, with when its next automatic attempt is due while it waits.
+   * `statumo.gemini.statusLineHelperDirectory` is set, and otherwise `agy usage`, as `cli`, switched off
+   * while `statumo.gemini.fetchQuotaAutomatically` is, with when its next automatic attempt is due while it waits.
    * @param {import('../settings.js').Settings} settings - The current settings.
    * @returns {import('../usage/sources.js').SourceState[]} The active input's state.
    */

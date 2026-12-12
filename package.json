@@ -48,9 +48,9 @@
       "supported": "limited",
       "description": "In Restricted Mode, a click on an item runs only the command set in your user settings, and the Claude Code, Codex and Gemini items follow your user settings only.",
       "restrictedConfigurations": [
-        "statumo.claude.clickCommand",
-        "statumo.codex.clickCommand",
-        "statumo.gemini.clickCommand",
+        "statumo.claude.statusBarClickCommand",
+        "statumo.codex.statusBarClickCommand",
+        "statumo.gemini.statusBarClickCommand",
         "statumo.claude.enabled",
         "statumo.codex.enabled",
         "statumo.gemini.enabled"
@@ -1442,21 +1442,43 @@
               "codex",
               "gemini"
             ],
-            "markdownDescription": "Order the usage items from left to right. The default is Claude (`claude`), Codex (`codex`), and Gemini (`gemini`). Omitted items follow the listed ones in default order. Reload the window to apply changes."
-          },
-          "statumo.warningThreshold": {
-            "type": "number",
-            "default": 25,
-            "minimum": 0,
-            "maximum": 100,
-            "markdownDescription": "Show an item with the warning background when any rate-limit window has this percent or less left."
+            "markdownDescription": "Order the usage items from left to right. The default is Claude (`claude`), Codex (`codex`), and Gemini (`gemini`). Omitted items follow the listed ones in default order. Reload the window to apply changes.",
+            "order": 0
           },
           "statumo.errorThreshold": {
             "type": "number",
             "default": 10,
             "minimum": 0,
             "maximum": 100,
-            "markdownDescription": "Show an item with the error background when a shared 5-hour or weekly rate-limit window has this percent or less left. The weekly Fable limit uses the warning background."
+            "markdownDescription": "Show an item with the error background when a shared 5-hour or weekly rate-limit window has this percent or less left. The weekly Fable limit uses the warning background.",
+            "order": 1
+          },
+          "statumo.warningThreshold": {
+            "type": "number",
+            "default": 25,
+            "minimum": 0,
+            "maximum": 100,
+            "markdownDescription": "Show an item with the warning background when any rate-limit window has this percent or less left.",
+            "order": 2
+          },
+          "statumo.showTimeUntilReset": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show a countdown beside each rate limit’s percentage in the tooltip, such as `4h 30m`.",
+            "order": 3
+          },
+          "statumo.highlightWaitingChats": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Color an item with `statumo.waitingForeground` while its chat waits for your approval or answer, so the waiting arrow stands out. Off by default, since the color’s default, `editorInfo.foreground`, is hard to see on a blue status bar such as Dark+ and Light+ use, or while debugging.",
+            "order": 4
+          },
+          "statumo.contextIdleHours": {
+            "type": "number",
+            "default": 4,
+            "minimum": 0,
+            "markdownDescription": "Hours a chat may go without activity before its context stops showing. The item then shows an empty context ring until a chat in the workspace is active again. Set to `0` to always show the last chat's context.",
+            "order": 5
           },
           "statumo.timeFormat": {
             "type": "string",
@@ -1473,23 +1495,8 @@
               "Show reset times on a 24-hour clock, such as `14:30`."
             ],
             "default": "12h",
-            "markdownDescription": "The clock the tooltip shows each rate-limit window's reset time on."
-          },
-          "statumo.showTimeUntilReset": {
-            "type": "boolean",
-            "default": true,
-            "markdownDescription": "Show a countdown beside each rate limit’s percentage in the tooltip, such as `4h 30m`."
-          },
-          "statumo.contextIdleHours": {
-            "type": "number",
-            "default": 4,
-            "minimum": 0,
-            "markdownDescription": "Hours a chat may go without activity before its context stops showing. The item then shows an empty context ring until a chat in the workspace is active again. Set to `0` to always show the last chat's context."
-          },
-          "statumo.highlightWaitingChats": {
-            "type": "boolean",
-            "default": false,
-            "markdownDescription": "Color an item with `statumo.waitingForeground` while its chat waits for your approval or answer, so the waiting arrow stands out. Off by default, since the color’s default, `editorInfo.foreground`, is hard to see on a blue status bar such as Dark+ and Light+ use, or while debugging."
+            "markdownDescription": "The clock the tooltip shows each rate-limit window's reset time on.",
+            "order": 6
           }
         }
       },
@@ -1500,39 +1507,8 @@
           "statumo.claude.enabled": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Show the Claude Code item."
-          },
-          "statumo.claude.configDirectory": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
-            "markdownDescription": "The Claude Code config folder the Usage mod writes to. Leave empty to use `CLAUDE_CONFIG_DIR`, or `~/.claude` when that isn't set. Naming `~/.claude` here uses it even when `CLAUDE_CONFIG_DIR` points elsewhere, and Statumo runs Claude Code without that variable."
-          },
-          "statumo.claude.usageRefreshMinutes": {
-            "type": "number",
-            "default": 15,
-            "minimum": 0,
-            "scope": "application",
-            "markdownDescription": "How often, in minutes, Statumo has Claude Code fetch your account's usage again by running `/usage` in the background, so the weekly Fable limit stays current. It only runs once Claude Code has been used since the last fetch, and never more than every 5 minutes. Set to `0` to turn it off. Set it in your user settings; it applies to every profile and remote window."
-          },
-          "statumo.claude.readUsageResets": {
-            "type": "boolean",
-            "default": true,
-            "scope": "application",
-            "markdownDescription": "Ask Anthropic how many Claude usage resets your subscription has after each usage fetch, sending your Claude sign-in token to `api.anthropic.com`, and show them in the hover. Turn this off to send no request; the hover then leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window."
-          },
-          "statumo.claude.statusBarLayout": {
-            "type": "string",
-            "enum": [
-              "standard",
-              "compact"
-            ],
-            "enumItemLabels": [
-              "Standard",
-              "Compact"
-            ],
-            "default": "standard",
-            "markdownDescription": "How the Claude Code status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon and adds a separate star-marked ring when Fable usage is available."
+            "markdownDescription": "Show the Claude Code Status Bar component.",
+            "order": 0
           },
           "statumo.claude.statusBarLabel": {
             "type": "string",
@@ -1547,37 +1523,10 @@
               "Icon and Text"
             ],
             "default": "icon",
-            "markdownDescription": "How the Claude Code status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting."
+            "markdownDescription": "How the Claude Code status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting.",
+            "order": 1
           },
-          "statumo.claude.clickCommand": {
-            "type": "string",
-            "default": "claude-vscode.focus",
-            "markdownDescription": "The command to run when you click the Claude Code item. Leave empty to do nothing."
-          }
-        }
-      },
-      {
-        "title": "Codex",
-        "order": 2,
-        "properties": {
-          "statumo.codex.enabled": {
-            "type": "boolean",
-            "default": true,
-            "markdownDescription": "Show the Codex item."
-          },
-          "statumo.codex.homeDirectory": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
-            "markdownDescription": "The Codex home folder. Leave empty to use `CODEX_HOME`, or `~/.codex` when that isn't set."
-          },
-          "statumo.codex.readAppServer": {
-            "type": "boolean",
-            "default": true,
-            "scope": "application",
-            "markdownDescription": "Read Codex's current limits and usage resets from the Codex app server every 5 minutes while a window has focus. Turn this off to start no app server: the Codex item then shows the limits in Codex's session logs, and the hover leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window."
-          },
-          "statumo.codex.statusBarLayout": {
+          "statumo.claude.statusBarLayout": {
             "type": "string",
             "enum": [
               "standard",
@@ -1588,7 +1537,48 @@
               "Compact"
             ],
             "default": "standard",
-            "markdownDescription": "How the Codex status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon."
+            "markdownDescription": "How the Claude Code status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon and adds a separate star-marked ring when Fable usage is available.",
+            "order": 2
+          },
+          "statumo.claude.statusBarClickCommand": {
+            "type": "string",
+            "default": "claude-vscode.focus",
+            "markdownDescription": "The command to run when you click the Claude Code item. Leave empty to do nothing.",
+            "order": 3
+          },
+          "statumo.claude.configDirectoryOverride": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "The Claude Code config folder the Usage mod writes to. Leave empty to use `CLAUDE_CONFIG_DIR`, or `~/.claude` when that isn't set. Naming `~/.claude` here uses it even when `CLAUDE_CONFIG_DIR` points elsewhere, and Statumo runs Claude Code without that variable.",
+            "order": 4
+          },
+          "statumo.claude.usageCheckInterval": {
+            "type": "number",
+            "default": 15,
+            "minimum": 0,
+            "scope": "application",
+            "markdownDescription": "How often, in minutes, Statumo has Claude Code fetch your account's usage again by running `/usage` in the background, so the weekly Fable limit stays current. It only runs once Claude Code has been used since the last fetch, and never more than every 5 minutes. Set to `0` to turn it off. Set it in your user settings; it applies to every profile and remote window.",
+            "order": 5
+          },
+          "statumo.claude.fetchAvailableUsageResets": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "markdownDescription": "Ask Anthropic how many Claude usage resets your subscription has after each usage fetch, sending your Claude sign-in token to `api.anthropic.com`, and show them in the hover. Turn this off to send no request; the hover then leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window.",
+            "order": 6
+          }
+        }
+      },
+      {
+        "title": "Codex",
+        "order": 2,
+        "properties": {
+          "statumo.codex.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show the Codex Status Bar component.",
+            "order": 0
           },
           "statumo.codex.statusBarLabel": {
             "type": "string",
@@ -1603,43 +1593,10 @@
               "Icon and Text"
             ],
             "default": "icon",
-            "markdownDescription": "How the Codex status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting."
+            "markdownDescription": "How the Codex status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting.",
+            "order": 1
           },
-          "statumo.codex.clickCommand": {
-            "type": "string",
-            "default": "chatgpt.openSidebar",
-            "markdownDescription": "The command to run when you click the Codex item. Leave empty to do nothing."
-          }
-        }
-      },
-      {
-        "title": "Gemini",
-        "order": 3,
-        "properties": {
-          "statumo.gemini.enabled": {
-            "type": "boolean",
-            "default": true,
-            "markdownDescription": "Show the Gemini item when Antigravity reports quota or terminal context."
-          },
-          "statumo.gemini.cliPath": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
-            "markdownDescription": "Absolute path to the Antigravity CLI executable. Leave empty to try `~/.local/bin/agy`, then `~/.gemini/bin/agy`, and then `agy` on PATH."
-          },
-          "statumo.gemini.autoFetch": {
-            "type": "boolean",
-            "default": true,
-            "scope": "application",
-            "markdownDescription": "Fetch Gemini quota with Antigravity CLI every five minutes while this window has focus. Turn this off to fetch on demand. Set it in your user settings; it applies to every profile and remote window."
-          },
-          "statumo.gemini.statusLineDirectory": {
-            "type": "string",
-            "default": "",
-            "scope": "machine",
-            "markdownDescription": "Read context and quota from the optional Antigravity terminal status-line helper. Use `~/.gemini/antigravity-cli/statumo-v1` for the helper's default directory. Leave empty to fetch account quota with Antigravity CLI."
-          },
-          "statumo.gemini.statusBarLayout": {
+          "statumo.codex.statusBarLayout": {
             "type": "string",
             "enum": [
               "standard",
@@ -1650,7 +1607,40 @@
               "Compact"
             ],
             "default": "standard",
-            "markdownDescription": "How the Gemini status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon."
+            "markdownDescription": "How the Codex status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon.",
+            "order": 2
+          },
+          "statumo.codex.statusBarClickCommand": {
+            "type": "string",
+            "default": "chatgpt.openSidebar",
+            "markdownDescription": "The command to run when you click the Codex item. Leave empty to do nothing.",
+            "order": 3
+          },
+          "statumo.codex.homeDirectoryOverride": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "The Codex home folder. Leave empty to use `CODEX_HOME`, or `~/.codex` when that isn't set.",
+            "order": 4
+          },
+          "statumo.codex.fetchLimitsFromAppServer": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "markdownDescription": "Read Codex's current limits and usage resets from the Codex app server every 5 minutes while a window has focus. Turn this off to start no app server: the Codex item then shows the limits in Codex's session logs, and the hover leaves out **Usage Resets**. Set it in your user settings; it applies to every profile and remote window.",
+            "order": 5
+          }
+        }
+      },
+      {
+        "title": "Gemini",
+        "order": 3,
+        "properties": {
+          "statumo.gemini.enabled": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Show the Gemini Status Bar component.",
+            "order": 0
           },
           "statumo.gemini.statusBarLabel": {
             "type": "string",
@@ -1665,12 +1655,49 @@
               "Icon and Text"
             ],
             "default": "icon",
-            "markdownDescription": "How the Gemini status bar item identifies its provider in both layouts. When both are shown, the icon comes first."
+            "markdownDescription": "How the Gemini status bar item identifies its provider in both layouts. When both are shown, the icon comes first.",
+            "order": 1
           },
-          "statumo.gemini.clickCommand": {
+          "statumo.gemini.statusBarLayout": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "compact"
+            ],
+            "enumItemLabels": [
+              "Standard",
+              "Compact"
+            ],
+            "default": "standard",
+            "markdownDescription": "How the Gemini status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon.",
+            "order": 2
+          },
+          "statumo.gemini.statusBarClickCommand": {
             "type": "string",
             "default": "antigravity.panel.focus",
-            "markdownDescription": "The command to run when you click the Gemini item. The default opens Google Antigravity when its VS Code extension is installed. Leave empty to do nothing."
+            "markdownDescription": "The command to run when you click the Gemini item. The default opens Google Antigravity when its VS Code extension is installed. Leave empty to do nothing.",
+            "order": 3
+          },
+          "statumo.gemini.executablePathOverride": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Absolute path to the Antigravity CLI executable. Leave empty to try `~/.local/bin/agy`, then `~/.gemini/bin/agy`, and then `agy` on PATH.",
+            "order": 4
+          },
+          "statumo.gemini.statusLineHelperDirectory": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "Read context and quota from the optional Antigravity terminal status-line helper. Use `~/.gemini/antigravity-cli/statumo-v1` for the helper's default directory. Leave empty to fetch account quota with Antigravity CLI.",
+            "order": 5
+          },
+          "statumo.gemini.fetchQuotaAutomatically": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "markdownDescription": "Fetch Gemini quota with Antigravity CLI every five minutes while this window has focus. Turn this off to fetch on demand. Set it in your user settings; it applies to every profile and remote window.",
+            "order": 6
           }
         }
       }

@@ -33,7 +33,7 @@ const defaultClaudeFolder = path.join(os.homedir(), '.claude')
  * The settings that switch something off, whose value of the wrong type counts as off.
  * @type {readonly string[]}
  */
-const switchSettings = ['statumo.claude.enabled', 'statumo.codex.enabled', 'statumo.gemini.enabled', 'statumo.gemini.autoFetch', 'statumo.claude.usageRefreshMinutes', 'statumo.claude.readUsageResets', 'statumo.codex.readAppServer']
+const switchSettings = ['statumo.claude.enabled', 'statumo.codex.enabled', 'statumo.gemini.enabled', 'statumo.gemini.fetchQuotaAutomatically', 'statumo.claude.usageCheckInterval', 'statumo.claude.fetchAvailableUsageResets', 'statumo.codex.fetchLimitsFromAppServer']
 
 /**
  * Values of the wrong type for each type a setting can declare.
@@ -130,16 +130,16 @@ test('leaves the waiting accent off unless it is turned on', () => {
 })
 
 test('expands a Codex home folder that starts with ~ to the home folder', () => {
-  setConfiguration({ 'statumo.codex.homeDirectory': '~/codex-test' })
+  setConfiguration({ 'statumo.codex.homeDirectoryOverride': '~/codex-test' })
 
   assert.equal(readSettings().codexDirectory, path.join(os.homedir(), 'codex-test'))
 })
 
 test('reads the Gemini source and only assigns the default click when Antigravity is installed', () => {
   setConfiguration({
-    'statumo.gemini.clickCommand': 'antigravity.panel.focus',
-    'statumo.gemini.statusLineDirectory': '~/gemini-fixtures',
-    'statumo.gemini.autoFetch': false,
+    'statumo.gemini.statusBarClickCommand': 'antigravity.panel.focus',
+    'statumo.gemini.statusLineHelperDirectory': '~/gemini-fixtures',
+    'statumo.gemini.fetchQuotaAutomatically': false,
   })
 
   assert.equal(readSettings().tools.gemini.clickCommand, '')
@@ -154,13 +154,13 @@ test('reads the Gemini source and only assigns the default click when Antigravit
 test('resolves the Claude profile from the setting and the inherited CLAUDE_CONFIG_DIR', () => {
   /**
    * Read the Claude profile for a setting and an inherited variable.
-   * @param {string} setting - The `statumo.claude.configDirectory` setting.
+   * @param {string} setting - The `statumo.claude.configDirectoryOverride` setting.
    * @param {string | undefined} variable - The inherited `CLAUDE_CONFIG_DIR`.
    * @returns {import('../src/providers/claude/profile.js').ClaudeProfile} The profile.
    */
   const profileFor = (setting, variable) => {
     reset()
-    setConfiguration({ 'statumo.claude.configDirectory': setting })
+    setConfiguration({ 'statumo.claude.configDirectoryOverride': setting })
 
     if (variable === undefined) delete process.env.CLAUDE_CONFIG_DIR
     else process.env.CLAUDE_CONFIG_DIR = variable
@@ -182,12 +182,12 @@ test('restricts the click commands and the enabled settings in Restricted Mode, 
   assert.equal(untrustedWorkspaces.supported, 'limited')
   assert.ok(untrustedWorkspaces.description)
   assert.deepEqual([...untrustedWorkspaces.restrictedConfigurations].sort(), [
-    'statumo.claude.clickCommand',
     'statumo.claude.enabled',
-    'statumo.codex.clickCommand',
+    'statumo.claude.statusBarClickCommand',
     'statumo.codex.enabled',
-    'statumo.gemini.clickCommand',
+    'statumo.codex.statusBarClickCommand',
     'statumo.gemini.enabled',
+    'statumo.gemini.statusBarClickCommand',
   ])
 
   assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => properties[key]))
@@ -198,15 +198,15 @@ test('lets only user settings set the four switches that stop a source, for ever
   /** The settings with the `application` scope. */
   const applicationSettings = Object.keys(properties).filter(key => properties[key].scope === 'application').sort()
 
-  assert.deepEqual(applicationSettings, ['statumo.claude.readUsageResets', 'statumo.claude.usageRefreshMinutes', 'statumo.codex.readAppServer', 'statumo.gemini.autoFetch'])
+  assert.deepEqual(applicationSettings, ['statumo.claude.fetchAvailableUsageResets', 'statumo.claude.usageCheckInterval', 'statumo.codex.fetchLimitsFromAppServer', 'statumo.gemini.fetchQuotaAutomatically'])
 
-  for (const key of applicationSettings) assert.equal(properties[key].default, key.endsWith('Minutes') ? 15 : true, key)
+  for (const key of applicationSettings) assert.equal(properties[key].default, key.endsWith('Interval') ? 15 : true, key)
 })
 
 test('reads the two source switches as on by default, and off when set off', () => {
   assert.deepEqual([readSettings().claudeReadUsageResets, readSettings().codexReadAppServer], [true, true])
 
-  setConfiguration({ 'statumo.claude.readUsageResets': false, 'statumo.codex.readAppServer': false })
+  setConfiguration({ 'statumo.claude.fetchAvailableUsageResets': false, 'statumo.codex.fetchLimitsFromAppServer': false })
 
   assert.deepEqual([readSettings().claudeReadUsageResets, readSettings().codexReadAppServer], [false, false])
 })
@@ -241,20 +241,20 @@ test('reads a value of the wrong type as unset, or as off for a setting that swi
 })
 
 test('reads text that reads as a number as the Claude fetch interval, and true as off', () => {
-  setConfiguration({ 'statumo.claude.usageRefreshMinutes': '15' })
+  setConfiguration({ 'statumo.claude.usageCheckInterval': '15' })
 
   assert.equal(readSettings().claudeUsageRefreshMinutes, 15)
   assert.deepEqual(readSettings().invalidSettings, [])
 
-  setConfiguration({ 'statumo.claude.usageRefreshMinutes': ' 30 ' })
+  setConfiguration({ 'statumo.claude.usageCheckInterval': ' 30 ' })
 
   assert.equal(readSettings().claudeUsageRefreshMinutes, 30)
 
-  setConfiguration({ 'statumo.claude.usageRefreshMinutes': true })
+  setConfiguration({ 'statumo.claude.usageCheckInterval': true })
 
   assert.equal(readSettings().claudeUsageRefreshMinutes, 0)
 
-  setConfiguration({ 'statumo.claude.usageRefreshMinutes': '' })
+  setConfiguration({ 'statumo.claude.usageCheckInterval': '' })
 
   assert.equal(readSettings().claudeUsageRefreshMinutes, 0)
 })
@@ -271,7 +271,7 @@ test('lists a value that is not one of a setting\'s choices, and gives the defau
 })
 
 test('never throws for a number in a folder setting', () => {
-  setConfiguration({ 'statumo.codex.homeDirectory': 5, 'statumo.claude.configDirectory': 7, 'statumo.gemini.cliPath': 9 })
+  setConfiguration({ 'statumo.codex.homeDirectoryOverride': 5, 'statumo.claude.configDirectoryOverride': 7, 'statumo.gemini.executablePathOverride': 9 })
 
   /** The settings read. */
   const settings = readSettings()

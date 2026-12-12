@@ -113,7 +113,7 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   /**
    * Work out the reset summary from the grants last read for an account and config file, without
    * starting a fetch, so a kept usage can drop grants that expired since. While
-   * `statumo.claude.readUsageResets` is off, there's none.
+   * `statumo.claude.fetchAvailableUsageResets` is off, there's none.
    * @param {{ accountUuid: string | null, configFile: string }} owner - The account and config file the resets belong to.
    * @param {Date} now - The current time.
    * @returns {import('../providers/claude/resets.js').ClaudeResets | null} The summary, or null when no grants were read for them.
@@ -251,8 +251,8 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
   return {
     /**
      * List what the fetches last tried: `claude -p /usage`, as `usageFetch`, switched off while
-     * `statumo.claude.usageRefreshMinutes` is 0, and the reset request, as `usageResets`, switched off
-     * while `statumo.claude.readUsageResets` is, each with when its next automatic attempt is due
+     * `statumo.claude.usageCheckInterval` is 0, and the reset request, as `usageResets`, switched off
+     * while `statumo.claude.fetchAvailableUsageResets` is, each with when its next automatic attempt is due
      * while it waits. An answer without an eligible reset program gives no reading, as for an account
      * outside the program.
      * @param {import('../settings.js').Settings} settings - The current settings.
@@ -279,7 +279,7 @@ function createClaudeUsage({ onChange, onFetchingChange, log, resetInventory: in
 
     /**
      * Give the hover the current account's resets and refresh usage when the focused window is due.
-     * While `statumo.claude.readUsageResets` is off, no first reset read is due and there are no resets.
+     * While `statumo.claude.fetchAvailableUsageResets` is off, no first reset read is due and there are no resets.
      * No fetch starts while `claude -p /usage` waits after failures or Anthropic asked Statumo to hold
      * off, and no first reset read is due while the reset request waits.
      * @param {import('../providers/claude/usage-fetch.js').CacheState} state - What the Claude reader saw.
