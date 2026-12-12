@@ -18,6 +18,12 @@ import { reset, setConfiguration, setExtension } from './support/fake-vscode.js'
 const inheritedConfigDir = process.env.CLAUDE_CONFIG_DIR
 
 /**
+ * Every setting the manifest declares, across its Settings editor sections.
+ * @type {Record<string, { type: string, default?: unknown, scope?: string }>}
+ */
+const properties = Object.assign({}, ...manifest.contributes.configuration.map(section => section.properties))
+
+/**
  * The default Claude config folder.
  * @type {string}
  */
@@ -47,9 +53,22 @@ afterEach(() => {
   else process.env.CLAUDE_CONFIG_DIR = inheritedConfigDir
 })
 
+test('groups the settings into a General section and one section per provider, in that order', () => {
+  /** The manifest's Settings editor sections. */
+  const sections = manifest.contributes.configuration
+
+  assert.deepEqual(sections.map(section => [section.title, section.order]), [['General', 0], ['Claude Code', 1], ['Codex', 2], ['Gemini', 3]])
+
+  for (const [index, prefix] of ['statumo.claude.', 'statumo.codex.', 'statumo.gemini.'].entries()) {
+    assert.ok(Object.keys(sections[index + 1].properties).every(key => key.startsWith(prefix)), prefix)
+  }
+
+  assert.ok(Object.keys(sections[0].properties).every(key => key.split('.').length === 2))
+})
+
 test('uses the advertised alphabetical status bar order by default', () => {
   /** The setting exposed in VS Code. */
-  const orderSetting = manifest.contributes.configuration.properties['statumo.statusBarOrder']
+  const orderSetting = properties['statumo.statusBarOrder']
 
   assert.deepEqual(readSettings().statusBarOrder, ['claude', 'codex', 'gemini'])
   assert.deepEqual(orderSetting.default, readSettings().statusBarOrder)
@@ -70,8 +89,7 @@ test('respects custom order and appends unlisted items in default order', () => 
 })
 
 test('reads status bar layouts and provider labels independently with the advertised defaults', () => {
-  /** The advertised settings and the default provider preferences. */
-  const { properties } = manifest.contributes.configuration
+  /** The default provider preferences. */
   const { tools: defaults } = readSettings()
 
   for (const [id, settings] of Object.entries(defaults)) {
@@ -172,14 +190,11 @@ test('restricts the click commands and the enabled settings in Restricted Mode, 
     'statumo.gemini.enabled',
   ])
 
-  assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => manifest.contributes.configuration.properties[key]))
+  assert.ok(untrustedWorkspaces.restrictedConfigurations.every(key => properties[key]))
   assert.equal(virtualWorkspaces, false)
 })
 
 test('lets only user settings set the four switches that stop a source, for every profile and remote window', () => {
-  /** The settings the manifest declares. */
-  const { properties } = manifest.contributes.configuration
-
   /** The settings with the `application` scope. */
   const applicationSettings = Object.keys(properties).filter(key => properties[key].scope === 'application').sort()
 
@@ -197,9 +212,6 @@ test('reads the two source switches as on by default, and off when set off', () 
 })
 
 test('reads a value of the wrong type as unset, or as off for a setting that switches something off, and lists it', () => {
-  /** The settings the manifest declares. */
-  const { properties } = manifest.contributes.configuration
-
   for (const [key, property] of Object.entries(properties)) {
     /** Whether the setting switches something off, and the value off is for its type. */
     const isSwitch = switchSettings.includes(key)
