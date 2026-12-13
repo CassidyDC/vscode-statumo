@@ -56,7 +56,7 @@ function chatStatusIcon(state) {
 }
 
 /**
- * The compact layout's icons. A plan with a 5-hour limit shows the three-ring icon, followed by a
+ * The standard layout's combined ring icons. A plan with a 5-hour limit shows the three-ring icon, followed by a
  * separate star-marked Fable ring when Fable usage is reported. A plan without one moves the weekly
  * ring to the middle and the Fable ring outside, with no separate Fable ring, or leaves the middle
  * empty when Fable usage isn't reported.
@@ -64,7 +64,7 @@ function chatStatusIcon(state) {
  * @param {import('./segments.js').WindowSegment[]} windows - The window segments.
  * @returns {string[]} The icons, in display order.
  */
-function compactIcons(context, windows) {
+function combinedRingIcons(context, windows) {
   /** Each window's segment, when the item shows it. */
   const [fiveHour, sevenDay, fable] = ['fiveHour', 'sevenDay', 'sevenDayFable'].map(key => windows.find(window => window.key === key))
 
@@ -163,7 +163,7 @@ function buildItemView(tool, usage, settings, now, isRefreshing = false, sources
 
   /** The item's segments and their display in the selected layout. */
   const { context, windows } = buildSegments(usage, now, settings)
-  const usageText = statusBarLayout === 'compact' ? compactIcons(context, windows) : [context.text, ...windows.map(window => window.text)]
+  const usageText = statusBarLayout === 'standard' ? combinedRingIcons(context, windows) : [context.text, ...windows.map(window => window.text)]
 
   /** How a screen reader reads the context when it shows no percent: an idle chat has reported, unlike a missing one. */
   const noContext = isContextStale(usage.session, now, settings.contextIdleHours) ? 'no recent chat' : 'no context yet'

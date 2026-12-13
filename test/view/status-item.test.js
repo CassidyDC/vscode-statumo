@@ -99,8 +99,8 @@ test('renders all provider label options in both layouts while keeping the full 
 
   /** The expected usage text for each layout. */
   const layouts = {
-    standard: '$(statumo-cx-5) 1% $(statumo-5h-30) 30% $(statumo-7d-55) 57% $(statumo-fb-80) 80%',
-    compact: '$(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-55) $(statumo-compact-fb-80)',
+    expanded: '$(statumo-cx-5) 1% $(statumo-5h-30) 30% $(statumo-7d-55) 57% $(statumo-fb-80) 80%',
+    standard: '$(statumo-compact-cx-5)$(statumo-compact-5h-30)$(statumo-compact-7d-55) $(statumo-compact-fb-80)',
   }
 
   for (const [statusBarLayout, rings] of Object.entries(layouts)) {
@@ -119,7 +119,7 @@ test('moves the weekly ring to the middle and the Fable ring outside in the comp
   /** The compact Claude item, its settings, and a reading on a plan without a 5-hour window. */
   const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
-  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact' } } }
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'standard' } } }
   const usage = usageFor('idle')
 
   usage.limits = { fiveHour: null, sevenDay: { percentUsed: 57, resetsAt: null }, sevenDayFable: { percentUsed: 80, resetsAt: null }, noFiveHour: true }
@@ -137,7 +137,7 @@ test('shows the compact Fable ring only when reported, including at zero and ful
   /** The compact Claude item and its settings. */
   const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
-  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact' } } }
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'standard' } } }
 
   /** The readings and the three-ring text shared by each case. */
   const usage = usageFor('idle')
@@ -184,7 +184,7 @@ test('shows standalone chat status after a text-only label in both layouts', () 
   const item = createStatusItem(tool, 0)
   const [fake] = statusBarItems
 
-  for (const statusBarLayout of ['standard', 'compact']) {
+  for (const statusBarLayout of ['expanded', 'standard']) {
     /** The text-only label settings for this layout. */
     const textSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout, statusBarLabel: 'text' } } }
 
@@ -208,7 +208,7 @@ test('keeps text-only chat status next to the name at a full limit and returns t
   const [fake] = statusBarItems
 
   /** The display preferences for that item. */
-  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'compact', statusBarLabel: 'text' } } }
+  const compactSettings = { ...settings, tools: { claude: { ...settings.tools.claude, statusBarLayout: 'standard', statusBarLabel: 'text' } } }
 
   item.render(usageFor('working', 100), compactSettings, now)
 

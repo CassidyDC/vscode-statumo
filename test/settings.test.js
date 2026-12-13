@@ -94,15 +94,15 @@ test('reads status bar layouts and provider labels independently with the advert
 
   for (const [id, settings] of Object.entries(defaults)) {
     assert.equal(settings.statusBarLayout, 'standard')
-    assert.equal(settings.statusBarLabel, 'icon')
+    assert.equal(settings.statusBarLabel, 'text')
     assert.equal(properties[`statumo.${id}.statusBarLayout`].default, settings.statusBarLayout)
     assert.equal(properties[`statumo.${id}.statusBarLabel`].default, settings.statusBarLabel)
   }
 
   setConfiguration({
-    'statumo.claude.statusBarLayout': 'compact',
+    'statumo.claude.statusBarLayout': 'expanded',
     'statumo.claude.statusBarLabel': 'iconAndText',
-    'statumo.codex.statusBarLabel': 'text',
+    'statumo.codex.statusBarLabel': 'icon',
     'statumo.gemini.statusBarLayout': 'unknown',
     'statumo.gemini.statusBarLabel': null,
   })
@@ -110,8 +110,8 @@ test('reads status bar layouts and provider labels independently with the advert
   /** Settings for each tool after changing only some of its preferences. */
   const { tools: { claude, codex, gemini } } = readSettings()
 
-  assert.deepEqual([claude.statusBarLayout, claude.statusBarLabel], ['compact', 'iconAndText'])
-  assert.deepEqual([codex.statusBarLayout, codex.statusBarLabel], ['standard', 'text'])
+  assert.deepEqual([claude.statusBarLayout, claude.statusBarLabel], ['expanded', 'iconAndText'])
+  assert.deepEqual([codex.statusBarLayout, codex.statusBarLabel], ['standard', 'icon'])
   assert.deepEqual(gemini, defaults.gemini)
 })
 
@@ -266,7 +266,7 @@ test('lists a value that is not one of a setting\'s choices, and gives the defau
   const settings = readSettings()
 
   assert.equal(settings.timeFormat, '12h')
-  assert.equal(settings.tools.codex.statusBarLabel, 'icon')
+  assert.equal(settings.tools.codex.statusBarLabel, 'text')
   assert.deepEqual(settings.invalidSettings, [{ key: 'statumo.codex.statusBarLabel', isOff: false }, { key: 'statumo.timeFormat', isOff: false }])
 })
 

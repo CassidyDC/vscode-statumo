@@ -25,7 +25,7 @@ const defaultStatusBarOrder = ['claude', 'codex', 'gemini']
  * @typedef {object} ToolSettings
  * @property {boolean} enabled - Whether the tool's item shows.
  * @property {string} clickCommand - The command a click on the item runs, or empty for none.
- * @property {'standard' | 'compact'} statusBarLayout - How the item shows usage.
+ * @property {'standard' | 'expanded'} statusBarLayout - How the item shows usage: one combined ring icon, or separate rings and percentages.
  * @property {'icon' | 'text' | 'iconAndText'} statusBarLabel - How the item identifies its provider.
  */
 
@@ -153,8 +153,8 @@ function readSettings() {
   const readTool = id => ({
     enabled: read(`${id}.enabled`, isBoolean, true, { isSwitch: true }),
     clickCommand: read(`${id}.statusBarClickCommand`, isString, defaultClickCommands[id]).trim(),
-    statusBarLayout: read(`${id}.statusBarLayout`, isOneOf('standard', 'compact'), 'standard'),
-    statusBarLabel: read(`${id}.statusBarLabel`, isOneOf('icon', 'text', 'iconAndText'), 'icon'),
+    statusBarLayout: read(`${id}.statusBarLayout`, isOneOf('standard', 'expanded'), 'standard'),
+    statusBarLabel: read(`${id}.statusBarLabel`, isOneOf('icon', 'text', 'iconAndText'), 'text'),
   })
 
   /** Each tool's settings, the optional Antigravity executable and terminal source, and the folder settings. */

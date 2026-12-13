@@ -597,13 +597,13 @@ async function passAt(loop, now) {
 }
 
 /**
- * Turn on the controlled clock, with the settings, the status bar, and the clock reset after the test.
+ * Turn on the controlled clock, with the settings, in the expanded layout so the items show percentages, and the status bar and the clock reset after the test.
  * @param {import('node:test').TestContext} t - The test.
  * @returns {void}
  */
 function useClock(t) {
   reset()
-  setConfiguration({ 'statumo.claude.configDirectoryOverride': claudeFolder, 'statumo.codex.homeDirectoryOverride': path.join(os.tmpdir(), 'statumo-refresh-codex') })
+  setConfiguration({ 'statumo.claude.configDirectoryOverride': claudeFolder, 'statumo.codex.homeDirectoryOverride': path.join(os.tmpdir(), 'statumo-refresh-codex'), 'statumo.claude.statusBarLayout': 'expanded', 'statumo.codex.statusBarLayout': 'expanded' })
   mock.timers.enable({ apis: ['Date', 'setInterval'], now: startMs })
   t.after(() => mock.timers.reset())
 }

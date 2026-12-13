@@ -4,18 +4,20 @@ Statumo shows how much context and rate limit you've used in Claude Code, Codex,
 
 ![Statumo in the status bar: Claude at 6%, 22%, 9%, and 3%, and Codex at 15%, 0%, and 22%, each percent led by a ring](images/statumo-status-bar.png)
 
-By default, each tool has a standard status bar item that starts with its logo. Each percentage has a ring that fills to match it in 5% steps.
+By default, each tool's status bar item starts with its name and shows usage in one icon with three concentric rings, the `standard` layout. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. On a Claude plan without a 5-hour limit, the middle ring shows the weekly limit and the outer ring shows the Fable limit, with no separate ring; without a Fable limit, the middle ring is left out. Each ring fills in 5% steps and has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times.
+
+Set a provider's `statusBarLayout` to `expanded` for a separate ring and percentage for each, as in the screenshot above:
 
 - **Context** (layers in the ring) is how much of the current session's context window is used.
 - **5-hour limit** (clock) is how much of the 5-hour rate-limit window is used. Claude's item and hover leave it out when Claude Code reports that your plan has none, as with Ultra.
 - **Weekly limit** (calendar) is how much of the weekly rate-limit window is used.
-- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's standard item gets this fourth ring once Claude Code reports a Fable limit for your account. A low or full Fable limit uses the warning background. The shared limits take priority.
+- **Weekly Fable limit** (star) is how much of Claude's separate weekly limit for the Fable model is used. Claude's expanded item gets this fourth ring once Claude Code reports a Fable limit for your account. A low or full Fable limit uses the warning background. The shared limits take priority.
 
-Set a provider's `statusBarLayout` to `compact` to show usage in one icon with three concentric rings. The inner ring shows context, the middle ring shows the 5-hour limit, and the outer ring shows the weekly limit. When Claude reports a Fable limit, a separate star-marked ring follows the three-ring icon. On a Claude plan without a 5-hour limit, the middle ring shows the weekly limit and the outer ring shows the Fable limit, with no separate ring; without a Fable limit, the middle ring is left out. Each ring has a uniform thickness, with the unused portion dimmed. Hover for exact percentages and reset times. In either layout, `statusBarLabel` chooses the provider icon, its name, or both, with the icon before the name.
+In either layout, `statusBarLabel` chooses the provider's name, the default, its icon, or both, with the icon before the name.
 
 With a text-only label, a working chat shows a spinner after the provider name and a waiting chat shows a left-pointing arrow. An idle chat shows only the name in the label.
 
-The Claude logo shows whether the session the item follows is working: during a turn the logo dims to half strength and VS Code's spinning loading icon turns over it, and otherwise the logo stands alone at full strength. VS Code spins only a few of its own icons, so the logo itself stays upright while the ring turns over it. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The spinner needs Usage 0.4.0 or later.
+With an icon label, the Claude logo shows whether the session the item follows is working: during a turn the logo dims to half strength and VS Code's spinning loading icon turns over it, and otherwise the logo stands alone at full strength. VS Code spins only a few of its own icons, so the logo itself stays upright while the ring turns over it. A session counts as working from when you send a prompt until Claude finishes, stops, or is interrupted. If a working session goes 3 minutes without the Usage mod writing, which it does every minute during a turn, Statumo counts it as idle, so a session that quit mid-turn doesn't spin forever. The spinner needs Usage 0.4.0 or later.
 
 The Codex logo dims in the same way, under the same spinner, while the Codex session the item follows is working, from when Codex logs the start of a turn until it logs the turn's end, and stands still otherwise. Codex writes nothing to its log while the model thinks, so a working session counts as idle only after 10 minutes without a write.
 
@@ -156,15 +158,15 @@ Run **Statumo: Open Settings** from the VS Code Command Palette to open the Sett
 | Setting | Default | Description |
 | --- | --- | --- |
 | `statumo.statusBarOrder` | `["claude", "codex", "gemini"]` | Left-to-right order of Claude, Codex, and Gemini. Omitted items follow the listed ones in default order. Reload the window to apply changes. |
-| `statumo.errorThreshold` | `10` | Percent left in a shared 5-hour or weekly rate-limit window at or below which an item uses the error background. |
 | `statumo.warningThreshold` | `25` | Percent left in any rate-limit window at or below which an item uses the warning background. |
+| `statumo.errorThreshold` | `10` | Percent left in a shared 5-hour or weekly rate-limit window at or below which an item uses the error background. |
 | `statumo.showTimeUntilReset` | `true` | Show a countdown beside each limit’s percentage in the hover, such as `4h 30m`. |
 | `statumo.highlightWaitingChats` | `false` | Color an item with the `statumo.waitingForeground` theme color while its chat waits for your approval or answer. |
 | `statumo.contextIdleHours` | `4` | Hours a chat may go without activity before its context stops showing. `0` always shows the last chat's context. |
 | `statumo.timeFormat` | `12h` | The clock the hover shows reset times on: `12h`, such as `2:30 PM`, or `24h`, such as `14:30`. |
 | `statumo.<provider>.enabled` | `true` | Show the provider's status bar item. Set independently for `claude`, `codex`, and `gemini`. The Gemini item appears only once Antigravity supplies a reading. |
-| `statumo.<provider>.statusBarLabel` | `icon` | Show the provider icon (`icon`), provider name (`text`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
-| `statumo.<provider>.statusBarLayout` | `standard` | Show separate rings and percentages (`standard`) or a three-ring icon (`compact`). Claude's compact layout adds a separate Fable ring when available. Set independently for `claude`, `codex`, and `gemini`. |
+| `statumo.<provider>.statusBarLabel` | `text` | Show the provider name (`text`), provider icon (`icon`), or icon followed by name (`iconAndText`). Set independently for `claude`, `codex`, and `gemini`. |
+| `statumo.<provider>.statusBarLayout` | `standard` | Show a three-ring icon (`standard`) or separate rings and percentages (`expanded`). Claude's standard layout adds a separate Fable ring when available. Set independently for `claude`, `codex`, and `gemini`. |
 | `statumo.claude.statusBarClickCommand` | `claude-vscode.focus` | The command a click on the Claude Code item runs. |
 | `statumo.claude.configDirectoryOverride` | `""` | The Claude config folder. Empty uses `CLAUDE_CONFIG_DIR`, then `~/.claude`. Naming `~/.claude` uses it even when `CLAUDE_CONFIG_DIR` points elsewhere. Statumo reads this folder and runs Claude Code with it. |
 | `statumo.claude.usageCheckInterval` | `15` | How often, in minutes, Statumo has Claude Code fetch your usage again, so the Fable limit stays current. Runs only after Claude Code has been used since the last fetch, at most every 5 minutes. `0` turns it off. User settings only. |

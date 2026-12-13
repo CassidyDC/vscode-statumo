@@ -1445,20 +1445,20 @@
             "markdownDescription": "Order the usage items from left to right. The default is Claude (`claude`), Codex (`codex`), and Gemini (`gemini`). Omitted items follow the listed ones in default order. Reload the window to apply changes.",
             "order": 0
           },
-          "statumo.errorThreshold": {
-            "type": "number",
-            "default": 10,
-            "minimum": 0,
-            "maximum": 100,
-            "markdownDescription": "Show an item with the error background when a shared 5-hour or weekly rate-limit window has this percent or less left. The weekly Fable limit uses the warning background.",
-            "order": 1
-          },
           "statumo.warningThreshold": {
             "type": "number",
             "default": 25,
             "minimum": 0,
             "maximum": 100,
             "markdownDescription": "Show an item with the warning background when any rate-limit window has this percent or less left.",
+            "order": 1
+          },
+          "statumo.errorThreshold": {
+            "type": "number",
+            "default": 10,
+            "minimum": 0,
+            "maximum": 100,
+            "markdownDescription": "Show an item with the error background when a shared 5-hour or weekly rate-limit window has this percent or less left. The weekly Fable limit uses the warning background.",
             "order": 2
           },
           "statumo.showTimeUntilReset": {
@@ -1522,7 +1522,7 @@
               "Text Only",
               "Icon and Text"
             ],
-            "default": "icon",
+            "default": "text",
             "markdownDescription": "How the Claude Code status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting.",
             "order": 1
           },
@@ -1530,14 +1530,14 @@
             "type": "string",
             "enum": [
               "standard",
-              "compact"
+              "expanded"
             ],
             "enumItemLabels": [
               "Standard",
-              "Compact"
+              "Expanded"
             ],
             "default": "standard",
-            "markdownDescription": "How the Claude Code status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon and adds a separate star-marked ring when Fable usage is available.",
+            "markdownDescription": "How the Claude Code status bar item shows usage. Standard combines context, 5-hour usage, and weekly usage into one icon and adds a separate star-marked ring when Fable usage is available. Expanded shows separate rings and percentages.",
             "order": 2
           },
           "statumo.claude.statusBarClickCommand": {
@@ -1592,7 +1592,7 @@
               "Text Only",
               "Icon and Text"
             ],
-            "default": "icon",
+            "default": "text",
             "markdownDescription": "How the Codex status bar item identifies its provider in both layouts. Icon and Text puts the provider icon first. Text Only shows a spinner or waiting arrow after the name while the chat is working or waiting.",
             "order": 1
           },
@@ -1600,14 +1600,14 @@
             "type": "string",
             "enum": [
               "standard",
-              "compact"
+              "expanded"
             ],
             "enumItemLabels": [
               "Standard",
-              "Compact"
+              "Expanded"
             ],
             "default": "standard",
-            "markdownDescription": "How the Codex status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon.",
+            "markdownDescription": "How the Codex status bar item shows usage. Standard combines context, 5-hour usage, and weekly usage into one icon. Expanded shows separate rings and percentages.",
             "order": 2
           },
           "statumo.codex.statusBarClickCommand": {
@@ -1654,7 +1654,7 @@
               "Text Only",
               "Icon and Text"
             ],
-            "default": "icon",
+            "default": "text",
             "markdownDescription": "How the Gemini status bar item identifies its provider in both layouts. When both are shown, the icon comes first.",
             "order": 1
           },
@@ -1662,14 +1662,14 @@
             "type": "string",
             "enum": [
               "standard",
-              "compact"
+              "expanded"
             ],
             "enumItemLabels": [
               "Standard",
-              "Compact"
+              "Expanded"
             ],
             "default": "standard",
-            "markdownDescription": "How the Gemini status bar item shows usage. Standard shows separate rings and percentages. Compact combines context, 5-hour usage, and weekly usage into one icon.",
+            "markdownDescription": "How the Gemini status bar item shows usage. Standard combines context, 5-hour usage, and weekly usage into one icon. Expanded shows separate rings and percentages.",
             "order": 2
           },
           "statumo.gemini.statusBarClickCommand": {
