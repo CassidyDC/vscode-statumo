@@ -1,6 +1,6 @@
 # Waiting for Jacob
 
-Everything here needs your accounts, your sign-in or your release. The code in the [anti-fragility plan](../plans/generated/anti-fragile-plan.md) and the [pre-publish plan](../plans/generated/pre-publish-plan.md) is done and committed on `dev`, which isn't pushed. Last updated 2026-12-12, at `da2ab0f`.
+Everything here needs your accounts, your sign-in or your release. The code in the [anti-fragility plan](../plans/archive/2026-12-14-anti-fragility.md) and the [pre-publish plan](../plans/generated/pre-publish-plan.md) is done and committed on `dev`, which isn't pushed. Last updated 2026-12-14, when the anti-fragility plan was archived.
 
 Do the tasks in this order. Tasks 1 to 3 can happen in any order, but all three come before task 4. Tasks 5 to 7 can start at any time, since accounts and reviews take a while.
 
@@ -264,7 +264,7 @@ Until this is done, publish each release to Open VSX by hand as in task 8, step 
   3. After a week with no reports, release the same code as the next number, 0.1.2, without `prerelease`. Its changelog entry says it's the same as 0.1.1.
   4. Numbers are one sequence, with no suffixes such as `-beta`, and each number can be published once.
   5. If a fix ships while a pre-release is out, publish the fix under the next number, then the pre-release's code with the fix under the number after that.
-  6. Step 20 still needs its README section on switching to the pre-release, and its steps added to the pre-publish plan's release step. Claude can write both when you're ready.
+  6. The README's Troubleshooting section tells users how to switch to the pre-release and back, and step 8 of the pre-publish plan lists these steps under **Releases after 0.1.0**.
 
 ---
 

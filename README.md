@@ -215,6 +215,8 @@ When a Claude Code, Codex or Antigravity update breaks one of Statumo's sources 
 
 To go back to an earlier Statumo, open the Extensions view, click the gear beside Statumo, choose **Install Specific Version…**, and pick the version. Do it in every VS Code build that runs Statumo, such as VS Code, Insiders and Cursor. The Usage mod goes back with it: once VS Code deletes the newer version's folder, Statumo points the `statumo` marketplace at the earlier version's copy of the mod, and **Statumo: Install or Update the Usage Mod for Claude Code** does it at once, after asking. A build that still runs the newer Statumo puts its newer mod back at its next check.
 
+A change to how Statumo reads Claude Code, Codex or Antigravity comes out as a pre-release first, and as a release once it has run for a week without a reported problem. To try it early, open the Extensions view, select Statumo, and click **Switch to Pre-Release Version**. VS Code then keeps that build on the newest version, pre-release or release. To leave, click **Switch to Release Version**. Switching back puts the release's Usage mod back too, as going back to an earlier Statumo does, so do it in every VS Code build that switched.
+
 ## Privacy
 
 Statumo reads files on your machine, runs Claude Code, Codex, and Antigravity programs, and makes a read-only request to Anthropic for Claude reset availability.

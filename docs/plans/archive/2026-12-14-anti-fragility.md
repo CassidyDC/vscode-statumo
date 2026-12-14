@@ -1,5 +1,19 @@
 # Make Statumo resilient to provider changes and its own failures
 
+## Implementation and verification
+
+All 21 steps are done on `dev`, from `13b736f` (step 13, the first done) to `da2ab0f` (step 8, the last), with the VM findings recorded in `3bd8fbc`. Step 20 is a release process: the README says how to switch to the pre-release and back, and step 8 of the [pre-publish plan](../generated/pre-publish-plan.md) lists its steps for every release after 0.1.0. Each step's **Status** and **Outcome** below say what it found and what's left. Lint and the unit tests passed after every step. The VM checks that use fake programs passed on 2026-12-11.
+
+What's left needs the user's accounts or a free VM, and is listed with step-by-step instructions in [Waiting for Jacob](../../tasks/waiting-for-jacob.md):
+
+- Checks that need a signed-in account in the VM: step 3's `agy usage` with the network off, both of step 12's checks, step 6's real Codex chat and Antigravity status line, step 18's interactive sessions, and step 8's remote window, which shares the pre-publish plan's step 2 check.
+- Checks that wait for room on the VM's disk: step 6's launchers across updates, with whether an uninstall keeps the global storage folder, step 18 on Claude Code 2.1.326, and step 21's three editors' versions confirmed from **About**.
+- Step 11's scheduled workflow and step 21's CI matrix run once `dev` reaches `main` on GitHub.
+
+The line references below point at the code as it was when each step was done.
+
+## Original plan
+
 ## Context
 
 Statumo reads files and runs programs that belong to Claude Code, Codex, and Antigravity. None of them promises a stable format, so any update can change or remove an input. The goal is that when one input fails, Statumo loses only what that input supplied, shows the rest with its true age, and says why something is missing.
@@ -91,7 +105,7 @@ Steps 2, 3, 4 and 18 name the cases for their inputs. Three inputs can't be told
 - Gemini's quota, where missing buckets are what an account without Gemini quota gets ([readings.js:57](../../../src/providers/gemini/readings.js#L57));
 - Claude's reset request, where an answer without an eligible reset program is what an account outside the program gets ([resets.js:118](../../../src/providers/claude/resets.js#L118)).
 
-**Before publishing 0.1.0.** Steps 4, 5, 6, 12, 17 and 18 come first. Step 4 is already in the [pre-publish plan](pre-publish-plan.md). A Codex reset can't be undone, and a launcher left pointing at a deleted folder stops Codex from starting. Step 12 keeps the mod from slowing Claude Code down. Step 17 has to ship first, so every published build checks a file's format. Step 18 keeps the mod running after Statumo's first update. Step 19's change of scope for the two existing switches comes first too, since a scope is harder to change later, and so does step 21's new minimum VS Code. The other steps can follow the release.
+**Before publishing 0.1.0.** Steps 4, 5, 6, 12, 17 and 18 come first. Step 4 is already in the [pre-publish plan](../generated/pre-publish-plan.md). A Codex reset can't be undone, and a launcher left pointing at a deleted folder stops Codex from starting. Step 12 keeps the mod from slowing Claude Code down. Step 17 has to ship first, so every published build checks a file's format. Step 18 keeps the mod running after Statumo's first update. Step 19's change of scope for the two existing switches comes first too, since a scope is harder to change later, and so does step 21's new minimum VS Code. The other steps can follow the release.
 
 ---
 
@@ -683,6 +697,7 @@ The `unsupportedVersion` note and Gemini's estimate weren't set up in the VM, si
 - **README.** Commands, Troubleshooting and Privacy describe the report, the `--version` runs, and the debug log level.
 
 Tests:
+
 - [diagnostics.test.js](../../../test/view/diagnostics.test.js) covers the builder.
 - [extension.test.js](../../../test/extension.test.js) puts a recognizable path, email address, ID, token and chat title into Claude and Codex fixtures, a fake Claude Code extension, a fake `codex` and a failing `agy`. It checks that neither the report nor the log at its default level holds any of them, and that Codex, with no usage, is listed. The same file covers the reporter and its fallbacks.
 - [refresh.test.js](../../../test/refresh.test.js) covers the failure lines and `lastUsage`.
@@ -1150,7 +1165,7 @@ Going back a version doesn't always undo the mod. Claude Code runs the mod from 
 
 ### 20. Ship compatibility changes to a pre-release first
 
-**Status:** Not started. This follows 0.1.0.
+**Status:** Done. The README says how to switch to the pre-release and back, and the pre-publish plan's step 8 lists the release steps; the process itself starts with the first release after 0.1.0.
 
 **Problem.** Every user gets each release at once. A change to how Statumo reads a provider is tested against the provider versions on the developer's machine, and users run many others.
 
