@@ -1450,3 +1450,16 @@ test('a held write or removal is never overtaken by a later one', async () => {
     'write session-z1.status',
   ])
 })
+
+test('the mod spells each noun of $ only as $.noun.method(...), which Claude Code requires before it loads a module', async () => {
+  /** The mod's source, without its comments, which may name a noun freely. */
+  const source = (await fs.readFile(new URL('../../claude-mod/hooks/register.js', import.meta.url), 'utf8'))
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/(^|\s)\/\/.*$/gmu, '$1')
+
+  /** Each `$.noun` not followed by a method call, with the start of what follows it. */
+  const valueReads = [...source.matchAll(/\$\.(\w+)/gu)]
+    .filter(match => !/^\.\w+\(/u.test(source.slice(match.index + match[0].length)))
+    .map(match => `${match[0]}${source.slice(match.index + match[0].length).split('\n')[0].slice(0, 20)}`)
+  assert.deepEqual(valueReads, [])
+})

@@ -185,12 +185,15 @@ function startTimer($, ms, fn) {
     fn()
   }
 
+  // Claude Code refuses a module that reads `$.clock` as a value, so a missing method shows as the error calling it throws.
   try {
-    if (typeof $.clock?.after === 'function') timer.inner = $.clock.after(ms, fire)
-    else if (typeof $.clock?.every === 'function') timer.inner = $.clock.every(Math.max(1, ms), fire)
-    else return null
+    timer.inner = $.clock.after(ms, fire)
   } catch {
-    return null
+    try {
+      timer.inner = $.clock.every(Math.max(1, ms), fire)
+    } catch {
+      return null
+    }
   }
 
   return {
@@ -346,13 +349,16 @@ function enqueue(task) {
 /**
  * Have a `claude -p` run wait at its exit for the mod's queued work, where the runtime offers that.
  * Claude Code versions before it lack `$.session.waitUntil`, and there the end of the session waits instead.
+ *
+ * Claude Code refuses to load a module that reads a noun of `$` as a value, as `typeof $.session?.waitUntil`
+ * does, so the mod calls the method and catches the error a runtime without it throws.
  * @param {object} $ - The mod's runtime API.
  * @param {Promise<void>} pending - The mod's queue.
  * @returns {void}
  */
 function handOff($, pending) {
   try {
-    if (typeof $.session?.waitUntil === 'function') $.session.waitUntil(pending, { label: 'Usage files' })
+    $.session.waitUntil(pending, { label: 'Usage files' })
   } catch {
     // The end of the session still waits for the queue.
   }
